@@ -1,0 +1,4 @@
+/target
+# Never commit original game content (see CLAUDE.md, clean-room rule).
+/original/
+*.DEObjects

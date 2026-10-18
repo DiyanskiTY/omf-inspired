@@ -1,0 +1,12 @@
+// Placeholder arena "Practice Bay" (our own design). Square, flat, walled.
+ArenaDef(
+    id: "practice_bay",
+    name: "Practice Bay",
+    half_extents: (15.0, 15.0),
+    spawns: [
+        (position: (0.0, 0.0, -4.0), yaw: 0.0),
+        (position: (0.0, 0.0, 4.0), yaw: 3.14159265),
+        (position: (-4.0, 0.0, 0.0), yaw: 1.5707963),
+        (position: (4.0, 0.0, 0.0), yaw: -1.5707963),
+    ],
+)

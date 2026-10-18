@@ -1,0 +1,82 @@
+// Combo trials for practice mode (F7 cycles them).
+// Each step: what the HUD shows, and which move ids count for it (any of
+// them; repeats of a multi-hit move are fine). A step with no moves is a
+// non-hit step (like Shift for the pursuit dash) and is skipped when checking.
+// Labels: LMB = light, RMB = heavy, Q E R F = skills, Shift, Space.
+[
+    (
+        name: "Four-hit string",
+        steps: [
+            (label: "LMB", moves: ["slash1"]),
+            (label: "LMB", moves: ["slash2"]),
+            (label: "LMB", moves: ["spinning_cut"]),
+            (label: "LMB", moves: ["heavy_finisher"]),
+        ],
+    ),
+    (
+        name: "Launch and juggle from the ground",
+        steps: [
+            (label: "LMB", moves: ["slash1"]),
+            (label: "RMB", moves: ["rising_cut"]),
+            (label: "LMB", moves: ["slash1"]),
+            (label: "LMB", moves: ["slash2"]),
+        ],
+    ),
+    (
+        name: "Jump-cancel launch",
+        steps: [
+            (label: "LMB", moves: ["slash1"]),
+            (label: "RMB", moves: ["rising_cut"]),
+            (label: "Space (on hit)"),
+            (label: "air LMB", moves: ["air1"]),
+            (label: "air LMB", moves: ["air2"]),
+            (label: "LMB (landed)", moves: ["slash1"]),
+        ],
+    ),
+    (
+        name: "Rising Blade chase",
+        steps: [
+            (label: "LMB", moves: ["slash1"]),
+            (label: "LMB", moves: ["slash2"]),
+            (label: "Q", moves: ["rising_blade"]),
+            (label: "Shift"),
+            (label: "air LMB", moves: ["air1"]),
+            (label: "RMB", moves: ["cross_slash", "cross_slash_a"]),
+        ],
+    ),
+    (
+        name: "Razor Chase",
+        steps: [
+            (label: "LMB", moves: ["slash1"]),
+            (label: "LMB", moves: ["slash2"]),
+            (label: "Q", moves: ["rising_blade"]),
+            (label: "Shift"),
+            (label: "air LMB", moves: ["air1"]),
+            (label: "E", moves: ["razor_spin_air"]),
+            (label: "RMB", moves: ["cross_slash", "cross_slash_a", "heavy_slash"]),
+        ],
+    ),
+    (
+        name: "Spike bounce",
+        steps: [
+            (label: "LMB", moves: ["slash1"]),
+            (label: "RMB", moves: ["rising_cut"]),
+            (label: "Space"),
+            (label: "air LMB", moves: ["air1"]),
+            (label: "RMB", moves: ["cross_slash_a"]),
+            (label: "LMB", moves: ["slash1"]),
+        ],
+    ),
+    (
+        name: "Blade Storm finish",
+        steps: [
+            (label: "LMB", moves: ["slash1"]),
+            (label: "LMB", moves: ["slash2"]),
+            (label: "Q", moves: ["rising_blade"]),
+            (label: "Shift"),
+            (label: "air LMB", moves: ["air1"]),
+            (label: "E", moves: ["razor_spin_air"]),
+            (label: "F", moves: ["blade_storm"]),
+        ],
+    ),
+]

@@ -1,0 +1,2133 @@
+//! Headless tests: scripted inputs for N ticks give expected results.
+
+use std::sync::Arc;
+
+use bevy::prelude::*;
+use sim::bot::{Bot, BotMode};
+use sim::*;
+
+const ROBOT: &str = include_str!("../../../assets/robots/striker.ron");
+const ARENA: &str = include_str!("../../../assets/arenas/practice_bay.ron");
+const RULES: &str = include_str!("../../../assets/rules/combat.ron");
+
+/// No combo may take more than this share of a fighter's total durability
+/// (health + armor). A full combo is meant to be about a third of a tank.
+const COMBO_DAMAGE_CEILING: f32 = 0.45;
+
+fn ceiling() -> i32 {
+    let r = robot();
+    ((r.max_health + r.max_armor) as f32 * COMBO_DAMAGE_CEILING) as i32
+}
+
+/// Damage the Striker deals with a move's base damage, as the n-th combo hit.
+fn dealt(base: i32, hit: u16) -> i32 {
+    let rules = MatchRules::from_ron(RULES).unwrap();
+    (base as f32 * rules.damage_scale(hit) * rules.archetype_damage(robot().archetype)).round()
+        as i32
+}
+
+fn robot() -> Arc<RobotDef> {
+    let rules = MatchRules::from_ron(RULES).expect("rules parse");
+    Arc::new(RobotDef::load(ROBOT, &rules.archetypes).expect("robot parses"))
+}
+
+fn mv(id: &str) -> MoveDef {
+    let r = robot();
+    r.moves[r.move_index(id).unwrap()].clone()
+}
+
+fn app() -> App {
+    let mut app = headless_app(ArenaDef::from_ron(ARENA).expect("arena parses"));
+    let mut rules = MatchRules::from_ron(RULES).expect("rules parse");
+    rules.refill = false;
+    app.insert_resource(rules);
+    app
+}
+
+fn spawn(app: &mut App, slot: u8, team: u8, pos: Vec3, yaw: f32) -> Entity {
+    // Most tests use a robot without armor so damage numbers are easy to
+    // check; armor has its own test.
+    let mut r = (*robot()).clone();
+    r.max_armor = 0;
+    spawn_robot(app, slot, team, pos, yaw, Arc::new(r))
+}
+
+fn spawn_robot(app: &mut App, slot: u8, team: u8, pos: Vec3, yaw: f32, r: Arc<RobotDef>) -> Entity {
+    app.world_mut()
+        .spawn(fighter_bundle(PlayerSlot(slot), Team(team), r, pos, yaw))
+        .id()
+}
+
+/// Input that keeps aiming along `yaw`.
+fn input(app: &mut App, e: Entity, dir: Vec2, yaw: f32, b: Buttons) {
+    app.world_mut()
+        .get_mut::<ControlInput>(e)
+        .unwrap()
+        .set(PlayerInput::new(dir, yaw, b));
+}
+
+fn body(app: &App, e: Entity) -> Body {
+    *app.world().get::<Body>(e).unwrap()
+}
+
+fn state(app: &App, e: Entity) -> FighterState {
+    *app.world().get::<FighterState>(e).unwrap()
+}
+
+fn health(app: &App, e: Entity) -> i32 {
+    app.world().get::<Health>(e).unwrap().current
+}
+
+fn drain_hits(app: &mut App) -> Vec<HitLanded> {
+    app.world_mut()
+        .resource_mut::<Messages<HitLanded>>()
+        .drain()
+        .collect()
+}
+
+fn run(app: &mut App, ticks: u32) {
+    for _ in 0..ticks {
+        step(app);
+    }
+}
+
+/// Press `b` for one tick (aiming along `yaw`), then release.
+fn tap(app: &mut App, e: Entity, yaw: f32, b: Buttons) {
+    input(app, e, Vec2::ZERO, yaw, b);
+    step(app);
+    input(app, e, Vec2::ZERO, yaw, Buttons::NONE);
+}
+
+const PI: f32 = std::f32::consts::PI;
+
+/// Attacker at the origin aiming +Z (yaw 0), defender in reach facing it.
+fn duel(defender_team: u8) -> (App, Entity, Entity) {
+    let mut app = app();
+    let a = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+    let d = spawn(&mut app, 1, defender_team, Vec3::new(0.0, 0.0, 1.5), PI);
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::NONE);
+    (app, a, d)
+}
+
+#[test]
+fn content_files_are_valid() {
+    let r = robot();
+    assert!(r.find_move(AttackInput::Light, None, false).is_some());
+    assert!(
+        r.find_move(AttackInput::Heavy, Some("slash1"), false)
+            .is_some()
+    );
+    let a = ArenaDef::from_ron(ARENA).unwrap();
+    assert!(a.spawns.len() >= 2);
+}
+
+#[test]
+fn walking_for_one_second_covers_walk_speed_and_faces_aim() {
+    let mut app = app();
+    let e = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+    // Strafe right (+X) while aiming forward (+Z).
+    input(&mut app, e, Vec2::X, 0.0, Buttons::NONE);
+    run(&mut app, 60);
+    let b = body(&app, e);
+    assert!(
+        (b.position.x - robot().walk_speed).abs() < 0.05,
+        "x = {}",
+        b.position.x
+    );
+    assert!(b.facing.abs() < 1e-3, "kept facing the aim while strafing");
+}
+
+#[test]
+fn turning_follows_the_mouse_aim() {
+    let mut app = app();
+    let e = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+    input(&mut app, e, Vec2::ZERO, PI / 2.0, Buttons::NONE);
+    run(&mut app, 30);
+    assert!((body(&app, e).facing - PI / 2.0).abs() < 1e-3);
+}
+
+#[test]
+fn backpedal_is_slower() {
+    let mut app = app();
+    let e = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+    input(&mut app, e, Vec2::new(0.0, -1.0), 0.0, Buttons::NONE);
+    run(&mut app, 60);
+    let r = robot();
+    assert!((body(&app, e).position.z + r.walk_speed * r.backpedal).abs() < 0.05);
+}
+
+#[test]
+fn ten_idle_fighters_tick_cleanly() {
+    let mut app = app();
+    let mut ids = Vec::new();
+    for i in 0..10u8 {
+        let pos = Vec3::new(-12.0 + i as f32 * 2.6, 0.0, 0.0);
+        ids.push((spawn(&mut app, i, i % 2, pos, 0.0), pos));
+    }
+    run(&mut app, 600);
+    for (e, pos) in ids {
+        assert_eq!(body(&app, e).position, pos);
+    }
+    assert_eq!(app.world().resource::<SimTick>().0, 600);
+}
+
+#[test]
+fn jump_leaves_and_returns_to_the_ground() {
+    let mut app = app();
+    let e = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+    tap(&mut app, e, 0.0, Buttons::JUMP);
+    assert!(!body(&app, e).grounded);
+    let r = robot();
+    let expected = (2.0 * r.jump_velocity / r.gravity * 60.0).round() as i32;
+    let mut ticks = 1;
+    while !body(&app, e).grounded {
+        step(&mut app);
+        ticks += 1;
+        assert!(ticks < 200, "never landed");
+    }
+    assert!(
+        (ticks - expected).abs() <= 2,
+        "airtime {ticks}, expected ~{expected}"
+    );
+}
+
+#[test]
+fn fighters_stay_inside_the_arena_and_apart() {
+    let mut app = app();
+    let a = spawn(&mut app, 0, 0, Vec3::new(0.0, 0.0, -3.0), 0.0);
+    let b = spawn(&mut app, 1, 1, Vec3::new(0.0, 0.0, 3.0), PI);
+    input(&mut app, a, Vec2::Y, 0.0, Buttons::NONE);
+    run(&mut app, 120);
+    let d = body(&app, a).position.distance(body(&app, b).position);
+    assert!(d >= 2.0 * robot().radius - 1e-3, "overlap: {d}");
+    input(&mut app, a, Vec2::new(1.0, 1.0), 0.0, Buttons::NONE);
+    run(&mut app, 600);
+    let limit = 15.0 - robot().radius;
+    let p = body(&app, a).position;
+    assert!(p.x <= limit + 1e-4 && p.z <= limit + 1e-4);
+}
+
+#[test]
+fn light_hits_on_its_first_active_tick_for_its_damage() {
+    let (mut app, a, d) = duel(1);
+    let slash = mv("slash1");
+    tap(&mut app, a, 0.0, Buttons::LIGHT); // tick 0
+    run(&mut app, 40);
+    let hits = drain_hits(&mut app);
+    assert_eq!(hits.len(), 1, "exactly one hit per move instance");
+    assert_eq!(hits[0].tick, slash.startup as u64);
+    assert_eq!(hits[0].damage, dealt(slash.damage, 1));
+    assert_eq!(health(&app, d), robot().max_health - dealt(slash.damage, 1));
+}
+
+#[test]
+fn attacks_go_where_you_aim() {
+    let (mut app, a, _d) = duel(1);
+    // Aim away from the defender: the slash whiffs.
+    tap(&mut app, a, PI, Buttons::LIGHT);
+    run(&mut app, 40);
+    assert!(drain_hits(&mut app).is_empty());
+}
+
+#[test]
+fn same_team_takes_no_damage() {
+    let (mut app, a, d) = duel(0);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 40);
+    assert!(drain_hits(&mut app).is_empty());
+    assert_eq!(health(&app, d), robot().max_health);
+}
+
+/// Press `b` every `every` ticks for `ticks` ticks; returns hits.
+fn mash(app: &mut App, a: Entity, b: Buttons, every: u32, ticks: u32) -> Vec<HitLanded> {
+    let mut hits = Vec::new();
+    for t in 0..ticks {
+        let pressed = if t % every == 0 { b } else { Buttons::NONE };
+        input(app, a, Vec2::ZERO, 0.0, pressed);
+        step(app);
+        hits.extend(drain_hits(app));
+    }
+    hits
+}
+
+#[test]
+fn light_string_is_four_hits() {
+    let (mut app, a, _d) = duel(1);
+    let hits = mash(&mut app, a, Buttons::LIGHT, 4, 110);
+    let ids: Vec<_> = hits.iter().map(|h| h.move_id.as_str()).collect();
+    assert_eq!(
+        ids,
+        ["slash1", "slash2", "spinning_cut", "heavy_finisher"],
+        "{hits:?}"
+    );
+    assert_eq!(hits[3].combo_hits, 4, "all four hits combo");
+    // Even mashed, hits land about 17-22 frames apart (readable swings).
+    for w in hits.windows(2) {
+        let gap = w[1].tick - w[0].tick;
+        assert!((15..=26).contains(&gap), "gap {gap}: {hits:?}");
+    }
+}
+
+#[test]
+fn light_heavy_launches() {
+    let (mut app, a, d) = duel(1);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 8);
+    tap(&mut app, a, 0.0, Buttons::HEAVY);
+    let mut launched = false;
+    for _ in 0..40 {
+        step(&mut app);
+        launched |= matches!(state(&app, d), FighterState::Launched { .. });
+    }
+    let ids: Vec<_> = drain_hits(&mut app)
+        .into_iter()
+        .map(|h| h.move_id)
+        .collect();
+    assert_eq!(ids, ["slash1", "rising_cut"]);
+    assert!(launched);
+}
+
+#[test]
+fn launcher_then_air_attacks_juggle() {
+    let (mut app, a, d) = duel(1);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 8);
+    tap(&mut app, a, 0.0, Buttons::HEAVY);
+    // Wait for the launch, then jump after the defender and hit in the air.
+    while !matches!(state(&app, d), FighterState::Launched { .. }) {
+        step(&mut app);
+    }
+    while !matches!(state(&app, a), FighterState::Free) {
+        step(&mut app);
+    }
+    tap(&mut app, a, 0.0, Buttons::JUMP);
+    run(&mut app, 4);
+    let hits = mash(&mut app, a, Buttons::LIGHT, 5, 40);
+    let air: Vec<_> = hits
+        .iter()
+        .filter(|h| h.move_id.starts_with("air"))
+        .collect();
+    assert!(!air.is_empty(), "air attacks connected: {hits:?}");
+    assert!(
+        air.iter().all(|h| h.combo_hits >= 3),
+        "juggle continues the combo"
+    );
+}
+
+#[test]
+fn spamming_cannot_lock_a_defender_forever() {
+    // Mash every pattern at every rhythm for 10 s; the defender must get a
+    // chance to act (be Free) at some point in every second-long window.
+    for pattern in [
+        Buttons::LIGHT,
+        Buttons::HEAVY,
+        Buttons::LIGHT | Buttons::HEAVY,
+    ] {
+        for every in [1, 3, 5, 8] {
+            let (mut app, a, d) = duel(1);
+            let mut free_streak_gap = 0;
+            let mut worst_gap = 0;
+            let mut worst_combo = 0;
+            for t in 0..600u32 {
+                // Alternate L and R when both are in the pattern.
+                let b = if pattern == (Buttons::LIGHT | Buttons::HEAVY) {
+                    if (t / every) % 2 == 0 {
+                        Buttons::LIGHT
+                    } else {
+                        Buttons::HEAVY
+                    }
+                } else {
+                    pattern
+                };
+                let pressed = if t % every == 0 { b } else { Buttons::NONE };
+                input(&mut app, a, Vec2::ZERO, 0.0, pressed);
+                // Keep the attacker on top of the defender.
+                let (pa, pd) = (body(&app, a).position, body(&app, d).position);
+                if pa.distance(pd) > 1.6 {
+                    let dir = Vec2::new(pd.x - pa.x, pd.z - pa.z).normalize();
+                    input(&mut app, a, dir, 0.0, pressed);
+                }
+                step(&mut app);
+                for h in drain_hits(&mut app) {
+                    worst_combo = worst_combo.max(h.combo_damage);
+                }
+                if matches!(
+                    state(&app, d),
+                    FighterState::Free | FighterState::GetUp { .. }
+                ) {
+                    free_streak_gap = 0;
+                } else {
+                    free_streak_gap += 1;
+                    worst_gap = worst_gap.max(free_streak_gap);
+                }
+            }
+            assert!(
+                worst_gap < 240,
+                "defender locked for {worst_gap} ticks mashing {pattern:?} every {every}"
+            );
+            let ceiling = ceiling();
+            assert!(
+                worst_combo <= ceiling,
+                "combo did {worst_combo} damage mashing {pattern:?} every {every}"
+            );
+        }
+    }
+}
+
+#[test]
+fn guard_blocks_light_attacks_and_costs_stamina() {
+    let (mut app, a, d) = duel(1);
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::GUARD);
+    step(&mut app);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 30);
+    let hits = drain_hits(&mut app);
+    assert_eq!(hits.len(), 1);
+    assert!(hits[0].blocked);
+    assert_eq!(health(&app, d), robot().max_health);
+    assert!(app.world().get::<Meters>(d).unwrap().stamina < robot().max_stamina as f32);
+}
+
+#[test]
+fn guard_does_not_cover_the_back() {
+    let (mut app, a, d) = duel(1);
+    // Defender guards facing away from the attacker.
+    input(&mut app, d, Vec2::ZERO, 0.0, Buttons::GUARD);
+    run(&mut app, 20);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 30);
+    let hits = drain_hits(&mut app);
+    assert!(!hits[0].blocked);
+    assert!(health(&app, d) < robot().max_health);
+}
+
+#[test]
+fn power_attack_breaks_guard() {
+    let (mut app, a, d) = duel(1);
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::GUARD);
+    step(&mut app);
+    // Hold heavy past the charge threshold.
+    input(&mut app, a, Vec2::ZERO, 0.0, Buttons::HEAVY);
+    run(&mut app, robot().charge_ticks as u32 + 2);
+    input(&mut app, a, Vec2::ZERO, 0.0, Buttons::NONE);
+    run(&mut app, 30);
+    let hits = drain_hits(&mut app);
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_eq!(hits[0].move_id, "breaker");
+    assert!(hits[0].guard_broken && !hits[0].blocked);
+    let _ = d;
+}
+
+#[test]
+fn tapping_heavy_is_the_overhead() {
+    let (mut app, a, _d) = duel(1);
+    tap(&mut app, a, 0.0, Buttons::HEAVY);
+    run(&mut app, 40);
+    assert_eq!(drain_hits(&mut app)[0].move_id, "heavy_slash");
+}
+
+#[test]
+fn armor_soaks_damage_before_health_and_does_not_regenerate() {
+    let mut app = app();
+    let a = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+    let d = spawn_robot(&mut app, 1, 1, Vec3::new(0.0, 0.0, 1.5), PI, robot());
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::NONE);
+    let r = robot();
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 30);
+    let slash = mv("slash1");
+    let m = *app.world().get::<Meters>(d).unwrap();
+    assert_eq!(health(&app, d), r.max_health, "armor took it");
+    assert!((m.armor - (r.max_armor - dealt(slash.damage, 1)) as f32).abs() < 1.0);
+    // Break through the armor: damage spills into health.
+    app.world_mut().get_mut::<Meters>(d).unwrap().armor = 10.0;
+    run(&mut app, 30);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 30);
+    assert_eq!(
+        health(&app, d),
+        r.max_health - (dealt(slash.damage, 1) - 10)
+    );
+    // No regeneration.
+    run(&mut app, 600);
+    assert_eq!(app.world().get::<Meters>(d).unwrap().armor, 0.0);
+}
+
+#[test]
+fn super_armor_absorbs_a_light_hit() {
+    let (mut app, a, d) = duel(1);
+    // Defender starts a power attack; attacker jabs into its armour.
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::HEAVY);
+    run(&mut app, robot().charge_ticks as u32 + 2);
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::NONE);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 12);
+    let hits = drain_hits(&mut app);
+    let jab = hits
+        .iter()
+        .find(|h| h.attacker == PlayerSlot(0))
+        .expect("jab landed");
+    assert!(jab.armored);
+    assert!(
+        matches!(state(&app, d), FighterState::Attack { .. }),
+        "kept attacking"
+    );
+}
+
+#[test]
+fn dodge_is_invulnerable_and_costs_stamina() {
+    let (mut app, a, d) = duel(1);
+    // Dodge into the attacker (body push keeps them in reach); the slash's
+    // active frames fall inside the invulnerable frames.
+    input(&mut app, d, Vec2::new(0.0, -1.0), PI, Buttons::DODGE);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::NONE);
+    run(&mut app, 30);
+    let s = mv("slash1");
+    assert!(s.startup + s.active <= robot().dodge.invuln_until);
+    assert!(drain_hits(&mut app).is_empty(), "dodging fighter was hit");
+    let m = app.world().get::<Meters>(d).unwrap();
+    assert!(m.stamina < m.max_stamina);
+}
+
+#[test]
+fn no_stamina_no_dodge() {
+    let mut app = app();
+    let e = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+    app.world_mut().get_mut::<Meters>(e).unwrap().stamina = 5.0;
+    app.world_mut().get_mut::<Meters>(e).unwrap().stamina_delay = 200;
+    input(&mut app, e, Vec2::X, 0.0, Buttons::DODGE);
+    step(&mut app);
+    assert_eq!(state(&app, e), FighterState::Free);
+}
+
+#[test]
+fn sweep_knocks_down_then_fighter_gets_up() {
+    let (mut app, a, d) = duel(1);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 8);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 6);
+    tap(&mut app, a, 0.0, Buttons::HEAVY);
+    let mut saw_knockdown = false;
+    for _ in 0..300 {
+        step(&mut app);
+        saw_knockdown |= matches!(state(&app, d), FighterState::Knockdown { .. });
+    }
+    let ids: Vec<_> = drain_hits(&mut app)
+        .into_iter()
+        .map(|h| h.move_id)
+        .collect();
+    assert!(ids.contains(&"sweep".to_string()), "{ids:?}");
+    assert!(saw_knockdown);
+    assert_eq!(state(&app, d), FighterState::Free);
+}
+
+#[test]
+fn practice_refills_after_a_combo() {
+    let (mut app, a, d) = duel(1);
+    app.world_mut().resource_mut::<MatchRules>().refill = true;
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    let mut lowest = i32::MAX;
+    for _ in 0..60 {
+        step(&mut app);
+        lowest = lowest.min(health(&app, d));
+    }
+    assert!(lowest < robot().max_health);
+    assert_eq!(health(&app, d), robot().max_health);
+}
+
+#[test]
+fn knockout_then_revive_in_practice() {
+    let (mut app, a, d) = duel(1);
+    app.world_mut().get_mut::<Health>(d).unwrap().current = 10;
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    let mut knocked_out = false;
+    for _ in 0..400 {
+        step(&mut app);
+        knocked_out |= matches!(state(&app, d), FighterState::KnockedOut { .. });
+    }
+    assert!(knocked_out);
+    assert_eq!(health(&app, d), robot().max_health);
+}
+
+fn run_bot_fight(seed: u64, ticks: u32) -> Vec<(Vec3, i32)> {
+    let mut app = app();
+    app.insert_resource(SimRng::new(seed));
+    let mut ids = Vec::new();
+    for i in 0..4u8 {
+        let e = spawn(
+            &mut app,
+            i,
+            i % 2,
+            Vec3::new(i as f32 * 3.0 - 4.5, 0.0, 0.0),
+            0.0,
+        );
+        app.world_mut().entity_mut(e).insert(Bot {
+            mode: BotMode::Fight,
+            ..default()
+        });
+        ids.push(e);
+    }
+    run(&mut app, ticks);
+    ids.iter()
+        .map(|e| (body(&app, *e).position, health(&app, *e)))
+        .collect()
+}
+
+#[test]
+fn seeded_bot_fights_reproduce_exactly() {
+    let a = run_bot_fight(42, 3000);
+    let b = run_bot_fight(42, 3000);
+    assert_eq!(a, b);
+    assert!(a.iter().any(|(_, h)| *h < 1000), "the bots fought: {a:?}");
+}
+
+#[test]
+fn input_quantization_round_trips() {
+    let i = PlayerInput::new(Vec2::X, -PI / 2.0, Buttons::JUMP | Buttons::LIGHT);
+    assert_eq!(i.move_x, 127);
+    assert!(i.buttons.contains(Buttons::JUMP));
+    assert!((i.aim() + PI / 2.0).abs() < 1e-3);
+}
+
+#[test]
+fn combo_damage_scales_down() {
+    let (mut app, a, _d) = duel(1);
+    let hits = mash(&mut app, a, Buttons::LIGHT, 4, 70);
+    let dmg: Vec<_> = hits.iter().take(3).map(|h| h.damage).collect();
+    let expected: Vec<_> = ["slash1", "slash2", "spinning_cut"]
+        .iter()
+        .enumerate()
+        .map(|(i, id)| dealt(mv(id).damage, i as u16 + 1))
+        .collect();
+    assert_eq!(dmg, expected);
+    assert!(dmg[2] < mv("spinning_cut").damage, "third hit is scaled");
+}
+
+/// Launch, then jump after the defender and mash air attacks at `every`.
+fn launch_and_juggle(every: u32, air_button: Buttons) -> (Vec<HitLanded>, FighterState) {
+    let (mut app, a, d) = duel(1);
+    let mut hits = Vec::new();
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 8);
+    tap(&mut app, a, 0.0, Buttons::HEAVY);
+    while !matches!(state(&app, d), FighterState::Launched { .. }) {
+        step(&mut app);
+    }
+    while !matches!(state(&app, a), FighterState::Free) {
+        step(&mut app);
+    }
+    hits.extend(drain_hits(&mut app));
+    tap(&mut app, a, 0.0, Buttons::JUMP);
+    for t in 0..120u32 {
+        let pressed = if t % every == 0 {
+            air_button
+        } else {
+            Buttons::NONE
+        };
+        // Chase the defender so reach is never the limit.
+        let (pa, pd) = (body(&app, a).position, body(&app, d).position);
+        let dir = Vec2::new(pd.x - pa.x, pd.z - pa.z);
+        let dir = if dir.length() > 1.4 {
+            dir.normalize()
+        } else {
+            Vec2::ZERO
+        };
+        input(&mut app, a, dir, 0.0, pressed);
+        // Jump again whenever back on the ground, to try to restart the juggle.
+        if body(&app, a).grounded && t % 2 == 1 {
+            input(&mut app, a, dir, 0.0, Buttons::JUMP);
+        }
+        step(&mut app);
+        hits.extend(drain_hits(&mut app));
+    }
+    (hits, state(&app, d))
+}
+
+#[test]
+fn juggles_stop_at_the_air_hit_limit() {
+    let rules = MatchRules::from_ron(RULES).unwrap();
+    for every in [1, 2, 4, 6] {
+        for button in [
+            Buttons::LIGHT,
+            Buttons::HEAVY,
+            Buttons::LIGHT | Buttons::HEAVY,
+        ] {
+            let (hits, _) = launch_and_juggle(every, button);
+            // Air hits within the launcher's combo.
+            let combo: Vec<_> = hits
+                .iter()
+                .take_while(|h| h.combo_hits > 1 || h.move_id == "slash1")
+                .collect();
+            let air = combo
+                .iter()
+                .filter(|h| h.move_id.starts_with("air") || h.move_id == "dive")
+                .count();
+            assert!(
+                air <= rules.max_air_hits as usize,
+                "{air} air hits mashing {button:?} every {every}: {hits:?}"
+            );
+            if let Some(last) = combo.last().filter(|_| air == rules.max_air_hits as usize) {
+                assert!(
+                    last.combo_end,
+                    "the limit-reaching hit is flagged COMBO END"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn reaching_the_limit_forces_a_hard_knockdown() {
+    let (hits, _) = launch_and_juggle(4, Buttons::LIGHT);
+    let end = hits.iter().position(|h| h.combo_end);
+    assert!(end.is_some(), "air string reached the limit: {hits:?}");
+}
+
+#[test]
+fn each_juggle_hit_lifts_less() {
+    let rules = MatchRules::from_ron(RULES).unwrap();
+    let lifts: Vec<_> = (1..=rules.max_air_hits)
+        .map(|n| rules.juggle_lift_for(n))
+        .collect();
+    assert!(lifts.windows(2).all(|w| w[1] < w[0]), "{lifts:?}");
+    assert!(
+        lifts[0] < mv("rising_cut").knockback.up,
+        "air hits never beat the launcher"
+    );
+}
+
+#[test]
+fn rules_file_matches_code_defaults() {
+    let file = MatchRules::from_ron(RULES).unwrap();
+    let code = MatchRules::default();
+    assert_eq!(file.max_air_hits, code.max_air_hits);
+    assert_eq!(file.damage_scaling, code.damage_scaling);
+    assert_eq!(file.juggle_lift, code.juggle_lift);
+}
+
+fn jump_apex() -> f32 {
+    let r = robot();
+    r.jump_velocity * r.jump_velocity / (2.0 * r.gravity)
+}
+
+#[test]
+fn air_attacks_never_make_you_float() {
+    // Jump, then press L every `every` ticks (on time, late, and anything
+    // in between). You must never rise above a plain jump and must land
+    // when a plain jump would (air attacks follow the jump arc).
+    let r = robot();
+    let airtime = 2.0 * r.jump_velocity / r.gravity * 60.0;
+    for every in 1..=30u32 {
+        for button in [
+            Buttons::LIGHT,
+            Buttons::HEAVY,
+            Buttons::LIGHT | Buttons::HEAVY,
+        ] {
+            let mut app = app();
+            let e = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+            tap(&mut app, e, 0.0, Buttons::JUMP);
+            let mut max_y: f32 = 0.0;
+            let mut ticks = 1u32;
+            while !body(&app, e).grounded {
+                let pressed = if ticks.is_multiple_of(every) {
+                    button
+                } else {
+                    Buttons::NONE
+                };
+                input(&mut app, e, Vec2::ZERO, 0.0, pressed);
+                step(&mut app);
+                max_y = max_y.max(body(&app, e).position.y);
+                ticks += 1;
+                assert!(
+                    ticks < 400,
+                    "stuck in the air pressing {button:?} every {every}"
+                );
+            }
+            assert!(
+                max_y <= jump_apex() + 0.02,
+                "rose to {max_y} pressing {button:?} every {every}"
+            );
+            // Air attacks follow the jump arc: land when a plain jump would.
+            assert!(
+                (ticks as f32) <= airtime + 3.0,
+                "floated {ticks} ticks (plain jump ~{airtime}) pressing {button:?} every {every}"
+            );
+        }
+    }
+}
+
+#[test]
+fn late_air_presses_do_nothing_and_you_keep_falling() {
+    let mut app = app();
+    // Start high up so there is time for two separate presses.
+    let e = spawn(&mut app, 0, 0, Vec3::new(0.0, 8.0, 0.0), 0.0);
+    step(&mut app);
+    tap(&mut app, e, 0.0, Buttons::LIGHT); // single air1
+    run(&mut app, mv("air1").total_ticks() as u32 + 2);
+    let v0 = body(&app, e).velocity.y;
+    tap(&mut app, e, 0.0, Buttons::LIGHT); // late: ignored
+    run(&mut app, 4);
+    assert_eq!(state(&app, e), FighterState::Free, "no second air attack");
+    let v1 = body(&app, e).velocity.y;
+    let expected = robot().gravity * 5.0 / 60.0;
+    assert!(
+        (v0 - v1 - expected).abs() < 0.05,
+        "normal gravity: {v0} -> {v1}"
+    );
+}
+
+#[test]
+fn chained_air_attacks_fall_at_normal_gravity() {
+    let mut app = app();
+    let e = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+    tap(&mut app, e, 0.0, Buttons::JUMP);
+    tap(&mut app, e, 0.0, Buttons::LIGHT); // air1
+    run(&mut app, 4);
+    tap(&mut app, e, 0.0, Buttons::LIGHT); // buffered -> chained air2
+    while !matches!(state(&app, e), FighterState::Attack { chained: true, .. }) {
+        step(&mut app);
+        assert!(!body(&app, e).grounded, "landed before the chain");
+    }
+    let v0 = body(&app, e).velocity.y;
+    run(&mut app, 4);
+    let v1 = body(&app, e).velocity.y;
+    let full = robot().gravity * 4.0 / 60.0;
+    assert!(
+        (v0 - v1 - full).abs() < 0.05,
+        "normal gravity: {v0} -> {v1}"
+    );
+}
+
+#[test]
+fn air_heavy_is_the_cross_slash() {
+    let mut app = app();
+    let e = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+    tap(&mut app, e, 0.0, Buttons::JUMP);
+    run(&mut app, 12);
+    tap(&mut app, e, 0.0, Buttons::HEAVY);
+    let r = robot();
+    let (m, _) = state(&app, e).current_move(&r).expect("attacking");
+    assert_eq!(m.id, "cross_slash");
+}
+
+#[test]
+fn air_l_l_and_l_r_fit_in_one_jump() {
+    // Jump, press L, then the 2nd press at a relaxed rhythm: both air hits
+    // come out before landing. L L and L R are the only air strings.
+    for (second, ender) in [(Buttons::LIGHT, "air2"), (Buttons::HEAVY, "cross_slash_a")] {
+        for every in [8u32, 12, 16] {
+            let mut app = app();
+            let e = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+            tap(&mut app, e, 0.0, Buttons::JUMP);
+            run(&mut app, 2);
+            let mut seen: Vec<String> = Vec::new();
+            let mut t = 0u32;
+            while !body(&app, e).grounded {
+                let pressed = match t {
+                    0 => Buttons::LIGHT,
+                    _ if t.is_multiple_of(every) => second,
+                    _ => Buttons::NONE,
+                };
+                input(&mut app, e, Vec2::ZERO, 0.0, pressed);
+                step(&mut app);
+                if let Some((m, _)) = state(&app, e).current_move(&robot())
+                    && seen.last() != Some(&m.id)
+                {
+                    seen.push(m.id.clone());
+                }
+                t += 1;
+                assert!(t < 400);
+            }
+            assert_eq!(seen, ["air1", ender], "pressing every {every}");
+        }
+    }
+    let r = robot();
+    assert!(
+        r.find_move(AttackInput::Light, Some("air2"), true)
+            .is_none()
+    );
+    assert!(
+        r.find_move(AttackInput::Heavy, Some("air2"), true)
+            .is_none()
+    );
+}
+
+#[test]
+fn one_air_attack_string_per_jump() {
+    for second in [Buttons::LIGHT, Buttons::HEAVY] {
+        let mut app = app();
+        let e = spawn(&mut app, 0, 0, Vec3::new(0.0, 8.0, 0.0), 0.0);
+        step(&mut app);
+        tap(&mut app, e, 0.0, Buttons::LIGHT);
+        assert!(matches!(state(&app, e), FighterState::Attack { .. }));
+        run(&mut app, mv("air1").total_ticks() as u32 + 2);
+        tap(&mut app, e, 0.0, second);
+        assert_eq!(
+            state(&app, e),
+            FighterState::Free,
+            "{second:?} after the string ended"
+        );
+    }
+}
+
+#[test]
+fn air_attacks_follow_the_jump_arc() {
+    // Run forward, jump, attack in the air: you land as far away as a
+    // plain running jump would take you.
+    let land_x = |attack: bool| {
+        let mut app = app();
+        let e = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+        input(&mut app, e, Vec2::Y, 0.0, Buttons::NONE);
+        run(&mut app, 10);
+        input(&mut app, e, Vec2::Y, 0.0, Buttons::JUMP);
+        step(&mut app);
+        let z0 = body(&app, e).position.z;
+        run(&mut app, 3);
+        let b = if attack {
+            Buttons::LIGHT
+        } else {
+            Buttons::NONE
+        };
+        input(&mut app, e, Vec2::ZERO, 0.0, b);
+        step(&mut app);
+        input(&mut app, e, Vec2::ZERO, 0.0, Buttons::NONE);
+        if attack {
+            assert!(matches!(state(&app, e), FighterState::Attack { .. }));
+        }
+        while !body(&app, e).grounded {
+            step(&mut app);
+        }
+        body(&app, e).position.z - z0
+    };
+    let (plain, attacking) = (land_x(false), land_x(true));
+    assert!(attacking > 1.0, "{attacking}");
+    assert!(
+        attacking >= plain * 0.9,
+        "attacking {attacking} vs plain {plain}"
+    );
+}
+
+#[test]
+fn air_attack_steering_is_small_and_one_way() {
+    let r = robot();
+    let cap = r.walk_speed * r.air_attack_steer;
+    let mut app = app();
+    let e = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+    tap(&mut app, e, 0.0, Buttons::JUMP);
+    run(&mut app, 3);
+    // The attack comes out right away (no waiting for the top of the jump).
+    tap(&mut app, e, 0.0, Buttons::LIGHT);
+    assert!(matches!(state(&app, e), FighterState::Attack { .. }));
+    // Push left (+X): only a little sideways speed.
+    let mut max_left: f32 = 0.0;
+    for _ in 0..12 {
+        input(&mut app, e, Vec2::X, 0.0, Buttons::NONE);
+        step(&mut app);
+        max_left = max_left.max(body(&app, e).velocity.x);
+    }
+    assert!(
+        max_left > 0.0 && max_left <= cap + 1e-3,
+        "{max_left} vs cap {cap}"
+    );
+    // Then push right: never moves right.
+    for _ in 0..12 {
+        input(&mut app, e, -Vec2::X, 0.0, Buttons::NONE);
+        step(&mut app);
+        assert!(
+            body(&app, e).velocity.x >= 0.0,
+            "{}",
+            body(&app, e).velocity.x
+        );
+    }
+    // Plain air movement (not attacking) is unchanged.
+    while !body(&app, e).grounded {
+        step(&mut app);
+    }
+    run(&mut app, 30);
+    input(&mut app, e, -Vec2::X, 0.0, Buttons::JUMP);
+    step(&mut app);
+    run(&mut app, 10);
+    assert!(
+        body(&app, e).velocity.x < -cap,
+        "{}",
+        body(&app, e).velocity.x
+    );
+}
+
+#[test]
+fn q_tap_launches_and_q_hold_is_the_rising_spin() {
+    // Tap: one quick rising slash that launches.
+    let (mut app, a, d) = duel(1);
+    tap(&mut app, a, 0.0, Buttons::SKILL1);
+    run(&mut app, 40);
+    let hits = drain_hits(&mut app);
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_eq!(hits[0].move_id, "rising_blade");
+    let _ = d;
+
+    // Hold: three-hit rising spin that carries them up.
+    let (mut app, a, d) = duel(1);
+    input(&mut app, a, Vec2::ZERO, 0.0, Buttons::SKILL1);
+    run(&mut app, robot().skill_hold_ticks as u32 + 2);
+    input(&mut app, a, Vec2::ZERO, 0.0, Buttons::NONE);
+    let mut max_d_y: f32 = 0.0;
+    let mut hits = Vec::new();
+    for _ in 0..80 {
+        step(&mut app);
+        max_d_y = max_d_y.max(body(&app, d).position.y);
+        hits.extend(drain_hits(&mut app));
+    }
+    let ids: Vec<_> = hits.iter().map(|h| h.move_id.as_str()).collect();
+    assert_eq!(ids, ["rising_spin"; 3], "{hits:?}");
+    assert!(max_d_y > 1.0, "defender carried up: {max_d_y}");
+}
+
+#[test]
+fn skill_works_in_the_air_and_has_a_cooldown() {
+    let mut app = app();
+    let e = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+    tap(&mut app, e, 0.0, Buttons::JUMP);
+    run(&mut app, 10);
+    tap(&mut app, e, 0.0, Buttons::SKILL1);
+    step(&mut app); // tap = released next tick
+    let skill = mv("rising_blade");
+    assert!(
+        matches!(state(&app, e), FighterState::Attack { .. }),
+        "used in the air"
+    );
+    // Wait until it ends, then try again: still on cooldown.
+    run(&mut app, skill.total_ticks() as u32 + 30);
+    tap(&mut app, e, 0.0, Buttons::SKILL1);
+    step(&mut app);
+    assert!(
+        !matches!(state(&app, e), FighterState::Attack { .. }),
+        "on cooldown"
+    );
+    run(&mut app, skill.cooldown as u32);
+    tap(&mut app, e, 0.0, Buttons::SKILL1);
+    step(&mut app);
+    assert!(
+        matches!(state(&app, e), FighterState::Attack { .. }),
+        "ready again"
+    );
+}
+
+#[test]
+fn skill_extends_a_full_air_combo() {
+    // L R launch, jump, air L L, then Q (after landing) still connects, and
+    // damage stays within the ceiling.
+    let (mut app, a, d) = duel(1);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 8);
+    tap(&mut app, a, 0.0, Buttons::HEAVY);
+    while !matches!(state(&app, d), FighterState::Launched { .. }) {
+        step(&mut app);
+    }
+    while !matches!(state(&app, a), FighterState::Free) {
+        step(&mut app);
+    }
+    tap(&mut app, a, 0.0, Buttons::JUMP);
+    // Juggled targets hang at the top: start the air string high in the jump.
+    run(&mut app, 10);
+    let mut hits = drain_hits(&mut app);
+    let mut q_held = 0;
+    for t in 0..170u32 {
+        let string_done = hits.iter().any(|h| h.move_id == "air2");
+        // Tap Q (Rising Blade) once back on the ground.
+        let pressed = if string_done && body(&app, a).grounded && q_held < 1 {
+            q_held += 1;
+            Buttons::SKILL1
+        } else if !string_done && t.is_multiple_of(10) {
+            Buttons::LIGHT
+        } else {
+            Buttons::NONE
+        };
+        // Chase the defender so reach is never the limit.
+        let (pa, pd) = (body(&app, a).position, body(&app, d).position);
+        let dir = Vec2::new(pd.x - pa.x, pd.z - pa.z);
+        let dir = if dir.length() > 1.3 {
+            dir.normalize()
+        } else {
+            Vec2::ZERO
+        };
+        input(&mut app, a, dir, 0.0, pressed);
+        step(&mut app);
+        hits.extend(drain_hits(&mut app));
+    }
+    let ids: Vec<_> = hits.iter().map(|h| h.move_id.as_str()).collect();
+    assert_eq!(
+        ids,
+        ["slash1", "rising_cut", "air1", "air2", "rising_blade"],
+        "{hits:?}"
+    );
+    assert_eq!(hits.last().unwrap().combo_hits, 5);
+    let total = hits.last().unwrap().combo_damage;
+    assert!(total <= ceiling(), "{total}");
+}
+
+#[test]
+fn archetypes_set_health_and_armor() {
+    let rules = MatchRules::from_ron(RULES).unwrap();
+    let r = robot();
+    assert_eq!(r.archetype, Archetype::Rushdown);
+    assert_eq!((r.max_health, r.max_armor), (1550, 900));
+    let tank = rules
+        .archetypes
+        .iter()
+        .find(|a| a.archetype == Archetype::Tank)
+        .unwrap();
+    assert_eq!((tank.health, tank.armor), (1950, 1300));
+    let zoner = rules
+        .archetypes
+        .iter()
+        .find(|a| a.archetype == Archetype::Zoner)
+        .unwrap();
+    assert_eq!((zoner.health, zoner.armor), (1650, 850));
+}
+
+#[test]
+fn back_hits_deal_bonus_damage() {
+    let mut app = app();
+    let a = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+    // Defender faces away from the attacker.
+    let d = spawn(&mut app, 1, 1, Vec3::new(0.0, 0.0, 1.5), 0.0);
+    input(&mut app, d, Vec2::ZERO, 0.0, Buttons::NONE);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 30);
+    let hits = drain_hits(&mut app);
+    let rules = MatchRules::from_ron(RULES).unwrap();
+    assert!(hits[0].from_behind);
+    let expected =
+        (dealt(mv("slash1").damage, 1) as f32 * rules.back_hit_multiplier).round() as i32;
+    assert!(
+        (hits[0].damage - expected).abs() <= 1,
+        "{} vs {expected}",
+        hits[0].damage
+    );
+}
+
+/// Perform a combo route against a dummy: each step is pressed once the
+/// previous one has landed (or, for Shift, once the pursuit has arrived).
+/// `(button, hold_ticks)`; aims at the defender every tick.
+fn run_route(steps: &[(Buttons, u32)]) -> Vec<HitLanded> {
+    run_route_slow(steps, 0)
+}
+
+/// Like `run_route`, but each press comes `reaction` ticks after it could.
+fn run_route_slow(steps: &[(Buttons, u32)], reaction: u32) -> Vec<HitLanded> {
+    let (mut app, a, d) = duel(1);
+    let mut ready_for = 0;
+    let mut hits: Vec<HitLanded> = Vec::new();
+    let mut i = 0;
+    let mut holding = 0;
+    let mut hits_at_press = 0;
+    let mut wait: u32 = 0;
+    let mut pursuit_seen = false;
+    for _ in 0..600u32 {
+        let (pa, pd) = (body(&app, a).position, body(&app, d).position);
+        let yaw = yaw_towards(pa, pd).unwrap_or(0.0);
+        let mut pressed = Buttons::NONE;
+        if holding > 0 {
+            holding -= 1;
+            pressed = steps[i - 1].0;
+        } else if i < steps.len() && wait == 0 {
+            let prev_done = if i == 0 {
+                true
+            } else if steps[i - 1].0 == Buttons::JUMP {
+                // A jump (cancel) is done once the attacker is airborne.
+                !body(&app, a).grounded
+            } else if steps[i - 1].0 == Buttons::DODGE {
+                let now = matches!(state(&app, a), FighterState::Pursuit { .. });
+                pursuit_seen |= now;
+                pursuit_seen && !now
+            } else {
+                // Landed, and the attacker can act on the next press.
+                let r = robot();
+                let ready = state(&app, a)
+                    .current_move(&r)
+                    .is_none_or(|(m, f)| m.in_recovery(f) || m.can_chain(f));
+                hits.len() > hits_at_press && ready
+            };
+            ready_for = if prev_done { ready_for + 1 } else { 0 };
+            if prev_done && ready_for > reaction {
+                ready_for = 0;
+                pressed = steps[i].0;
+                holding = steps[i].1.saturating_sub(1);
+                hits_at_press = hits.len();
+                i += 1;
+                wait = 2;
+            }
+        }
+        wait = wait.saturating_sub(1);
+        let flat = Vec2::new(pd.x - pa.x, pd.z - pa.z);
+        let dir = if flat.length() > 1.4 && body(&app, a).grounded {
+            flat.normalize()
+        } else {
+            Vec2::ZERO
+        };
+        input(&mut app, a, dir, yaw, pressed);
+        step(&mut app);
+        hits.extend(
+            drain_hits(&mut app)
+                .into_iter()
+                .filter(|h| h.attacker == PlayerSlot(0)),
+        );
+    }
+    hits
+}
+
+const L: (Buttons, u32) = (Buttons::LIGHT, 1);
+const R: (Buttons, u32) = (Buttons::HEAVY, 1);
+const Q: (Buttons, u32) = (Buttons::SKILL1, 1);
+const E: (Buttons, u32) = (Buttons::SKILL2, 1);
+const F: (Buttons, u32) = (Buttons::SKILL4, 1);
+const SHIFT: (Buttons, u32) = (Buttons::DODGE, 1);
+
+fn ids(hits: &[HitLanded]) -> Vec<&str> {
+    hits.iter().map(|h| h.move_id.as_str()).collect()
+}
+
+fn tank_durability() -> f32 {
+    let rules = MatchRules::from_ron(RULES).unwrap();
+    let t = rules
+        .archetypes
+        .iter()
+        .find(|a| a.archetype == Archetype::Tank)
+        .unwrap();
+    (t.health + t.armor) as f32
+}
+
+#[test]
+fn route_1_launcher_basic() {
+    // L L Q, Shift, air L, R
+    let hits = run_route(&[L, L, Q, SHIFT, L, R]);
+    assert_eq!(
+        ids(&hits),
+        ["slash1", "slash2", "rising_blade", "air1", "cross_slash_a"],
+        "{hits:?}"
+    );
+}
+
+#[test]
+fn route_2_razor_chase_is_about_a_third_of_a_tank() {
+    // L L Q, Shift (pursuit), air L, E, R
+    let hits = run_route(&[L, L, Q, SHIFT, L, E, R]);
+    let got = ids(&hits);
+    assert_eq!(
+        &got[..4],
+        ["slash1", "slash2", "rising_blade", "air1"],
+        "{hits:?}"
+    );
+    assert!(
+        got.iter().filter(|m| **m == "razor_spin_air").count() >= 2,
+        "{got:?}"
+    );
+    // Air E carries Striker down through them; R finishes from wherever he is.
+    assert!(
+        ["cross_slash", "heavy_slash"].contains(got.last().unwrap()),
+        "{got:?}"
+    );
+    let total = hits.last().unwrap().combo_damage;
+    let combos = tank_durability() / total as f32;
+    println!("route 2: {total} dmg, {combos:.2} combos per tank");
+    assert!(
+        (2.6..=3.8).contains(&combos),
+        "{combos:.2} combos to kill a tank ({total})"
+    );
+    assert!(total <= ceiling(), "{total}");
+}
+
+#[test]
+fn route_4_blade_storm_finish() {
+    // L L Q, Shift, air L, E, F
+    let hits = run_route(&[L, L, Q, SHIFT, L, E, F]);
+    let got = ids(&hits);
+    let storm = got.iter().filter(|m| **m == "blade_storm").count();
+    assert!(storm >= 6, "blade storm connects: {got:?}");
+    let total = hits.last().unwrap().combo_damage;
+    let combos = tank_durability() / total as f32;
+    println!("route 4: {total} dmg, {combos:.2} combos per tank");
+    assert!(
+        (2.0..=3.0).contains(&combos),
+        "{combos:.2} ultimate combos to kill a tank ({total})"
+    );
+}
+
+#[test]
+fn pursuit_dashes_up_to_a_launched_target() {
+    let (mut app, a, d) = duel(1);
+    tap(&mut app, a, 0.0, Buttons::SKILL1);
+    while drain_hits(&mut app).is_empty() {
+        step(&mut app);
+    }
+    run(&mut app, 4);
+    // Pressed during hit stop: remembered, the dash starts when it can.
+    tap(&mut app, a, 0.0, Buttons::DODGE);
+    for _ in 0..20 {
+        if matches!(state(&app, a), FighterState::Pursuit { .. }) {
+            break;
+        }
+        step(&mut app);
+    }
+    assert!(matches!(state(&app, a), FighterState::Pursuit { .. }));
+    for _ in 0..30 {
+        step(&mut app);
+        if !matches!(state(&app, a), FighterState::Pursuit { .. }) {
+            break;
+        }
+    }
+    let gap = body(&app, a).position.distance(body(&app, d).position);
+    assert!(!body(&app, a).grounded, "in the air with the target");
+    assert!(gap < 2.0, "arrived next to the target: {gap}");
+}
+
+#[test]
+fn sonic_blade_hits_at_range_and_can_be_blocked() {
+    let mut app = app();
+    let a = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+    let d = spawn(&mut app, 1, 1, Vec3::new(0.0, 0.0, 7.0), PI);
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::NONE);
+    tap(&mut app, a, 0.0, Buttons::SKILL3);
+    run(&mut app, 40);
+    let hits = drain_hits(&mut app);
+    assert_eq!(ids(&hits), ["sonic_blade"], "{hits:?}");
+    assert!(!hits[0].blocked);
+
+    let mut app2 = crate::app();
+    let a = spawn(&mut app2, 0, 0, Vec3::ZERO, 0.0);
+    let d = spawn(&mut app2, 1, 1, Vec3::new(0.0, 0.0, 7.0), PI);
+    input(&mut app2, d, Vec2::ZERO, PI, Buttons::GUARD);
+    step(&mut app2);
+    tap(&mut app2, a, 0.0, Buttons::SKILL3);
+    run(&mut app2, 40);
+    let hits = drain_hits(&mut app2);
+    assert!(hits[0].blocked, "guarded from the front");
+    let _ = d;
+}
+
+#[test]
+fn iaido_perfect_cancel_starts_the_next_move_faster() {
+    let (mut app, a, _d) = duel(1);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    // Press L again right after the hit lands (inside the perfect window).
+    while drain_hits(&mut app).is_empty() {
+        step(&mut app);
+    }
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    let mut perfect = false;
+    for _ in 0..12 {
+        step(&mut app);
+        perfect |= app
+            .world_mut()
+            .resource_mut::<Messages<PerfectCancel>>()
+            .drain()
+            .count()
+            > 0;
+    }
+    assert!(perfect, "perfect cancel");
+}
+
+#[test]
+fn ultimate_has_a_long_cooldown() {
+    let f = mv("blade_storm");
+    assert!(f.cooldown >= 1800, "ultimate cooldown {} ticks", f.cooldown);
+}
+
+#[test]
+fn getting_hit_does_not_turn_you() {
+    let mut app = app();
+    let a = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+    // Defender faces away; hit from behind.
+    let d = spawn(&mut app, 1, 1, Vec3::new(0.0, 0.0, 1.5), 0.0);
+    input(&mut app, d, Vec2::ZERO, 0.0, Buttons::NONE);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 30);
+    assert_eq!(drain_hits(&mut app).len(), 1);
+    assert!(body(&app, d).facing.abs() < 1e-3, "still facing away");
+}
+
+#[test]
+fn back_bonus_only_on_the_opener() {
+    let mut app = app();
+    let a = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+    let d = spawn(&mut app, 1, 1, Vec3::new(0.0, 0.0, 1.5), 0.0);
+    input(&mut app, d, Vec2::ZERO, 0.0, Buttons::NONE);
+    let hits = mash(&mut app, a, Buttons::LIGHT, 4, 36);
+    assert!(hits.iter().all(|h| h.from_behind));
+    assert_eq!(
+        hits[1].damage,
+        dealt(mv("slash2").damage, 2),
+        "no bonus after the opener"
+    );
+}
+
+#[test]
+fn q_launch_floats_for_over_a_second() {
+    let (mut app, a, d) = duel(1);
+    tap(&mut app, a, 0.0, Buttons::SKILL1);
+    while drain_hits(&mut app).is_empty() {
+        step(&mut app);
+    }
+    let mut air = 0;
+    let mut peak: f32 = 0.0;
+    while !body(&app, d).grounded && air < 300 {
+        step(&mut app);
+        air += 1;
+        peak = peak.max(body(&app, d).position.y);
+    }
+    assert!(air >= 60, "airtime {air} ticks");
+    assert!(peak < 2.0, "peak {peak} m");
+}
+
+#[test]
+fn route_2_works_with_human_reaction_times() {
+    // Each press 12 ticks (1/5 s) after the earliest possible moment.
+    let hits = run_route_slow(&[L, L, Q, SHIFT, L, E, R], 12);
+    let got = ids(&hits);
+    assert!(got.contains(&"air1"), "{got:?}");
+    // Late presses land you first: E and R then come out from the ground,
+    // still in the same combo.
+    assert!(got.iter().any(|m| m.starts_with("razor_spin")), "{got:?}");
+    assert!(
+        ["cross_slash", "heavy_slash"].contains(got.last().unwrap()),
+        "{got:?}"
+    );
+    assert_eq!(
+        hits.last().unwrap().combo_hits as usize,
+        hits.len(),
+        "{got:?}"
+    );
+}
+
+#[test]
+fn rising_cut_falls_into_reach_of_ground_slashes() {
+    // L R launch, then L L L from the ground as soon as you can act, or a
+    // little later: the target drops back into reach (not a floaty launch).
+    for delay in [0, 6, 12] {
+        let (mut app, a, d) = duel(1);
+        tap(&mut app, a, 0.0, Buttons::LIGHT);
+        run(&mut app, 8);
+        tap(&mut app, a, 0.0, Buttons::HEAVY);
+        while !matches!(state(&app, a), FighterState::Free) {
+            step(&mut app);
+        }
+        drain_hits(&mut app);
+        run(&mut app, delay);
+        let mut hits = Vec::new();
+        for t in 0..60u32 {
+            let b = if t.is_multiple_of(10) {
+                Buttons::LIGHT
+            } else {
+                Buttons::NONE
+            };
+            let (pa, pd) = (body(&app, a).position, body(&app, d).position);
+            let yaw = yaw_towards(pa, pd).unwrap_or(0.0);
+            input(&mut app, a, Vec2::ZERO, yaw, b);
+            step(&mut app);
+            hits.extend(drain_hits(&mut app));
+        }
+        let got = ids(&hits);
+        assert!(got.len() >= 2, "delay {delay}: {got:?}");
+    }
+}
+
+#[test]
+fn only_floaty_launchers_float() {
+    let airtime = |button: Buttons, pre: bool| {
+        let (mut app, a, d) = duel(1);
+        if pre {
+            tap(&mut app, a, 0.0, Buttons::LIGHT);
+            run(&mut app, 8);
+        }
+        tap(&mut app, a, 0.0, button);
+        while !matches!(state(&app, d), FighterState::Launched { .. }) {
+            step(&mut app);
+        }
+        let mut n = 0;
+        while !body(&app, d).grounded {
+            step(&mut app);
+            n += 1;
+        }
+        n
+    };
+    let rising_cut = airtime(Buttons::HEAVY, true);
+    let rising_blade = airtime(Buttons::SKILL1, false);
+    // (Both include the launch hit's hit stop.)
+    assert!(rising_cut < 60, "L R airtime {rising_cut}");
+    assert!(rising_blade >= 65, "Q airtime {rising_blade}");
+}
+
+// ---------------------------------------------------------------------------
+// Feel and depth mechanics
+// ---------------------------------------------------------------------------
+
+fn notes(app: &mut App) -> Vec<CombatNote> {
+    app.world_mut()
+        .resource_mut::<Messages<CombatNote>>()
+        .drain()
+        .collect()
+}
+
+fn rules() -> MatchRules {
+    MatchRules::from_ron(RULES).unwrap()
+}
+
+fn attack_frame(app: &App, e: Entity) -> Option<u16> {
+    match state(app, e) {
+        FighterState::Attack { frame, .. } => Some(frame),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_hit_freezes_both_fighters_briefly() {
+    let (mut app, a, d) = duel(1);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    while drain_hits(&mut app).is_empty() {
+        step(&mut app);
+    }
+    let frame = attack_frame(&app, a).unwrap();
+    let d_pos = body(&app, d).position;
+    run(&mut app, rules().hitstop_light as u32);
+    assert_eq!(attack_frame(&app, a), Some(frame), "attacker frozen");
+    assert_eq!(body(&app, d).position, d_pos, "defender frozen");
+    run(&mut app, 2);
+    assert!(attack_frame(&app, a).unwrap() > frame, "then it goes on");
+}
+
+#[test]
+fn an_early_press_is_remembered_until_the_string_can_continue() {
+    let (mut app, a, _d) = duel(1);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    step(&mut app);
+    // Second press on frame 3, long before slash1's chain window opens
+    // (frame 9, after hit stop) and more than the 8-tick buffer before it.
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 40);
+    let got: Vec<_> = drain_hits(&mut app)
+        .into_iter()
+        .map(|h| h.move_id)
+        .collect();
+    assert_eq!(got, ["slash1", "slash2"]);
+}
+
+#[test]
+fn ground_attacks_reach_a_higher_airborne_target() {
+    let (mut app, a, d) = duel(1);
+    {
+        let mut b = app.world_mut().get_mut::<Body>(d).unwrap();
+        b.position.y = 1.9;
+        b.grounded = false;
+    }
+    *app.world_mut().get_mut::<FighterState>(d).unwrap() = FighterState::Launched {
+        full: false,
+        floaty: true,
+    };
+    // Keep them up there.
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    for _ in 0..10 {
+        {
+            let mut b = app.world_mut().get_mut::<Body>(d).unwrap();
+            b.position.y = 1.9;
+            b.velocity = Vec3::ZERO;
+        }
+        step(&mut app);
+    }
+    assert_eq!(drain_hits(&mut app).len(), 1);
+}
+
+#[test]
+fn burst_breaks_a_combo_and_pushes_the_attacker_away() {
+    let (mut app, a, d) = duel(1);
+    for _ in 0..3 {
+        tap(&mut app, a, 0.0, Buttons::LIGHT);
+        run(&mut app, 18);
+    }
+    let taken = app.world().get::<ComboTaken>(d).unwrap().hits;
+    assert!(taken >= 3, "three hits in: {taken}");
+    tap(&mut app, d, PI, Buttons::GUARD);
+    run(&mut app, 1);
+    assert!(
+        matches!(state(&app, d), FighterState::Burst { .. }),
+        "{:?}",
+        state(&app, d)
+    );
+    assert!(notes(&mut app).iter().any(|n| n.kind == NoteKind::Burst));
+    run(&mut app, 10);
+    assert!(
+        matches!(state(&app, a), FighterState::HitStun { .. }),
+        "attacker interrupted: {:?}",
+        state(&app, a)
+    );
+    assert!(body(&app, a).position.distance(body(&app, d).position) > 2.5);
+}
+
+#[test]
+fn burst_needs_hits_and_stamina() {
+    let (mut app, a, d) = duel(1);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 8);
+    tap(&mut app, d, PI, Buttons::GUARD);
+    assert!(
+        !matches!(state(&app, d), FighterState::Burst { .. }),
+        "one hit is not enough"
+    );
+}
+
+#[test]
+fn tech_roll_on_landing_skips_the_knockdown() {
+    let (mut app, a, d) = duel(1);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 8);
+    tap(&mut app, a, 0.0, Buttons::HEAVY);
+    while !matches!(state(&app, d), FighterState::Launched { .. }) {
+        step(&mut app);
+    }
+    // Press dodge as they come down.
+    let mut teched = false;
+    for _ in 0..120 {
+        let b = body(&app, d);
+        let press = b.velocity.y < 0.0 && b.position.y < 0.4;
+        input(
+            &mut app,
+            d,
+            Vec2::ZERO,
+            PI,
+            if press { Buttons::DODGE } else { Buttons::NONE },
+        );
+        step(&mut app);
+        input(&mut app, d, Vec2::ZERO, PI, Buttons::NONE);
+        step(&mut app);
+        teched |= notes(&mut app).iter().any(|n| n.kind == NoteKind::Tech);
+        assert!(
+            !matches!(state(&app, d), FighterState::Knockdown { .. }),
+            "no knockdown"
+        );
+        if teched {
+            break;
+        }
+    }
+    assert!(teched);
+}
+
+#[test]
+fn hitting_an_attack_in_its_startup_is_a_counter_hit() {
+    let (mut app, a, d) = duel(1);
+    // Defender starts a slow heavy (startup 14); attacker's slash lands first.
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::HEAVY);
+    step(&mut app);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 8);
+    let hits = drain_hits(&mut app);
+    let h = hits
+        .iter()
+        .find(|h| h.attacker == PlayerSlot(0))
+        .expect("hit");
+    assert!(h.counter, "{h:?}");
+    assert_eq!(
+        h.damage,
+        (dealt(mv("slash1").damage, 1) as f32 * rules().counter_damage).round() as i32
+    );
+}
+
+#[test]
+fn guarding_just_before_a_hit_parries_it() {
+    let (mut app, a, d) = duel(1);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    // slash1 is active on frames 6-8: raise guard on frame 3.
+    run(&mut app, 2);
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::GUARD);
+    run(&mut app, 8);
+    let hits = drain_hits(&mut app);
+    assert!(hits[0].parried && hits[0].damage == 0, "{hits:?}");
+    assert!(notes(&mut app).iter().any(|n| n.kind == NoteKind::Parry));
+    run(&mut app, rules().hitstop_parry as u32);
+    assert!(
+        matches!(state(&app, a), FighterState::GuardBroken { .. }),
+        "attacker staggers"
+    );
+}
+
+#[test]
+fn guard_held_for_a_while_just_blocks() {
+    let (mut app, a, d) = duel(1);
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::GUARD);
+    run(&mut app, 20);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 10);
+    let hits = drain_hits(&mut app);
+    assert!(hits[0].blocked && !hits[0].parried);
+}
+
+#[test]
+fn a_perfect_dodge_freezes_the_attacker_and_rewards_a_fast_counter() {
+    let (mut app, a, d) = duel(1);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    // Dodge sideways so the slash's active frames hit dodge frames 1-6.
+    run(&mut app, 4);
+    input(&mut app, d, Vec2::X, PI, Buttons::DODGE);
+    step(&mut app);
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::NONE);
+    let mut perfect = false;
+    for _ in 0..8 {
+        step(&mut app);
+        perfect |= notes(&mut app)
+            .iter()
+            .any(|n| n.kind == NoteKind::PerfectDodge);
+    }
+    assert!(perfect, "perfect dodge");
+    assert!(
+        app.world().get::<Tempo>(a).unwrap().hitstop > 0,
+        "attacker frozen"
+    );
+    assert!(app.world().get::<Tempo>(d).unwrap().counter_window > 0);
+    run(&mut app, 30);
+    assert!(
+        drain_hits(&mut app).is_empty(),
+        "the dodged slash never lands"
+    );
+}
+
+#[test]
+fn a_connected_attack_can_be_dodge_cancelled_for_extra_stamina() {
+    let (mut app, a, _d) = duel(1);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    while drain_hits(&mut app).is_empty() {
+        step(&mut app);
+    }
+    let before = app.world().get::<Meters>(a).unwrap().stamina;
+    tap(&mut app, a, 0.0, Buttons::DODGE);
+    for _ in 0..rules().hitstop_light + 2 {
+        if matches!(state(&app, a), FighterState::Dodge { .. }) {
+            break;
+        }
+        step(&mut app);
+    }
+    assert!(
+        matches!(state(&app, a), FighterState::Dodge { .. }),
+        "{:?}",
+        state(&app, a)
+    );
+    let spent = before - app.world().get::<Meters>(a).unwrap().stamina;
+    let cost = robot().dodge.stamina_cost as f32 + rules().dodge_cancel_stamina;
+    assert!((spent - cost).abs() < 0.5, "spent {spent}");
+}
+
+#[test]
+fn knocked_into_a_wall_bounces_back_once() {
+    // Near the +Z wall (half extent 15): L L L L ends with a big push.
+    let mut app = app();
+    let a = spawn(&mut app, 0, 0, Vec3::new(0.0, 0.0, 11.5), 0.0);
+    let d = spawn(&mut app, 1, 1, Vec3::new(0.0, 0.0, 13.0), PI);
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::NONE);
+    let mut bounced = 0;
+    for t in 0..120u32 {
+        let b = if t.is_multiple_of(18) && t < 80 {
+            Buttons::LIGHT
+        } else {
+            Buttons::NONE
+        };
+        input(&mut app, a, Vec2::ZERO, 0.0, b);
+        step(&mut app);
+        bounced += notes(&mut app)
+            .iter()
+            .filter(|n| n.kind == NoteKind::WallBounce)
+            .count();
+    }
+    assert_eq!(bounced, 1);
+    let _ = d;
+}
+
+#[test]
+fn an_air_cross_slash_spikes_into_a_floor_bounce() {
+    // L R launch, jump, air L then R (cross slash): they bounce off the
+    // floor instead of being knocked down.
+    let (mut app, a, d) = duel(1);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 8);
+    tap(&mut app, a, 0.0, Buttons::HEAVY);
+    while !matches!(state(&app, a), FighterState::Free) {
+        step(&mut app);
+    }
+    tap(&mut app, a, 0.0, Buttons::JUMP);
+    run(&mut app, 8);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 12);
+    tap(&mut app, a, 0.0, Buttons::HEAVY);
+    let mut bounced = false;
+    let mut hits = Vec::new();
+    let mut pressed = false;
+    for _ in 0..90 {
+        // After the bounce, follow up from the ground (the "Spike bounce" trial).
+        let b = if bounced && !pressed && body(&app, a).grounded {
+            pressed = true;
+            Buttons::LIGHT
+        } else {
+            Buttons::NONE
+        };
+        let (pa, pd) = (body(&app, a).position, body(&app, d).position);
+        input(
+            &mut app,
+            a,
+            Vec2::ZERO,
+            yaw_towards(pa, pd).unwrap_or(0.0),
+            b,
+        );
+        step(&mut app);
+        bounced |= notes(&mut app)
+            .iter()
+            .any(|n| n.kind == NoteKind::GroundBounce);
+        hits.extend(drain_hits(&mut app));
+    }
+    let ids = ids(&hits);
+    assert!(ids.iter().any(|m| m.starts_with("cross_slash")), "{ids:?}");
+    assert!(bounced, "{ids:?}");
+    let last = hits.last().unwrap();
+    assert_eq!(
+        last.move_id, "slash1",
+        "ground follow-up after the bounce: {ids:?}"
+    );
+    assert!(last.combo_hits >= 5, "same combo: {ids:?}");
+}
+
+#[test]
+fn trial_file_parses_and_names_real_moves() {
+    let trials =
+        TrialDef::list_from_ron(include_str!("../../../assets/trials/striker.ron")).unwrap();
+    assert!(trials.len() >= 5);
+    let r = robot();
+    for t in &trials {
+        for st in &t.steps {
+            for m in &st.moves {
+                assert!(
+                    r.moves.iter().any(|x| &x.id == m),
+                    "{}: unknown move {m}",
+                    t.name
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn recorded_inputs_play_back_relative_to_the_opponent() {
+    use sim::bot::RelativeInput;
+    // Recorded facing +Z toward the opponent: walk forward, aim 0.3 right.
+    let rec = RelativeInput::record(
+        &PlayerInput::new(Vec2::new(0.0, 1.0), 0.3, Buttons::LIGHT),
+        0.0,
+    );
+    // Played back facing -X (yaw -90 degrees): forward is now -X.
+    let out = rec.play(-PI / 2.0);
+    assert!(
+        (out.direction() - Vec2::new(-1.0, 0.0)).length() < 0.02,
+        "{:?}",
+        out.direction()
+    );
+    assert!((out.aim() - (-PI / 2.0 + 0.3)).abs() < 0.01);
+    assert_eq!(out.buttons, Buttons::LIGHT);
+}
+
+#[test]
+fn escape_dummy_bursts_out_of_a_long_combo() {
+    let (mut app, a, d) = duel(1);
+    app.world_mut().entity_mut(d).insert(Bot {
+        mode: BotMode::Escape,
+        ..default()
+    });
+    let mut burst = false;
+    for t in 0..120u32 {
+        let b = if t.is_multiple_of(10) {
+            Buttons::LIGHT
+        } else {
+            Buttons::NONE
+        };
+        input(&mut app, a, Vec2::ZERO, 0.0, b);
+        step(&mut app);
+        burst |= notes(&mut app).iter().any(|n| n.kind == NoteKind::Burst);
+    }
+    assert!(burst);
+}
+
+#[test]
+fn mashing_while_being_hit_does_not_fire_the_moment_you_recover() {
+    let (mut app, a, d) = duel(1);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    let mut prev = state(&app, d);
+    let mut was_hit = false;
+    for t in 0..90u32 {
+        // Once hit, the defender mashes light every other tick.
+        let b = if was_hit && t.is_multiple_of(2) {
+            Buttons::LIGHT
+        } else {
+            Buttons::NONE
+        };
+        input(&mut app, d, Vec2::ZERO, PI, b);
+        step(&mut app);
+        let now = state(&app, d);
+        was_hit |= now.is_reeling();
+        if matches!(now, FighterState::Attack { .. })
+            && !matches!(prev, FighterState::Attack { .. })
+        {
+            assert!(was_hit);
+            assert_eq!(
+                prev,
+                FighterState::Free,
+                "a fresh press after recovering, not a mashed one"
+            );
+            return;
+        }
+        prev = now;
+    }
+    panic!("defender never attacked");
+}
+
+#[test]
+fn a_press_early_in_a_string_ender_does_not_fire_after_it() {
+    let (mut app, a, _d) = duel(1);
+    for _ in 0..3 {
+        tap(&mut app, a, 0.0, Buttons::LIGHT);
+        run(&mut app, 18);
+    }
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    // Wait until the ender (heavy_finisher) is running, then press early
+    // in its recovery.
+    let r = robot();
+    while !state(&app, a)
+        .current_move(&r)
+        .is_some_and(|(m, f)| m.id == "heavy_finisher" && (17..=20).contains(&f))
+    {
+        step(&mut app);
+    }
+    let (m, _) = state(&app, a)
+        .current_move(&robot())
+        .map(|(m, f)| (m.id.clone(), f))
+        .unwrap();
+    assert_eq!(m, "heavy_finisher");
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    for _ in 0..60 {
+        step(&mut app);
+        if let Some((m, _)) = state(&app, a)
+            .current_move(&robot())
+            .map(|(m, f)| (m.id.clone(), f))
+        {
+            assert_eq!(m, "heavy_finisher", "nothing comes out after the ender");
+        }
+    }
+}
+
+#[test]
+fn dodge_covers_over_four_metres() {
+    let mut app = app();
+    let e = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+    input(&mut app, e, Vec2::X, 0.0, Buttons::DODGE);
+    step(&mut app);
+    input(&mut app, e, Vec2::ZERO, 0.0, Buttons::NONE);
+    run(&mut app, 40);
+    assert!(
+        body(&app, e).position.x > 4.0,
+        "{}",
+        body(&app, e).position.x
+    );
+}
+
+/// Defender holds guard; attacker repeats full L L L L strings.
+fn block_strings(strings: u32) -> (App, Entity, bool) {
+    let (mut app, a, d) = duel(1);
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::GUARD);
+    run(&mut app, 20);
+    let mut broken = false;
+    for _ in 0..strings {
+        for t in 0..80u32 {
+            let b = if t.is_multiple_of(9) && t < 36 {
+                Buttons::LIGHT
+            } else {
+                Buttons::NONE
+            };
+            let (pa, pd) = (body(&app, a).position, body(&app, d).position);
+            let flat = Vec2::new(pd.x - pa.x, pd.z - pa.z);
+            let dir = if flat.length() > 1.6 {
+                flat.normalize()
+            } else {
+                Vec2::ZERO
+            };
+            input(&mut app, a, dir, yaw_towards(pa, pd).unwrap_or(0.0), b);
+            step(&mut app);
+            broken |= drain_hits(&mut app).iter().any(|h| h.guard_broken);
+        }
+    }
+    (app, d, broken)
+}
+
+#[test]
+fn blocking_a_full_string_costs_about_a_third_of_stamina() {
+    let (app, d, broken) = block_strings(1);
+    assert!(!broken);
+    let m = app.world().get::<Meters>(d).unwrap();
+    let spent = m.max_stamina - m.stamina;
+    assert!((20.0..=45.0).contains(&spent), "spent {spent}");
+}
+
+#[test]
+fn constant_pressure_still_breaks_guard() {
+    let (_, _, broken_early) = block_strings(2);
+    assert!(!broken_early, "two strings must not break guard");
+    let (_, _, broken) = block_strings(6);
+    assert!(broken, "six strings in a row break guard");
+}
+
+#[test]
+fn animation_set_uses_real_moves_and_clips() {
+    let set =
+        AnimSetDef::from_ron(include_str!("../../../assets/robots/striker_anims.ron")).unwrap();
+    let r = robot();
+    for id in set.moves.keys() {
+        assert!(r.moves.iter().any(|m| &m.id == id), "unknown move {id}");
+    }
+    for m in &r.moves {
+        assert!(set.moves.contains_key(&m.id), "move {} has no clip", m.id);
+    }
+    // Every clip named must be in the model file.
+    let glb = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/models/striker.glb"
+    ))
+    .unwrap();
+    let len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+    let json = std::str::from_utf8(&glb[20..20 + len]).unwrap();
+    let anims = &json[json.find("\"animations\"").expect("model has animations")..];
+    for def in set.moves.values().chain(set.states.values()) {
+        assert!(
+            anims.contains(&format!("\"name\":\"{}\"", def.clip)),
+            "clip {} not in model",
+            def.clip
+        );
+        if let (Some(hit), Some(end)) = (def.hit, def.end) {
+            assert!(
+                def.start <= hit && hit <= end,
+                "{}: start <= hit <= end",
+                def.clip
+            );
+        }
+    }
+}
+
+#[test]
+fn a_skill_gives_the_juggle_a_fresh_air_count() {
+    // L R launch, E (skill) on the airborne target, then a full L L L L:
+    // all four land and only the 4th ends the juggle.
+    let hits = run_route(&[L, R, E, L, L, L, L]);
+    let got = ids(&hits);
+    let tail: Vec<_> = got.iter().rev().take(4).rev().copied().collect();
+    assert_eq!(
+        tail,
+        ["slash1", "slash2", "spinning_cut", "heavy_finisher"],
+        "{got:?}"
+    );
+    let ends: Vec<_> = hits
+        .iter()
+        .filter(|h| h.combo_end)
+        .map(|h| h.move_id.as_str())
+        .collect();
+    assert_eq!(ends, ["heavy_finisher"], "{got:?}");
+}
+
+#[test]
+fn long_combos_scale_down_hard() {
+    // Everyday routes ~ a third of a tank; spending Q, E and F together
+    // stays well under half (late hits scale down hard).
+    let pct = |steps: &[(Buttons, u32)]| {
+        let hits = run_route(steps);
+        hits.last().unwrap().combo_damage as f32 / tank_durability()
+    };
+    let everyday = pct(&[L, R, E, L, L, L, L]);
+    assert!((0.28..=0.38).contains(&everyday), "{everyday:.2}");
+    let all_in = pct(&[L, R, E, L, L, L, L, Q, SHIFT, L, L, F]);
+    assert!(all_in < 0.44, "{all_in:.2}");
+    let longest = pct(&[L, R, E, L, L, L, L, Q, SHIFT, L, L, L, F]);
+    assert!(longest < 0.44, "{longest:.2}");
+}
+
+#[test]
+fn repeating_a_move_in_one_combo_does_less() {
+    // L R, E, L L L L: slash1 opens and comes back in the string. Its 2nd
+    // use is cut by the repeat penalty; E's four hits are one use (no cut).
+    let rules = MatchRules::from_ron(RULES).unwrap();
+    let hits = run_route(&[L, R, E, L, L, L, L]);
+    let base = mv("slash1").damage;
+    let slashes: Vec<_> = hits.iter().filter(|h| h.move_id == "slash1").collect();
+    assert_eq!(slashes.len(), 2, "{:?}", ids(&hits));
+    let second = slashes[1];
+    let full = dealt(base, second.combo_hits);
+    let (cut, _) = rules.repeat_scale(2);
+    assert!(cut < 1.0);
+    assert_eq!(
+        second.damage,
+        (full as f32 * cut).round() as i32,
+        "{second:?}"
+    );
+    for h in hits.iter().filter(|h| h.move_id == "razor_spin") {
+        assert!(
+            h.damage >= dealt(mv("razor_spin").damage, h.combo_hits) - 1,
+            "{h:?}"
+        );
+    }
+}
+
+#[test]
+fn looping_the_string_is_worth_less_than_before() {
+    // L R, E, L L L L, Q, L L L L repeats the whole string: under 40% of a
+    // tank (it was 46% before the repeat penalty and late-hit nerf).
+    let hits = run_route(&[L, R, E, L, L, L, L, Q, L, L, L, L]);
+    let got = ids(&hits);
+    assert_eq!(
+        got.iter().filter(|m| **m == "heavy_finisher").count(),
+        2,
+        "{got:?}"
+    );
+    let pct = hits.last().unwrap().combo_damage as f32 / tank_durability();
+    assert!(pct < 0.4, "{pct:.3}");
+}
+
+#[test]
+fn jump_cancel_a_launcher_into_an_air_string() {
+    // L R, Space (cancels rising cut's recovery), air L L, then land and
+    // keep going with a ground L: one combo.
+    let hits = run_route_slow(&[L, R, (Buttons::JUMP, 1), L, L, L], 8);
+    assert_eq!(
+        ids(&hits),
+        ["slash1", "rising_cut", "air1", "air2", "slash1"],
+        "{hits:?}"
+    );
+    assert_eq!(hits.last().unwrap().combo_hits, 5);
+}
+
+#[test]
+fn jump_cancel_needs_a_hit_and_the_chain_window() {
+    let slash = mv("slash1");
+    let ticks_to_leave = |app: &mut App, a: Entity| {
+        tap(app, a, 0.0, Buttons::LIGHT);
+        run(app, 2);
+        tap(app, a, 0.0, Buttons::JUMP);
+        (3..60u16).find(|_| {
+            run(app, 1);
+            !body(app, a).grounded
+        })
+    };
+    // On hit: Space early in the move waits for the chain window, then jumps.
+    let (mut duo, a, _d) = duel(1);
+    let left = ticks_to_leave(&mut duo, a).expect("jump-cancelled");
+    assert!(
+        (slash.chain_from..slash.chain_from + 3).contains(&left),
+        "left the ground on frame {left}"
+    );
+    // Whiff: no cancel; the light plays out to the end first.
+    let mut solo = app();
+    let a = spawn(&mut solo, 0, 0, Vec3::ZERO, 0.0);
+    let total = slash.startup + slash.active + slash.recovery;
+    if let Some(left) = ticks_to_leave(&mut solo, a) {
+        assert!(left > total, "left the ground on frame {left}");
+    }
+}

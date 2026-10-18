@@ -1,0 +1,60 @@
+// Which animation clip plays for each state and move of the Striker model
+// (clips come from the Universal Animation Library by Quaternius, CC0, baked
+// into assets/models/striker.glb). Client-side only: changing this never
+// changes gameplay timing.
+//
+// Moves: `start..hit` plays during the move's startup frames and `hit..end`
+// during active + recovery, so the blade connects on the first active frame.
+// States: `hold` freezes a pose; otherwise the part `start..end` plays at
+// `speed` (loops repeat; reactions stop on their last frame).
+// All times are seconds into the clip.
+AnimSetDef(
+    blend: 0.1,
+    walk_speed: 1.7,
+    run_speed: 4.6,
+    states: {
+        "idle":           (clip: "Sword_Idle"),
+        "walk":           (clip: "Walk_Loop"),
+        "run":            (clip: "Jog_Fwd_Loop"),
+        "air":            (clip: "Jump_Loop"),
+        "guard":          (clip: "Sword_Block", hold: Some(0.4)),
+        "block_stun":     (clip: "Sword_Block", start: 0.15, end: Some(0.45)),
+        "guard_broken":   (clip: "Idle_Shield_Break"),
+        "charging":       (clip: "Sword_Attack", hold: Some(0.22)),
+        "skill_charging": (clip: "Sword_Dash", hold: Some(0.12)),
+        "pursuit":        (clip: "NinjaJump_Start", start: 0.15, end: Some(0.55)),
+        "dodge":          (clip: "Roll", end: Some(1.3)),
+        "hit_stun":       (clip: "Hit_Chest", speed: Some(0.8)),
+        "launched":       (clip: "Hit_Knockback", end: Some(0.22)),
+        "knockdown":      (clip: "Hit_Knockback", start: 0.22),
+        "get_up":         (clip: "LayToIdle"),
+        "knocked_out":    (clip: "Death01"),
+        "burst":          (clip: "Shield_OneShot"),
+    },
+    moves: {
+        // Light string.
+        "slash1":         (clip: "Sword_Regular_A", hit: Some(0.25), end: Some(0.42)),
+        "slash2":         (clip: "Sword_Regular_B", hit: Some(0.25), end: Some(0.5)),
+        "spinning_cut":   (clip: "Sword_Regular_C", start: 0.2, hit: Some(0.67), end: Some(1.2)),
+        "heavy_finisher": (clip: "Sword_Attack", hit: Some(0.42), end: Some(1.0)),
+        // Heavy and string branches.
+        "heavy_slash":    (clip: "Sword_Dash", hit: Some(0.33), end: Some(0.9)),
+        "rising_cut":     (clip: "Sword_Heavy_Combo", start: 0.75, hit: Some(1.17), end: Some(1.6)),
+        "sweep":          (clip: "Sword_Heavy_Combo", hit: Some(0.42), end: Some(0.75)),
+        "breaker":        (clip: "Sword_Heavy_Combo", start: 2.1, hit: Some(2.58), end: Some(3.4)),
+        // Air.
+        "air1":           (clip: "Sword_Regular_A", hit: Some(0.25), end: Some(0.42)),
+        "air2":           (clip: "Sword_Regular_B", hit: Some(0.25), end: Some(0.5)),
+        "cross_slash":    (clip: "Sword_Attack", start: 0.1, hit: Some(0.42), end: Some(1.0)),
+        "cross_slash_a":  (clip: "Sword_Attack", start: 0.1, hit: Some(0.42), end: Some(1.0)),
+        // Skills.
+        "rising_blade":   (clip: "Sword_Heavy_Combo", start: 0.75, hit: Some(1.17), end: Some(1.6)),
+        "rising_spin":    (clip: "Sword_Regular_C", hit: Some(0.67), end: Some(1.6)),
+        "razor_spin":     (clip: "Sword_Regular_Combo", hit: Some(0.25), end: Some(2.0)),
+        "razor_spin_air": (clip: "Sword_Regular_Combo", hit: Some(0.25), end: Some(2.0)),
+        "sonic_blade":    (clip: "OverhandThrow", hit: Some(0.375), end: Some(1.0)),
+        "sonic_blade_charged": (clip: "OverhandThrow", hit: Some(0.375), end: Some(1.1)),
+        "sonic_blade_air": (clip: "OverhandThrow", hit: Some(0.375), end: Some(1.0)),
+        "blade_storm":    (clip: "Sword_Regular_Combo", hit: Some(0.25), end: Some(3.0)),
+    },
+)

@@ -1,0 +1,250 @@
+// "Striker" — high-mobility combo assassin with a blade (our own design).
+// Identity: fast sword pressure, launchers, aerial pursuit, cancels, and the
+// Iaido Rhythm passive (perfect cancels start the next move faster).
+// Combat model: LMB light / RMB heavy strings (hold RMB = power), guard /
+// guard-break / dodge, stamina (SP) and armor. Units: metres, m/s, ticks at
+// 60 Hz. Damage is the neutral baseline; the archetype multiplier
+// (combat.ron) applies on top. Every number is PROVISIONAL: TODO(tune).
+//
+// Combo routes it is built around (see docs/SPEC.md):
+//   1. L L Q, jump/pursue, air L, R                    ~ basic launcher route
+//   2. L L Q, Shift (pursuit), air L, E, R              ~ 1/3 of a tank
+//   3. R (Sonic Blade hit), Shift, L L Q, air L, E      ~ ranged conversion
+//   4. L L Q, Shift, air L, E, F (Blade Storm)          ~ ultimate finisher
+RobotDef(
+    id: "striker",
+    name: "Striker",
+    // Melee / rushdown: health and armor come from assets/rules/combat.ron.
+    archetype: Rushdown,
+    max_stamina: 100,
+    stamina_regen: 35.0,
+    stamina_delay: 40,
+    radius: 0.6,
+    height: 2.2,
+    walk_speed: 6.0,
+    backpedal: 0.7,
+    turn_rate: 20.0,
+    jump_velocity: 8.5,
+    gravity: 24.0,
+    air_control: 0.35,
+    // Steering during an air attack: 20% of walk speed, only the first way
+    // you push (no reversing mid-string).
+    air_attack_steer: 0.2,
+    friction: 22.0,
+    charge_ticks: 18,
+    skill_hold_ticks: 12,
+    // Shift right after launching someone: dash up after them.
+    // Rigged model (see docs/asset-contract.md). Remove to get the box robot.
+    model: Some("models/striker.glb"),
+    animations: Some("robots/striker_anims.ron"),
+    // On arriving, a small hop (5 m/s up): the air string follows that arc.
+    pursuit: Some(PursuitDef(speed: 18.0, max_ticks: 24, stamina_cost: 15, range: 9.0, arrive_hop: 5.0)),
+    // Dodge roll: 16 m/s for 16 ticks = 4.3 m (was 2.6 m); invulnerable frames 1-10.
+    dodge: DodgeDef(speed: 16.0, ticks: 16, invuln_until: 10, recovery: 8, stamina_cost: 25),
+    // Blocking costs 0.05 stamina per point of damage: a blocked L L L L
+    // (660 damage) costs ~33 of 100, so sustained pressure breaks guard after
+    // about three full strings, not one.
+    guard: GuardDef(walk_speed: 2.0, arc_degrees: 70.0, stamina_per_damage: 0.05, broken_ticks: 50),
+    knockdown_ticks: 50,
+    launch_knockdown_ticks: 30,
+    getup_ticks: 22,
+    moves: [
+        // ---- Draw and slash: L, L, L, L (stop after L L to launch with Q) ----
+        MoveDef(
+            id: "slash1", input: Light,
+            startup: 7, active: 3, recovery: 16, chain_from: 18,
+            damage: 140, reaction: Stun, hitstun: 26, blockstun: 14,
+            knockback: (forward: 2.0, up: 0.0), lunge: 2.5,
+            hitbox: (forward: 1.3, up: 1.4, radius: 0.5),
+            limb: RightArm, swing: Thrust, iaido: true,
+        ),
+        MoveDef(
+            id: "slash2", input: Light, after: Some("slash1"),
+            startup: 7, active: 3, recovery: 18, chain_from: 18,
+            damage: 140, reaction: Stun, hitstun: 26, blockstun: 14,
+            knockback: (forward: 2.0, up: 0.0), lunge: 2.5,
+            hitbox: (forward: 1.3, up: 1.4, radius: 0.5),
+            limb: LeftArm, swing: Thrust, iaido: true,
+        ),
+        MoveDef(
+            id: "spinning_cut", input: Light, after: Some("slash2"),
+            startup: 9, active: 4, recovery: 18, chain_from: 20,
+            damage: 160, reaction: Stun, hitstun: 30, blockstun: 16,
+            knockback: (forward: 3.0, up: 0.0), lunge: 3.0,
+            hitbox: (forward: 1.2, up: 1.3, radius: 0.7),
+            limb: RightArm, swing: Sweep, iaido: true,
+        ),
+        MoveDef(
+            id: "heavy_finisher", input: Light, after: Some("spinning_cut"),
+            startup: 12, active: 4, recovery: 24,
+            damage: 220, reaction: Knockdown, blockstun: 18,
+            knockback: (forward: 7.0, up: 3.0), lunge: 3.5,
+            hitbox: (forward: 1.4, up: 1.3, radius: 0.6),
+            limb: RightArm, swing: Slam,
+        ),
+        // ---- Heavy branches ----
+        MoveDef(
+            id: "heavy_slash", input: Heavy,
+            startup: 14, active: 4, recovery: 22,
+            damage: 220, reaction: Stun, hitstun: 30, blockstun: 18,
+            knockback: (forward: 4.0, up: 0.0), lunge: 1.5,
+            hitbox: (forward: 1.5, up: 1.5, radius: 0.6),
+            limb: RightArm, swing: Slam,
+        ),
+        MoveDef(
+            id: "rising_cut", input: Heavy, after: Some("slash1"),
+            startup: 10, active: 4, recovery: 16,
+            damage: 220, reaction: Launch, blockstun: 14,
+            knockback: (forward: 1.0, up: 9.0), lunge: 1.5,
+            hitbox: (forward: 1.2, up: 1.2, radius: 0.55),
+            limb: RightArm, swing: Rising, iaido: true,
+        ),
+        MoveDef(
+            id: "sweep", input: Heavy, after: Some("slash2"),
+            startup: 12, active: 4, recovery: 22,
+            damage: 230, reaction: Knockdown, blockstun: 16,
+            knockback: (forward: 4.0, up: 3.0), lunge: 2.0,
+            hitbox: (forward: 1.3, up: 0.5, radius: 0.65),
+            limb: LeftLeg, swing: Sweep,
+        ),
+        // Hold RMB: breaks guard, super armour.
+        MoveDef(
+            id: "breaker", input: Power,
+            startup: 14, active: 4, recovery: 24,
+            damage: 300, reaction: Knockdown,
+            knockback: (forward: 8.0, up: 4.0), lunge: 4.0,
+            guard_break: true, armor: true,
+            hitbox: (forward: 1.5, up: 1.3, radius: 0.7),
+            limb: RightArm, swing: Slam,
+        ),
+        // ---- Air: one string per jump (L L, or L R cross-slash). Air attacks
+        // follow the jump arc: no hang, no floating. ----
+        MoveDef(
+            id: "air1", input: Light, air: true, floaty: true,
+            startup: 7, active: 4, recovery: 16, chain_from: 20,
+            damage: 140, reaction: Stun, hitstun: 26, blockstun: 10,
+            knockback: (forward: 1.0, up: 0.0), lunge: 1.0,
+            hitbox: (forward: 1.2, up: 1.1, radius: 0.6),
+            limb: RightArm, swing: Thrust, iaido: true,
+        ),
+        MoveDef(
+            id: "air2", input: Light, air: true, after: Some("air1"), floaty: true,
+            startup: 7, active: 4, recovery: 16, chain_from: 20,
+            damage: 140, reaction: Stun, hitstun: 26, blockstun: 10,
+            knockback: (forward: 1.0, up: 0.0), lunge: 1.0,
+            hitbox: (forward: 1.2, up: 1.1, radius: 0.6),
+            limb: LeftArm, swing: Thrust, iaido: true,
+        ),
+        // Aerial cross-slash (air RMB): finisher that slams them down.
+        MoveDef(
+            id: "cross_slash", input: Heavy, air: true, ground_bounce: true,
+            startup: 8, active: 5, recovery: 18,
+            damage: 200, reaction: Knockdown, blockstun: 14,
+            knockback: (forward: 1.2, up: -3.0), lunge: 2.0,
+            hitbox: (forward: 1.3, up: 1.0, radius: 0.75),
+            limb: RightArm, swing: Slam,
+        ),
+        MoveDef(
+            id: "cross_slash_a", input: Heavy, air: true, after: Some("air1"), ground_bounce: true,
+            startup: 8, active: 5, recovery: 18,
+            damage: 200, reaction: Knockdown, blockstun: 14,
+            knockback: (forward: 1.2, up: -3.0), lunge: 2.0,
+            hitbox: (forward: 1.3, up: 1.0, radius: 0.75),
+            limb: RightArm, swing: Slam,
+        ),
+        // ---- Skills ----
+        // Q Rising Blade (tap): fast rising slash, short launch. Main combo starter.
+        MoveDef(
+            id: "rising_blade", input: Skill1, floaty: true,
+            startup: 5, active: 4, recovery: 14,
+            damage: 240, reaction: Launch, blockstun: 10,
+            knockback: (forward: 0.8, up: 8.0), lunge: 2.0,
+            cooldown: 420,
+            hitbox: (forward: 1.1, up: 1.4, radius: 0.65),
+            limb: RightArm, swing: Rising,
+        ),
+        // Q Rising Blade (hold): slower rising spin, 3 hits, carries them high.
+        MoveDef(
+            id: "rising_spin", input: Skill1, held: true, floaty: true,
+            startup: 8, active: 21, recovery: 22,
+            damage: 80, reaction: Launch, hitstun: 20, blockstun: 8,
+            knockback: (forward: 0.5, up: 8.0), lunge: 2.0, vertical: Some(9.0),
+            hits: 3, carry: true,
+            finisher: Some(FinisherDef(damage: 140, reaction: Knockdown, knockback: (forward: 5.0, up: 4.0))),
+            cooldown: 420,
+            hitbox: (forward: 0.9, up: 1.6, radius: 0.8),
+            limb: RightArm, swing: Spiral,
+        ),
+        // E Razor Spin (ground): spins forward with 4 slashes, steerable.
+        // On hit it can be cancelled into another skill (e.g. R).
+        MoveDef(
+            id: "razor_spin", input: Skill2, floaty: true,
+            startup: 5, active: 20, recovery: 18,
+            damage: 70, reaction: Stun, hitstun: 18, blockstun: 8,
+            knockback: (forward: 1.0, up: 0.0), lunge: 4.0, active_lunge: Some(9.0),
+            hits: 4, carry: true, steer: true, cancel_into_skills: true,
+            finisher: Some(FinisherDef(damage: 150, reaction: Launch, knockback: (forward: 2.0, up: 5.0))),
+            cooldown: 540,
+            hitbox: (forward: 1.0, up: 1.2, radius: 0.85),
+            limb: RightArm, swing: Spiral,
+        ),
+        // E Razor Spin (air): diagonal spinning slash through the target.
+        MoveDef(
+            id: "razor_spin_air", input: Skill2, air: true, floaty: true,
+            startup: 5, active: 15, recovery: 16,
+            damage: 70, reaction: Stun, hitstun: 18, blockstun: 8,
+            knockback: (forward: 1.0, up: 0.0), lunge: 8.0, vertical: Some(-4.0),
+            hits: 3, carry: true, steer: true, cancel_into_skills: true, hang: 0.4, hang_always: true,
+            finisher: Some(FinisherDef(damage: 150, reaction: Launch, knockback: (forward: 2.0, up: 4.0))),
+            cooldown: 540,
+            hitbox: (forward: 1.0, up: 1.0, radius: 0.85),
+            limb: RightArm, swing: Spiral,
+        ),
+        // R Sonic Blade (tap): fast straight shockwave, brief stagger.
+        MoveDef(
+            id: "sonic_blade", input: Skill3,
+            startup: 8, active: 1, recovery: 16,
+            damage: 180, reaction: Stun, hitstun: 30, blockstun: 10,
+            knockback: (forward: 1.5, up: 0.0),
+            projectile: Some(ProjectileDef(speed: 24.0, radius: 0.6, lifetime: 36, forward: 1.0, up: 1.3)),
+            cooldown: 660,
+            hitbox: (forward: 1.0, up: 1.3, radius: 0.6),
+            limb: RightArm, swing: Thrust,
+        ),
+        // R Sonic Blade (hold): slower, bigger, knocks down.
+        MoveDef(
+            id: "sonic_blade_charged", input: Skill3, held: true,
+            startup: 10, active: 1, recovery: 20,
+            damage: 260, reaction: Knockdown, blockstun: 16,
+            knockback: (forward: 6.0, up: 3.0),
+            projectile: Some(ProjectileDef(speed: 15.0, radius: 0.95, lifetime: 50, forward: 1.0, up: 1.3)),
+            cooldown: 660,
+            hitbox: (forward: 1.0, up: 1.3, radius: 0.9),
+            limb: RightArm, swing: Slam,
+        ),
+        // R Sonic Blade (air): fires diagonally down.
+        MoveDef(
+            id: "sonic_blade_air", input: Skill3, air: true,
+            startup: 8, active: 1, recovery: 16,
+            damage: 180, reaction: Stun, hitstun: 30, blockstun: 10,
+            knockback: (forward: 1.5, up: 0.0), hang: 0.3, hang_always: true,
+            projectile: Some(ProjectileDef(speed: 22.0, radius: 0.6, lifetime: 30, forward: 0.8, up: 0.8, pitch_degrees: 35.0)),
+            cooldown: 660,
+            hitbox: (forward: 1.0, up: 1.0, radius: 0.6),
+            limb: RightArm, swing: Thrust,
+        ),
+        // F Blade Storm (ultimate): dash in, 8 rapid slashes holding the target,
+        // final cross-slash launches them away. Long cooldown; punishable on miss.
+        MoveDef(
+            id: "blade_storm", input: Skill4,
+            startup: 12, active: 32, recovery: 40,
+            damage: 70, reaction: Stun, hitstun: 20, blockstun: 6,
+            knockback: (forward: 0.3, up: 0.0), lunge: 18.0, active_lunge: Some(0.5),
+            hits: 8, carry: true,
+            finisher: Some(FinisherDef(damage: 280, reaction: Knockdown, knockback: (forward: 8.0, up: 5.0))),
+            cooldown: 2700,
+            hitbox: (forward: 1.0, up: 1.2, radius: 0.9),
+            limb: RightArm, swing: Spiral,
+        ),
+    ],
+)

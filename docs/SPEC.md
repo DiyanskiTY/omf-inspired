@@ -1,0 +1,99 @@
+# Gameplay spec (working)
+
+**Direction (2026-10-16):** our own combat, inspired by One Must Fall: Battlegrounds (robots, arenas) and ArcheBlade (mouse-aimed third-person melee with strings, guard and rage). Nothing proprietary is used: mechanics are rebuilt from play and public descriptions. Every number is provisional, TODO(tune).
+
+## Setting
+A tournament in the spirit of One Must Fall: champions from different galaxies fight in arenas ("battlegrounds"). Each galaxy is a faction with its own look and fighters, for example:
+- a robot galaxy (the current placeholder Striker),
+- a human galaxy,
+- a galaxy of animal-like creatures,
+- a galaxy of alien humanoids.
+All fighters share the same combat rules and controls; they differ in moves, stats and skills (data files). Details still open.
+
+## Controls (defaults, rebindable later)
+| action | mouse / keyboard | gamepad |
+|---|---|---|
+| move | WASD (strafe; robot faces the aim) | left stick |
+| aim / camera | mouse (over-the-shoulder, crosshair) | right stick |
+| light | LMB | X / RT |
+| heavy | RMB tap; **hold** = power attack | Y |
+| guard | hold Ctrl (or C, mouse back); press while being comboed = burst | LB / LT |
+| dodge | Shift (+ direction): 4.3 m roll, invulnerable frames 1-10 | B |
+| jump | Space | A |
+| skills 1–4 | Q E R F (tap; some have a hold version) | D-pad |
+
+## Resources
+- **Archetypes** (base HP / armor, in `assets/rules/combat.ron`): Tank/grappler 1950 / 1300 · Zoner/ranged 1650 / 850 · Rushdown/melee/assassin 1550 / 900. Striker = Rushdown.
+- **HP** from archetype. **SP (stamina)** 100: dodge costs 25; blocking drains 0.05 per blocked damage (a blocked L L L L ≈ 33; back-to-back strings break guard on the 4th); regen 35/s after a 40-tick delay (40% speed while guarding). Empty stamina while blocking = guard broken.
+- **Armor** (from archetype): soaks damage before HP; does not regenerate. (Replaced rage.)
+
+## Moves (Striker — high-mobility combo assassin)
+Base damage before archetype (Rushdown ×1.05), back bonus and combo scaling. Frames at 60 Hz.
+
+| input | move | startup/active/recovery | dmg | effect |
+|---|---|---|---|---|
+| L | slash1 | 7/3/16 (chain from 18) | 140 | stun 26; Iaido |
+| L L | slash2 | 7/3/18 (chain from 18) | 140 | stun 26; Iaido |
+| L L L | spinning_cut | 9/4/18 (chain from 20) | 160 | stun 30, push |
+| L L L L | heavy_finisher | 12/4/24 | 220 | knockdown (safe ender, loses the launch) |
+| R | heavy_slash | 14/4/22 | 220 | stun |
+| L R | rising_cut | 10/4/16 | 220 | launch (alternative launcher) |
+| L L R | sweep | 12/4/22 | 230 | knockdown |
+| hold R | breaker | 14/4/24 | 300 | guard break, super armour, knockdown |
+| air L L | air1/2 | 7/4/16 (chain from 20) | 140/140 | juggle (keeps them floating) |
+| air R (or after air L / L L) | cross_slash | 8/5/18 | 200 | aerial cross-slash, spikes down |
+| Q tap | rising_blade | 5/4/14 | 240 | launcher; 7 s cooldown |
+| Q hold | rising_spin | 8/21/22, 3 hits | 80+80+140 | slower, carries them higher |
+| E | razor_spin | 5/20/18, 4 hits | 70×3+150 | spinning dash, steer with WASD; on hit cancels into another skill; 9 s |
+| air E | razor_spin_air | 5/15/16, 3 hits | 70×2+150 | diagonal spin down through the target |
+| R tap | sonic_blade | 8/1/16 | 180 | projectile 24 m/s, brief stagger; 11 s |
+| R hold | sonic_blade_charged | 10/1/20 | 260 | slower, bigger projectile, knockdown |
+| air R skill | sonic_blade_air | 8/1/16 | 180 | fires 35° down |
+| F | blade_storm | 12/32/40, 8 hits | 70×7+280 | ultimate: dash + slash storm + launch; 45 s cooldown (no meter) |
+| Shift after a launch | pursuit | 18 m/s, ≤24 ticks | — | combat dash up to a launched target (15 stamina, 45 ticks after your hit) |
+
+Combo routes (tested): L L Q, Shift, air L, R · L L Q, Shift, air L, E, R (≈1025, ~3.2 per tank) · R(Sonic) hit, Shift, L L Q, air L, E · L L Q, Shift, air L, E, F (≈1130, ~2.9 per tank).
+
+## Rules
+- Air: one air string per jump — L L, L R (cross slash), a single L or a single R. Air attacks follow the jump arc (normal gravity, no floating); hits ~22 frames apart. After it ends, no more air attacks until landing; you fall and continue the combo from the ground (or with skills). Never lifts the fighter.
+- Strings: a press during a move starts the next move in the string when its chain window opens; hits of a string land ~17-22 frames apart however fast you press (skill cancels and pursuit also wait for the chain window). Chain windows open whether or not the move hit. Strings end; enders have long recovery.
+- Rock-paper-scissors: **guard** beats normal attacks from the front (±70°); **guard break** (power attack) beats guard and staggers 50 ticks; **dodge** (invulnerable frames 1–9) beats everything if timed.
+- Super armour (power attack) ignores stun hits but not launches/knockdowns.
+- Juggles (values in `assets/rules/combat.ron`): every hit on an airborne fighter counts as an air hit. Air hits lift 5 → 3.5 → 2.5 m/s, and launchers on an airborne fighter are capped to that lift. Each air hit adds 10% gravity. The 4th air hit ends the combo: forced hard knockdown, "COMBO END" on the HUD, no hits until they land and get up (invulnerable). The count resets only after they recover. Example: L R, jump, L L L = 5 hits, 115 damage.
+- Skills: never count toward the air-hit limit, reset it when they hit an airborne fighter (so a full L L L L fits after a skill), can hit after COMBO END, and can cancel the recovery of any normal attack. A skill that connected can flow into a normal attack, and skills marked `cancel_into_skills` (Razor Spin) into another skill. Cooldowns keep each skill to once per combo. No ultimate meter: F is a long cooldown.
+- Tap/hold skills: a skill with a `held` variant waits up to `skill_hold_ticks` (12) — release = tap version, keep holding = hold version.
+- Iaido Rhythm (passive): on moves marked `iaido`, pressing the next attack within 6 ticks after the hit lands = PERFECT cancel, the next move skips 3 startup frames. No meter, no damage bonus.
+- Aerial pursuit: Shift after a move that launched someone (within 45 ticks, 9 m) dashes up next to them; you arrive with a fresh air string and a small hop (5 m/s up) whose arc the air string follows.
+- Floaty juggles (only after moves marked `floaty`: Q, E): launched fighters rise normally, hang at the top (gravity x 0.175 until falling at 2.5 m/s), then fall at half gravity (`juggle_float`, `juggle_apex_float`, `juggle_apex_speed` in combat.ron). L R and knockdowns fall normally.
+- Projectiles: one hit then gone; guard blocks them from the front.
+- Getting hit never turns the defender; you choose who to face.
+- Damage = move base × archetype multiplier (Tank 0.9 / Zoner 1.0 / Rushdown 1.05) × 1.5 for a back hit that opens a combo × combo scaling (100/95/90/85/80/75/70%, then 62/54/46/38/32/27/23/20%). Striker's main route (L L Q, Shift, air L, E, R) ≈ 1025: ~3.2 combos to kill a tank; with F as the ender ≈ 1130: ~2.9. Longest all-in routes ≈ 1400 (43% of a tank).
+- Combo stun decay: each extra hit shortens stun by 8%, down to 40%.
+- Repeat penalty: the same move used again in one combo does 70% / 50% / 35% damage on its 2nd / 3rd / 4th+ use, with 90% / 80% stun and air lift (a multi-hit move is one use). Varied routes beat looping the string.
+- Jump-cancel: Space during a ground attack that connected jumps out of it, from the move's chain window (or recovery); not on whiff; a string press made first goes first. L R, Space, air L L, then a ground L on landing is one combo.
+- Air attacks: follow the jump arc (the jump's momentum is kept); you can steer only a little (up to 20% of walk speed), only the first way you push that jump.
+- Each move instance hits each defender once; no friendly fire by default.
+- Practice: refill (F4) restores HP/SP/armor whenever a fighter is idle; KO revives after 2 s.
+
+## Feel and depth (values in combat.ron)
+- **Hit stop:** both fighters freeze 2 ticks on a light hit, 3 on a heavy (launch / knockdown / heavy button), 1 per non-final hit of a multi-hit skill, 2 when blocked, 6 on a parry; counter hits +2. The defender shakes.
+- **Presses:** while attacking (or charging, pursuing, frozen) presses wait until the move allows the next action; when a move ends, only presses from its last 8 ticks carry over. While being hit, knocked down or getting up, presses are dropped (except guard for burst and dodge for tech) and nothing carries into the first free tick, so neither side can mash through the end of a combo. Otherwise the buffer is 8 ticks.
+- **Air reach:** ground attacks also hit an airborne target 0.7 m higher than their hitbox.
+- **Burst:** Ctrl while being comboed (3+ hits taken, 50 stamina, once per combo): invulnerable 20 ticks, enemies within 3 m are pushed away (9 m/s) and stunned 24 ticks.
+- **Tech roll:** Shift within the buffer before landing from a launch: roll (dodge) instead of the knockdown; 10 stamina. Not possible on a floor bounce.
+- **Counter hit:** hitting a fighter in their attack's startup (or charging): +15% damage, +50% stun, "COUNTER".
+- **Perfect guard (parry):** guard raised (fresh press) within 6 ticks before a blockable hit: no stamina cost, you stay in guard, the attacker staggers 30 ticks (projectiles just fizzle). Guard-break moves can't be parried.
+- **Perfect dodge:** an attack overlaps you in dodge frames 1-6: the attacker freezes 12 ticks and that swing can't hit you; your next attack within 40 ticks starts 3 frames in and is a counter hit.
+- **Dodge-cancel:** Shift after one of your attacks connects (grounded) cancels into a dodge for dodge cost + 10 stamina (pursuit takes priority after a launch).
+- **Wall bounce:** a launched fighter hitting a wall faster than 4 m/s bounces back (40% speed, 5 m/s up), once per combo, and can be juggled again (unless the juggle limit was reached).
+- **Floor bounce:** moves marked `ground_bounce` (air R cross slash) spike an airborne target into a bounce (6 m/s up, drift damped), once per combo, instead of a knockdown.
+
+## Training (practice)
+- Input display and frame advantage (who can act first after the last exchange, + = you) above your health bars.
+- F5 record your inputs (relative to the dummy, up to 10 s); F5 again hands it to the dummy, which replays it in a loop; F6 toggles the replay.
+- F7 combo trials from `assets/trials/striker.ron` (done steps turn green; CLEAR when finished).
+- F2 dummy modes now include "Escape": it bursts out after 3 hits and tech-rolls.
+
+## Open questions
+- Other characters' kits.
+- Sprint? Grabs/throws? Wall bounces? Robot vs pilot characters?

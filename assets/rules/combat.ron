@@ -1,0 +1,114 @@
+// Combo and match rules shared by every fighter. All values are starting
+// points for playtesting: TODO(tune).
+MatchRules(
+    mode: Practice,
+    friendly_fire: false,
+    // Practice: refill HP / stamina / armor whenever a fighter is idle (F4 toggles).
+    refill: true,
+    revive_ticks: 120,
+
+    // Stun gets 8% shorter for each extra hit in a combo, down to 40%.
+    hitstun_decay: 0.08,
+    min_hitstun_scale: 0.4,
+
+    // Juggles: after this many air hits the opponent is forced into a hard
+    // knockdown and can't be hit again until they land and get up.
+    max_air_hits: 4,
+    // A skill hit on an airborne fighter resets their air-hit count, so a
+    // full L L L L fits after a skill (each skill is once per combo).
+    skill_resets_air_hits: true,
+    // Upward speed (m/s) from the 1st, 2nd, 3rd air hit (last value repeats).
+    juggle_lift: [5.0, 3.5, 2.5, 2.0],
+    // Each air hit taken makes the juggled fighter fall 10% faster.
+    juggle_gravity_step: 0.1,
+    // Floaty launches (moves marked `floaty`, e.g. Q and E, made for the
+    // Shift chase): the target rises as normal, hangs at the top (gravity
+    // x 0.5 x 0.35 until falling at 2.5 m/s), then falls at half gravity.
+    // Other launches (L R) and knockdowns fall at normal gravity.
+    juggle_float: 0.5,
+    juggle_apex_float: 0.35,
+    juggle_apex_speed: 2.5,
+
+    // Damage of the 1st, 2nd, 3rd... hit in a combo (last value repeats).
+    // Gentle for the first 7 hits, then drops hard so long skill combos
+    // stay around 40% of a tank.
+    damage_scaling: [1.0, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.62, 0.54, 0.46, 0.38, 0.32, 0.27, 0.23, 0.2],
+
+    // Repeat penalty: the 1st, 2nd, 3rd... use of the same move in one combo
+    // does this much damage (last value repeats) and this much stun / air
+    // lift. Mixing moves beats looping the same string.
+    repeat_damage: [1.0, 0.7, 0.5, 0.35],
+    repeat_hitstun: [1.0, 0.9, 0.8],
+
+    // Hits on the defender's back (attacker within 60 degrees of straight behind).
+    back_hit_multiplier: 1.5,
+    back_hit_arc_degrees: 60.0,
+    // true = only the hit that opens a combo gets the bonus; false = every
+    // hit from behind does (a whole combo from behind = 1.5x).
+    back_hit_opener_only: true,
+
+    // Iaido Rhythm (moves marked `iaido`): pressing the next attack within
+    // 6 ticks after a hit lands is a PERFECT cancel; the next move skips 3
+    // startup frames. No meter, no extra damage.
+    perfect_window: 6,
+    perfect_startup_skip: 3,
+    // Aerial pursuit (Shift after launching someone) works for this many
+    // ticks after your last hit.
+    pursuit_window: 45,
+
+    // Base health / armor per fighter class. A robot can override with its
+    // own max_health / max_armor.
+    archetypes: [
+        // damage = multiplier on everything this class deals.
+        (archetype: Tank,     health: 1950, armor: 1300, damage: 0.9),  // tanks / grapplers
+        (archetype: Zoner,    health: 1650, armor: 850,  damage: 1.0),  // ranged / zoners
+        (archetype: Rushdown, health: 1550, armor: 900,  damage: 1.05), // melee / assassins / rushdown
+    ],
+
+    // ---- Feel ----
+    // Hit stop: both fighters freeze for a moment when a hit lands (very
+    // light: just enough to feel the impact).
+    hitstop_light: 2,
+    hitstop_heavy: 3,          // launches, knockdowns, heavy button
+    hitstop_multi: 1,          // each non-final hit of a multi-hit skill
+    hitstop_block: 2,
+    hitstop_parry: 6,
+    hitstop_counter_bonus: 2,
+    // Ground attacks reach an airborne target 0.7 m higher.
+    air_reach: 0.7,
+
+    // ---- Defence ----
+    // Burst: press guard while being comboed (3+ hits taken), 50 stamina,
+    // once per combo. Invulnerable 20 ticks; pushes enemies within 3 m away.
+    burst_min_hits: 3,
+    burst_stamina: 50.0,
+    burst_ticks: 20,
+    burst_radius: 3.0,
+    burst_push: 9.0,
+    burst_stun: 24,
+    // Tech roll: press dodge just before landing from a launch.
+    tech_stamina: 10.0,
+    // Counter hit: hitting an attack's startup: +15% damage, +50% stun.
+    counter_damage: 1.15,
+    counter_hitstun: 1.5,
+    // Perfect guard: raise guard within 6 ticks before the hit; the attacker
+    // staggers 30 ticks.
+    parry_window: 6,
+    parry_stagger: 30,
+    // Perfect dodge: an attack would have hit in dodge frames 1-6. The
+    // attacker freezes 12 ticks; your next attack within 40 ticks starts
+    // faster and counter-hits.
+    perfect_dodge_frames: 6,
+    perfect_dodge_freeze: 12,
+    perfect_dodge_window: 40,
+    // Dodge-cancel an attack that connected: dodge cost + 10 stamina.
+    dodge_cancel_stamina: 10.0,
+
+    // ---- Arena ----
+    // Wall bounce: launched into a wall faster than 4 m/s (once per combo).
+    wall_bounce_speed: 4.0,
+    wall_bounce_lift: 5.0,
+    wall_bounce_keep: 0.4,
+    // Floor bounce after a spike (moves marked `ground_bounce`).
+    ground_bounce_lift: 6.0,
+)
