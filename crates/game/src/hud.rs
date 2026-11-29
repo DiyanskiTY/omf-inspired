@@ -8,9 +8,10 @@ use sim::{
     CombatNote, Health, HitLanded, MatchRules, Meters, NoteKind, PerfectCancel, PlayerSlot, Robot,
 };
 
+use crate::content::Content;
 use crate::controls::{LocalPlayer, MouseCaptured};
 use crate::debug_draw::DebugDraw;
-use crate::practice::{DUMMY, PLAYER, bot_mode_label};
+use crate::practice::{DUMMY, PLAYER, Picks, bot_mode_label};
 
 pub struct HudPlugin;
 
@@ -27,6 +28,7 @@ impl Plugin for HudPlugin {
                     track_combo,
                     update_texts,
                     toggle_help,
+                    help_text.run_if(resource_changed::<Picks>),
                 ),
             );
     }
@@ -77,27 +79,23 @@ struct ComboDisplay {
     perfect_age: f32,
 }
 
+/// Controls help shared by every character; the character's own lines come
+/// from the roster (`assets/robots/roster.ron`).
 const HELP: &str = "\
 MOVE / AIM    WASD + mouse (Esc frees the mouse, click to capture, F11 fullscreen)
-LIGHT         LMB          L L L L string,  L R rising cut (launch)
-HEAVY         RMB          heavy slash, hold = power attack (breaks guard, super armour)
-JUMP          Space        in the air: L L  or  L R (cross slash), then land and keep going
+JUMP          Space
 GUARD         Ctrl (hold)  blocks from the front, costs stamina
 DODGE         Shift        roll; after a launch: dash up after them (pursuit)
-Q             Rising Blade tap = launcher,  hold = rising spin
-E             Razor Spin   spinning dash, steer with WASD, on hit cancel into R
-R             Sonic Blade  tap = shockwave,  hold = stronger,  in the air: fires down
-F             Blade Storm  ultimate (long cooldown), best after a launch
 TIMING        press the next attack right as a hit lands = PERFECT (faster follow-up)
 DEFENCE       guard right before a hit = PARRY   dodge right before a hit = PERFECT DODGE
               Ctrl while being comboed (3+ hits, 50 stamina) = BREAK OUT
               Shift as you hit the floor after a launch = TECH ROLL
 OFFENCE       hit their startup = COUNTER   Shift after a hit lands = dodge-cancel
               Space after a hit lands = jump-cancel   same move twice in a combo = less damage
-              knock them into a wall / spike them with air R = BOUNCE (combo goes on)
-ROUTES        L L Q, Shift, air L, E, R      L L Q, Shift, air L, E, F
+              knock them into a wall / spike them with air attacks = BOUNCE (combo goes on)
 
-F1 hitboxes   F2 dummy   F3 reset   F4 refill   F5 record   F6 replay   F7 trials   H help";
+F1 hitboxes   F2 dummy   F3 reset   F4 refill   F5 record   F6 replay   F7 trials
+F8 your character   F9 dummy's character   H help";
 
 const STAMINA_COLOR: Color = Color::srgb(0.95, 0.85, 0.25);
 const ARMOR_COLOR: Color = Color::srgb(0.25, 0.6, 1.0);
@@ -259,7 +257,7 @@ fn spawn_hud(mut commands: Commands) {
             ..default()
         },
         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
-        Text::new(HELP),
+        Text::new(""),
         font(13.0),
         TextColor(Color::srgb(0.8, 0.82, 0.88)),
         HelpPanel,
@@ -440,8 +438,24 @@ fn update_skills(
             Color::srgba(0.05, 0.06, 0.09, 0.7)
         };
     }
+    // During overdrive the finisher's slot shows the time left, in red.
+    let finisher = (m.overdrive > 0)
+        .then(|| {
+            robot
+                .0
+                .moves
+                .iter()
+                .find(|mv| mv.overdrive_finisher)
+                .and_then(|mv| mv.input.skill_index())
+        })
+        .flatten();
     for (t, mut text, mut color) in &mut texts {
         let cd = m.cooldowns[t.0];
+        if finisher == Some(t.0) {
+            text.0 = format!("{} {:.0}", t.1, (m.overdrive as f32 / 60.0).ceil());
+            color.0 = Color::srgb(1.0, 0.35, 0.3);
+            continue;
+        }
         text.0 = if cd > 0 {
             format!("{:.0}", (cd as f32 / 60.0).ceil())
         } else {
@@ -514,6 +528,7 @@ fn track_combo(
     }
 }
 
+#[allow(clippy::too_many_arguments)] // Bevy system parameters
 fn update_texts(
     combo: Res<ComboDisplay>,
     mut combo_text: Query<(&mut Text, &mut TextColor), (With<ComboText>, Without<SettingsText>)>,
@@ -522,6 +537,7 @@ fn update_texts(
     rules: Res<MatchRules>,
     debug: Res<DebugDraw>,
     captured: Res<MouseCaptured>,
+    fighters: Query<(&PlayerSlot, &Robot)>,
 ) {
     if let Ok((mut text, mut color)) = combo_text.single_mut() {
         let visible = combo.age < 2.0 && (combo.hits > 0 || !combo.last_note.is_empty());
@@ -549,8 +565,16 @@ fn update_texts(
             .map(|b| bot_mode_label(b.mode))
             .unwrap_or("-");
         let on = |b: bool| if b { "on" } else { "off" };
+        let name = |slot: PlayerSlot| {
+            fighters
+                .iter()
+                .find(|(s, _)| **s == slot)
+                .map_or("-", |(_, r)| r.0.name.as_str())
+        };
         text.0 = format!(
-            "PRACTICE\nDummy: {mode}  [F2]\nRefill: {}  [F4]\nHitboxes: {}  [F1]\nReset  [F3]\nRecord / replay  [F5 / F6]\nCombo trials  [F7]{}",
+            "PRACTICE\nYou: {}  [F8]\nDummy fighter: {}  [F9]\nDummy: {mode}  [F2]\nRefill: {}  [F4]\nHitboxes: {}  [F1]\nReset  [F3]\nRecord / replay  [F5 / F6]\nCombo trials  [F7]{}",
+            name(PLAYER),
+            name(DUMMY),
             on(rules.refill),
             on(debug.hitboxes),
             if captured.0 {
@@ -559,6 +583,18 @@ fn update_texts(
                 "\n\nClick the window to capture the mouse"
             }
         );
+    }
+}
+
+/// The player's character's moves, then the shared controls.
+fn help_text(
+    content: Res<Content>,
+    picks: Res<Picks>,
+    mut help: Query<&mut Text, With<HelpPanel>>,
+) {
+    let character = &content.roster[picks.0[0] % content.roster.len()];
+    for mut text in &mut help {
+        text.0 = format!("{}\n{HELP}", character.help);
     }
 }
 

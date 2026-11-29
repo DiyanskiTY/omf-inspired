@@ -24,7 +24,7 @@ All fighters share the same combat rules and controls; they differ in moves, sta
 
 ## Resources
 - **Archetypes** (base HP / armor, in `assets/rules/combat.ron`): Tank/grappler 1950 / 1300 · Zoner/ranged 1650 / 850 · Rushdown/melee/assassin 1550 / 900. Striker = Rushdown.
-- **HP** from archetype. **SP (stamina)** 100: dodge costs 25; blocking drains 0.05 per blocked damage (a blocked L L L L ≈ 33; back-to-back strings break guard on the 4th); regen 35/s after a 40-tick delay (40% speed while guarding). Empty stamina while blocking = guard broken.
+- **HP** from archetype. **SP (stamina)** 100: dodge costs 25; blocking drains 0.05 per blocked damage (a blocked L L L L ≈ 33; back-to-back strings break guard on the 4th); regen 20/s after a 60-tick (1 s) delay (40% speed while guarding; practice refill never tops it up). Empty stamina while blocking = guard broken.
 - **Armor** (from archetype): soaks damage before HP; does not regenerate. (Replaced rage.)
 
 ## Moves (Striker — high-mobility combo assassin)
@@ -54,6 +54,29 @@ Base damage before archetype (Rushdown ×1.05), back bonus and combo scaling. Fr
 
 Combo routes (tested): L L Q, Shift, air L, R · L L Q, Shift, air L, E, R (≈1025, ~3.2 per tank) · R(Sonic) hit, Shift, L L Q, air L, E · L L Q, Shift, air L, E, F (≈1130, ~2.9 per tank).
 
+## Moves (Vex — technical rushdown, unarmed)
+Rushdown archetype. SP 100 (regen 25/s after 0.8 s); dodge and Q share it; a perfect dodge refunds 10. Frames at 60 Hz, base damage.
+
+| input | move | startup/active/recovery | dmg | effect |
+|---|---|---|---|---|
+| L | v_jab | 5/3/14 (chain from 15) | 95 | stun 24; skill cancel on hit |
+| L L | v_elbow | 6/3/16 (chain from 16) | 105 | stun 24; skill cancel on hit |
+| L L L | v_kick | 9/4/20 (chain from 16) | 150 | stun 26, push 3.5; no skill cancel |
+| R | v_heavy | 12/4/20 (chain from 20) | 180 | turning elbow, super armour |
+| R R | v_heavy2 | 16/4/28 | 220 | double palm, blockstun 26 (guard pressure) |
+| L R | v_body | 8/3/18 | 150 | body blow, stun 36; skill cancel on hit |
+| L L R | v_knee | 9/4/16 | 170 | rising knee, floaty launch; skill cancel on hit |
+| L L L R | v_heel | 10/5/24 | 200 | spinning heel kick, knockdown away |
+| air L L | v_air1/2 | 6/4/14 | 95/105 | juggle |
+| air R / air L R | v_axe(_a) | 9/4/18 | 160 | axe kick, floor bounce |
+| Q | v_phase | 1/12/8 | — | dash toward WASD, invulnerable 1-9, 20 SP, flows into L/R; 5 s |
+| E | v_palm | 7/3/16 | 130 | Pulse Palm: hits through super armour, stun 36; 8 s |
+| R | v_blade(_air) | 8/5/22 | 170 | Arm Blade: advancing slash, cancels into a skill on hit; 10 s |
+| F | v_overdrive | 10/6/22 | 200 | armoured strike + 8 s Overdrive (recovery x1.5 speed, dodge x1.3 speed at half cost); 45 s |
+| F in Overdrive | v_od_finisher | 8/5/26 | 320 | knockdown; ends Overdrive |
+
+Routes (tested): A. L L L · B. L L R, R(skill) · C. perfect dodge, L, E, R · D. L L, Q + direction, R · E. L L R, R(skill), F.
+
 ## Rules
 - Air: one air string per jump — L L, L R (cross slash), a single L or a single R. Air attacks follow the jump arc (normal gravity, no floating); hits ~22 frames apart. After it ends, no more air attacks until landing; you fall and continue the combo from the ground (or with skills). Never lifts the fighter.
 - Strings: a press during a move starts the next move in the string when its chain window opens; hits of a string land ~17-22 frames apart however fast you press (skill cancels and pursuit also wait for the chain window). Chain windows open whether or not the move hit. Strings end; enders have long recovery.
@@ -79,7 +102,7 @@ Combo routes (tested): L L Q, Shift, air L, R · L L Q, Shift, air L, E, R (≈1
 - **Hit stop:** both fighters freeze 2 ticks on a light hit, 3 on a heavy (launch / knockdown / heavy button), 1 per non-final hit of a multi-hit skill, 2 when blocked, 6 on a parry; counter hits +2. The defender shakes.
 - **Presses:** while attacking (or charging, pursuing, frozen) presses wait until the move allows the next action; when a move ends, only presses from its last 8 ticks carry over. While being hit, knocked down or getting up, presses are dropped (except guard for burst and dodge for tech) and nothing carries into the first free tick, so neither side can mash through the end of a combo. Otherwise the buffer is 8 ticks.
 - **Air reach:** ground attacks also hit an airborne target 0.7 m higher than their hitbox.
-- **Burst:** Ctrl while being comboed (3+ hits taken, 50 stamina, once per combo): invulnerable 20 ticks, enemies within 3 m are pushed away (9 m/s) and stunned 24 ticks.
+- **Burst:** Ctrl while being comboed (3+ hits taken, 50 stamina, once per combo): invulnerable 20 ticks, enemies within 3 m are pushed away (12 m/s, ending ~5.7 m apart) and stunned 24 ticks.
 - **Tech roll:** Shift within the buffer before landing from a launch: roll (dodge) instead of the knockdown; 10 stamina. Not possible on a floor bounce.
 - **Counter hit:** hitting a fighter in their attack's startup (or charging): +15% damage, +50% stun, "COUNTER".
 - **Perfect guard (parry):** guard raised (fresh press) within 6 ticks before a blockable hit: no stamina cost, you stay in guard, the attacker staggers 30 ticks (projectiles just fizzle). Guard-break moves can't be parried.
@@ -91,9 +114,10 @@ Combo routes (tested): L L Q, Shift, air L, R · L L Q, Shift, air L, E, R (≈1
 ## Training (practice)
 - Input display and frame advantage (who can act first after the last exchange, + = you) above your health bars.
 - F5 record your inputs (relative to the dummy, up to 10 s); F5 again hands it to the dummy, which replays it in a loop; F6 toggles the replay.
-- F7 combo trials from `assets/trials/striker.ron` (done steps turn green; CLEAR when finished).
+- F7 combo trials for your character (`assets/trials/<robot>.ron`; done steps turn green; CLEAR when finished).
+- F8 / F9 change your / the dummy's character (roster in `assets/robots/roster.ron`).
 - F2 dummy modes now include "Escape": it bursts out after 3 hits and tech-rolls.
 
 ## Open questions
-- Other characters' kits.
+- Further characters' kits.
 - Sprint? Grabs/throws? Wall bounces? Robot vs pilot characters?

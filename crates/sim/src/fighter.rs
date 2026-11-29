@@ -104,6 +104,8 @@ pub struct Meters {
     pub max_armor: f32,
     /// Ticks until each skill (Q, E, R, F) can be used again.
     pub cooldowns: [u16; 4],
+    /// Ticks of overdrive left (0 = not in overdrive).
+    pub overdrive: u16,
 }
 
 impl Meters {
@@ -115,12 +117,22 @@ impl Meters {
             armor: robot.max_armor as f32,
             max_armor: robot.max_armor as f32,
             cooldowns: [0; 4],
+            overdrive: 0,
         }
     }
 
     pub fn spend_stamina(&mut self, amount: f32, delay: u16) {
         self.stamina = (self.stamina - amount).max(0.0);
         self.stamina_delay = delay;
+    }
+
+    /// Stamina a dodge costs right now (cheaper in overdrive).
+    pub fn dodge_cost(&self, robot: &RobotDef) -> f32 {
+        let base = robot.dodge.stamina_cost as f32;
+        match robot.overdrive {
+            Some(o) if self.overdrive > 0 => base * o.dodge_cost,
+            _ => base,
+        }
     }
 
     /// Armor soaks up damage first. Returns the part that reaches health.
@@ -219,6 +231,12 @@ impl FighterState {
     pub fn is_invulnerable(&self, robot: &RobotDef) -> bool {
         match *self {
             FighterState::Dodge { frame, .. } => frame <= robot.dodge.invuln_until,
+            FighterState::Attack {
+                move_index, frame, ..
+            } => robot
+                .moves
+                .get(move_index as usize)
+                .is_some_and(|m| frame <= m.invuln),
             FighterState::Knockdown { .. }
             | FighterState::GetUp { .. }
             | FighterState::Burst { .. }
@@ -251,7 +269,7 @@ impl FighterState {
 /// Live hit volume of an attacking fighter, in world space.
 pub fn active_hitbox(body: &Body, state: &FighterState, robot: &RobotDef) -> Option<(Vec3, f32)> {
     let (mv, frame) = state.current_move(robot)?;
-    (mv.is_active(frame) && mv.projectile.is_none()).then(|| {
+    (mv.is_active(frame) && mv.projectile.is_none() && !mv.no_hit).then(|| {
         let c = body.position + body.forward() * mv.hitbox.forward + Vec3::Y * mv.hitbox.up;
         (c, mv.hitbox.radius)
     })

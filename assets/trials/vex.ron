@@ -1,0 +1,58 @@
+// Combo trials for Vex (practice mode, F7 cycles them). Format: see striker.ron.
+// These are the five routes Vex is built around (tested in crates/sim/tests/sim.rs).
+[
+    (
+        name: "A. Basic string",
+        steps: [
+            (label: "LMB", moves: ["v_jab"]),
+            (label: "LMB", moves: ["v_elbow"]),
+            (label: "LMB", moves: ["v_kick"]),
+        ],
+    ),
+    (
+        name: "B. Launcher",
+        steps: [
+            (label: "LMB", moves: ["v_jab"]),
+            (label: "LMB", moves: ["v_elbow"]),
+            (label: "RMB", moves: ["v_knee"]),
+            (label: "R", moves: ["v_blade", "v_blade_air"]),
+        ],
+    ),
+    (
+        name: "C. Punish a dodge",
+        steps: [
+            (label: "Shift (perfect dodge)"),
+            (label: "LMB", moves: ["v_jab"]),
+            (label: "E", moves: ["v_palm"]),
+            (label: "RMB", moves: ["v_heavy"]),
+        ],
+    ),
+    (
+        name: "D. Chase",
+        steps: [
+            (label: "LMB", moves: ["v_jab"]),
+            (label: "LMB", moves: ["v_elbow"]),
+            (label: "Q + direction"),
+            (label: "RMB", moves: ["v_heavy"]),
+        ],
+    ),
+    (
+        name: "E. Overdrive",
+        steps: [
+            (label: "LMB", moves: ["v_jab"]),
+            (label: "LMB", moves: ["v_elbow"]),
+            (label: "RMB", moves: ["v_knee"]),
+            (label: "R", moves: ["v_blade", "v_blade_air"]),
+            (label: "F", moves: ["v_overdrive"]),
+        ],
+    ),
+    (
+        name: "Heel finisher",
+        steps: [
+            (label: "LMB", moves: ["v_jab"]),
+            (label: "LMB", moves: ["v_elbow"]),
+            (label: "LMB", moves: ["v_kick"]),
+            (label: "RMB", moves: ["v_heel"]),
+        ],
+    ),
+]

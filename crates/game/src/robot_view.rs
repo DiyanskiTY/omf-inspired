@@ -252,6 +252,7 @@ fn build_rigs(
             commands.entity(pose_root).insert(Visibility::Hidden);
             // With an animation set, the model's own clips are played.
             let gltf = content
+                .character(&robot.0.id)
                 .anims
                 .as_ref()
                 .map(|_| asset_server.load::<Gltf>(path.clone()));
@@ -578,12 +579,12 @@ fn animate_models(
     time: Res<Time>,
     fixed: Res<Time<Fixed>>,
 ) {
-    let Some(set) = content.anims.as_deref() else {
-        return;
-    };
     let dt = time.delta_secs();
     let sub = fixed.overstep_fraction().clamp(0.0, 1.0);
     for (body, state, robot, mut anim) in &mut models {
+        let Some(set) = content.character(&robot.0.id).anims.as_deref() else {
+            continue;
+        };
         let Some((key, def, timing)) =
             pick_clip(state, body, &robot.0, set, &rules, sub).or_else(|| {
                 set.states
@@ -875,9 +876,15 @@ fn target_pose(
                     } else if f <= act {
                         let k = (f - s) / (act - s).max(1.0);
                         p.root_spin = k * std::f32::consts::TAU * mv.hits.min(3) as f32 * 0.67;
-                        p.limbs[1 - i] = -1.2;
-                        p.limbs[2] = -0.6;
-                        p.limbs[3] = 0.4;
+                        if is_arm {
+                            p.limbs[1 - i] = -1.2;
+                            p.limbs[2] = -0.6;
+                            p.limbs[3] = 0.4;
+                        } else {
+                            // Spinning kick: arms out for balance.
+                            p.spread[0] = 0.9;
+                            p.spread[1] = -0.9;
+                        }
                         p.torso_pitch = -0.2;
                     }
                 }
@@ -1045,6 +1052,42 @@ fn fade_flash(
         if let Some(mut m) = materials.get_mut(&rig.plate) {
             let f = rig.flash * rig.flash;
             m.emissive = rig.base_emissive + LinearRgba::rgb(6.0, 6.0, 6.0) * f;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The fallback pose code handles every move of every roster character on
+    /// every frame (it once indexed out of range for spinning leg moves).
+    #[test]
+    fn every_move_poses_on_every_frame() {
+        let content = crate::content::Content::load().expect("content loads");
+        for c in &content.roster {
+            let robot = &c.robot;
+            for (n, mv) in robot.moves.iter().enumerate() {
+                for frame in 1..=mv.total_ticks() + 1 {
+                    let state = FighterState::Attack {
+                        move_index: n as u8,
+                        frame,
+                        hit_mask: 0,
+                        connected: false,
+                        chained: false,
+                        suspended: false,
+                        hit_frame: 0,
+                    };
+                    let (pose, _) =
+                        target_pose(&Body::at(Vec3::ZERO, 0.0), &state, robot, 0.0, 0.0);
+                    assert!(
+                        pose.limbs.iter().all(|a| a.is_finite()),
+                        "{} {}",
+                        robot.id,
+                        mv.id
+                    );
+                }
+            }
         }
     }
 }

@@ -48,8 +48,10 @@ AnimSetDef(
         "cross_slash":    (clip: "Sword_Attack", start: 0.1, hit: Some(0.42), end: Some(1.0)),
         "cross_slash_a":  (clip: "Sword_Attack", start: 0.1, hit: Some(0.42), end: Some(1.0)),
         // Skills.
-        "rising_blade":   (clip: "Sword_Heavy_Combo", start: 0.75, hit: Some(1.17), end: Some(1.6)),
-        "rising_spin":    (clip: "Sword_Regular_C", hit: Some(0.67), end: Some(1.6)),
+        // Custom clip (tools/blender/anim/qanim.py): diagonal rising cut, low right to high left.
+        "rising_blade":   (clip: "Q_RisingBlade", hit: Some(0.25), end: Some(0.85)),
+        // Custom clip: coil, flat whirl with the blade out (3 hits), overhead smash, land.
+        "rising_spin":    (clip: "Q_RisingSpin", hit: Some(0.27), end: Some(1.45)),
         "razor_spin":     (clip: "Sword_Regular_Combo", hit: Some(0.25), end: Some(2.0)),
         "razor_spin_air": (clip: "Sword_Regular_Combo", hit: Some(0.25), end: Some(2.0)),
         "sonic_blade":    (clip: "OverhandThrow", hit: Some(0.375), end: Some(1.0)),

@@ -16,7 +16,7 @@ use sim::{
 };
 
 use crate::content::Content;
-use crate::practice::{DUMMY, PLAYER};
+use crate::practice::{DUMMY, PLAYER, Picks};
 
 pub struct TrainingPlugin;
 
@@ -26,7 +26,8 @@ impl Plugin for TrainingPlugin {
             .init_resource::<Advantage>()
             .init_resource::<Recorder>()
             .init_resource::<Trials>()
-            .add_systems(Startup, (load_trials, spawn_panels))
+            .add_systems(Startup, spawn_panels)
+            .add_systems(Update, load_trials.run_if(resource_changed::<Picks>))
             .add_systems(
                 SimSchedule,
                 (log_inputs, track_advantage, record_inputs, track_trials).in_set(SimSet::Rules),
@@ -84,15 +85,13 @@ struct TrialDone;
 #[derive(Component)]
 struct TrialRest;
 
-fn load_trials(content: Res<Content>, mut trials: ResMut<Trials>) {
-    let path = content.assets_dir.join("trials/striker.ron");
-    match std::fs::read_to_string(&path)
-        .map_err(|e| e.to_string())
-        .and_then(|t| TrialDef::list_from_ron(&t))
-    {
-        Ok(list) => trials.list = list,
-        Err(e) => warn!("no combo trials ({}): {e}", path.display()),
-    }
+/// The player's character's trials (again whenever the character changes).
+fn load_trials(content: Res<Content>, picks: Res<Picks>, mut trials: ResMut<Trials>) {
+    let character = &content.roster[picks.0[0] % content.roster.len()];
+    *trials = Trials {
+        list: character.trials.clone(),
+        ..default()
+    };
 }
 
 fn button_label(b: Buttons) -> Option<&'static str> {

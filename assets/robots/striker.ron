@@ -17,8 +17,10 @@ RobotDef(
     // Melee / rushdown: health and armor come from assets/rules/combat.ron.
     archetype: Rushdown,
     max_stamina: 100,
-    stamina_regen: 35.0,
-    stamina_delay: 40,
+    // Stamina comes back steadily: 20/s after 1 s without spending (full bar
+    // in ~6 s), so dodges and break-outs can't be spammed.
+    stamina_regen: 20.0,
+    stamina_delay: 60,
     radius: 0.6,
     height: 2.2,
     walk_speed: 6.0,
@@ -35,7 +37,7 @@ RobotDef(
     skill_hold_ticks: 12,
     // Shift right after launching someone: dash up after them.
     // Rigged model (see docs/asset-contract.md). Remove to get the box robot.
-    model: Some("models/striker.glb"),
+    model: Some("models/samurai.glb"),  // was models/striker.glb (the ninja)
     animations: Some("robots/striker_anims.ron"),
     // On arriving, a small hop (5 m/s up): the air string follows that arc.
     pursuit: Some(PursuitDef(speed: 18.0, max_ticks: 24, stamina_cost: 15, range: 9.0, arrive_hop: 5.0)),

@@ -1,0 +1,229 @@
+// "Vex" — cyborg martial artist (our own design; technical rushdown).
+// Identity: fast hands and feet, branching strings, evasive cancels and
+// precise skill timing. Short reach without skills, weak when out of SP,
+// heavy moves punishable on a miss, poor at trading with armoured moves.
+// Every number is PROVISIONAL: TODO(tune).
+//
+// String tree (L = LMB, R = RMB):
+//   L L L            jab, elbow, front kick (pushes away, no launch)
+//   L R              body blow: long stagger
+//   L L R            rising knee: launcher
+//   L L L R          spinning heel kick: knocks them away
+//   R  /  R R        turning elbow (armoured) / double palm (guard pressure)
+// Skills: Q Phase Step (dash, SP), E Pulse Palm (breaks armour), R Arm Blade
+// (advancing slash, also in the air), F Overdrive (opening strike + 8 s
+// power-up; F again for the Overdrive finisher). Only L, L L (and the knee,
+// body blow) cancel into skills, and only when they hit.
+//
+// Routes it is built around (tested in crates/sim/tests/sim.rs):
+//   A. L L L                       B. L L R, R(skill)
+//   C. perfect dodge, L, E, R      D. L L, Q + direction, R
+//   E. L L R, R(skill), F
+RobotDef(
+    id: "vex",
+    name: "Vex",
+    archetype: Rushdown,
+    max_stamina: 100,
+    // SP: 25/s after 0.8 s; dodge and Q share it.
+    stamina_regen: 25.0,
+    stamina_delay: 48,
+    radius: 0.55,
+    height: 1.95,
+    walk_speed: 6.6,
+    backpedal: 0.75,
+    turn_rate: 22.0,
+    jump_velocity: 8.5,
+    gravity: 24.0,
+    air_control: 0.4,
+    air_attack_steer: 0.2,
+    friction: 22.0,
+    charge_ticks: 18,
+    skill_hold_ticks: 12,
+    model: Some("models/vex.glb"),
+    animations: Some("robots/vex_anims.ron"),
+    // Dodge 15 m/s x 15 ticks; a perfect dodge gives 10 SP back.
+    dodge: DodgeDef(speed: 15.0, ticks: 15, invuln_until: 9, recovery: 8, stamina_cost: 20, perfect_refund: 10.0),
+    // Overdrive (F): recovery 1.5x as fast, dodge 30% faster at half cost.
+    overdrive: Some(OverdriveDef(fast_recovery_every: 2, dodge_speed: 1.3, dodge_cost: 0.5)),
+    guard: GuardDef(walk_speed: 2.2, arc_degrees: 70.0, stamina_per_damage: 0.05, broken_ticks: 50),
+    knockdown_ticks: 50,
+    launch_knockdown_ticks: 30,
+    getup_ticks: 22,
+    moves: [
+        // ---- L L L: jab, elbow, front kick ----
+        MoveDef(
+            id: "v_jab", input: Light,
+            startup: 5, active: 3, recovery: 14, chain_from: 15,
+            damage: 95, reaction: Stun, hitstun: 24, blockstun: 12,
+            knockback: (forward: 1.2, up: 0.0), lunge: 2.0,
+            hitbox: (forward: 1.0, up: 1.4, radius: 0.45),
+            skill_cancel: OnHit,
+            limb: LeftArm, swing: Thrust, iaido: true,
+        ),
+        MoveDef(
+            id: "v_elbow", input: Light, after: Some("v_jab"),
+            startup: 6, active: 3, recovery: 16, chain_from: 16,
+            damage: 105, reaction: Stun, hitstun: 24, blockstun: 13,
+            knockback: (forward: 1.2, up: 0.0), lunge: 2.0,
+            hitbox: (forward: 1.0, up: 1.4, radius: 0.5),
+            skill_cancel: OnHit,
+            limb: RightArm, swing: Sweep, iaido: true,
+        ),
+        MoveDef(
+            id: "v_kick", input: Light, after: Some("v_elbow"),
+            startup: 9, active: 4, recovery: 20, chain_from: 16,
+            damage: 150, reaction: Stun, hitstun: 26, blockstun: 14,
+            knockback: (forward: 3.5, up: 0.0), lunge: 2.0,
+            hitbox: (forward: 1.3, up: 1.1, radius: 0.55),
+            skill_cancel: Never,
+            limb: RightLeg, swing: Thrust,
+        ),
+        // ---- R branches ----
+        // R: turning elbow, armoured through its active frames.
+        MoveDef(
+            id: "v_heavy", input: Heavy,
+            startup: 12, active: 4, recovery: 20, chain_from: 20,
+            damage: 180, reaction: Stun, hitstun: 28, blockstun: 18,
+            knockback: (forward: 2.0, up: 0.0), lunge: 3.0, armor: true,
+            hitbox: (forward: 1.1, up: 1.4, radius: 0.55),
+            skill_cancel: Never,
+            limb: RightArm, swing: Sweep,
+        ),
+        // R R: double palm — heavy guard pressure, long recovery.
+        MoveDef(
+            id: "v_heavy2", input: Heavy, after: Some("v_heavy"),
+            startup: 16, active: 4, recovery: 28,
+            damage: 220, reaction: Stun, hitstun: 30, blockstun: 26,
+            knockback: (forward: 4.0, up: 0.0), lunge: 3.5,
+            hitbox: (forward: 1.2, up: 1.3, radius: 0.6),
+            skill_cancel: Never,
+            limb: RightArm, swing: Thrust,
+        ),
+        // L R: body blow — long stagger.
+        MoveDef(
+            id: "v_body", input: Heavy, after: Some("v_jab"),
+            startup: 8, active: 3, recovery: 18,
+            damage: 150, reaction: Stun, hitstun: 36, blockstun: 14,
+            knockback: (forward: 1.0, up: 0.0), lunge: 2.5,
+            hitbox: (forward: 1.0, up: 1.1, radius: 0.5),
+            skill_cancel: OnHit,
+            limb: RightArm, swing: Thrust,
+        ),
+        // L L R: rising knee — launcher.
+        MoveDef(
+            id: "v_knee", input: Heavy, after: Some("v_elbow"), floaty: true,
+            startup: 9, active: 4, recovery: 16,
+            damage: 170, reaction: Launch, blockstun: 14,
+            knockback: (forward: 0.8, up: 8.5), lunge: 2.5,
+            hitbox: (forward: 0.9, up: 1.1, radius: 0.55),
+            skill_cancel: OnHit,
+            limb: RightLeg, swing: Rising,
+        ),
+        // L L L R: spinning heel kick — knocks them away.
+        MoveDef(
+            id: "v_heel", input: Heavy, after: Some("v_kick"),
+            startup: 10, active: 5, recovery: 24,
+            damage: 200, reaction: Knockdown, blockstun: 16,
+            knockback: (forward: 7.0, up: 3.0), lunge: 5.0,
+            hitbox: (forward: 1.3, up: 1.3, radius: 0.65),
+            skill_cancel: Never,
+            limb: RightLeg, swing: Spiral,
+        ),
+        // ---- Air: L L, or L R / R (axe kick: floor bounce) ----
+        MoveDef(
+            id: "v_air1", input: Light, air: true, floaty: true,
+            startup: 6, active: 4, recovery: 14, chain_from: 18,
+            damage: 95, reaction: Stun, hitstun: 24, blockstun: 10,
+            knockback: (forward: 1.0, up: 0.0), lunge: 1.0,
+            hitbox: (forward: 1.0, up: 1.1, radius: 0.55),
+            limb: LeftArm, swing: Thrust,
+        ),
+        MoveDef(
+            id: "v_air2", input: Light, air: true, after: Some("v_air1"), floaty: true,
+            startup: 6, active: 4, recovery: 14,
+            damage: 105, reaction: Stun, hitstun: 24, blockstun: 10,
+            knockback: (forward: 1.0, up: 0.0), lunge: 1.0,
+            hitbox: (forward: 1.0, up: 1.1, radius: 0.55),
+            limb: RightArm, swing: Sweep,
+        ),
+        MoveDef(
+            id: "v_axe", input: Heavy, air: true, ground_bounce: true,
+            startup: 9, active: 4, recovery: 18,
+            damage: 160, reaction: Knockdown, blockstun: 14,
+            knockback: (forward: 1.2, up: -3.0), lunge: 2.0,
+            hitbox: (forward: 1.1, up: 0.9, radius: 0.65),
+            limb: RightLeg, swing: Slam,
+        ),
+        MoveDef(
+            id: "v_axe_a", input: Heavy, air: true, after: Some("v_air1"), ground_bounce: true,
+            startup: 9, active: 4, recovery: 18,
+            damage: 160, reaction: Knockdown, blockstun: 14,
+            knockback: (forward: 1.2, up: -3.0), lunge: 2.0,
+            hitbox: (forward: 1.1, up: 0.9, radius: 0.65),
+            limb: RightLeg, swing: Slam,
+        ),
+        // ---- Skills ----
+        // Q Phase Step: dash along the movement keys (straight ahead with
+        // none), invulnerable frames 1-9, 20 SP; flows into L or R.
+        MoveDef(
+            id: "v_phase", input: Skill1, no_hit: true, dash: true, track_aim: false,
+            startup: 1, active: 12, recovery: 8,
+            damage: 0, reaction: Stun,
+            knockback: (forward: 0.0, up: 0.0), lunge: 14.0,
+            invuln: 9, stamina_cost: 20.0, flow_normals: true,
+            cooldown: 300,
+            hitbox: (forward: 0.0, up: 0.0, radius: 0.0),
+            limb: LeftLeg, swing: Thrust,
+        ),
+        // E Pulse Palm: short reach, hits through super armour, long stagger;
+        // flows into L or R when it connects.
+        MoveDef(
+            id: "v_palm", input: Skill2, pierce_armor: true,
+            startup: 7, active: 3, recovery: 16,
+            damage: 130, reaction: Stun, hitstun: 36, blockstun: 12,
+            knockback: (forward: 1.5, up: 0.0), lunge: 2.0,
+            cooldown: 480,
+            hitbox: (forward: 0.95, up: 1.3, radius: 0.5),
+            limb: RightArm, swing: Thrust,
+        ),
+        // R Arm Blade: advancing slash (catches a backstep or a launched
+        // target), punishable if blocked; cancels into another skill on hit.
+        MoveDef(
+            id: "v_blade", input: Skill3, cancel_into_skills: true,
+            startup: 8, active: 5, recovery: 22,
+            damage: 170, reaction: Stun, hitstun: 24, blockstun: 10,
+            knockback: (forward: 1.5, up: 0.0), lunge: 8.0, active_lunge: Some(4.0),
+            cooldown: 600,
+            hitbox: (forward: 1.3, up: 1.5, radius: 0.7),
+            limb: RightArm, swing: Sweep,
+        ),
+        MoveDef(
+            id: "v_blade_air", input: Skill3, air: true, cancel_into_skills: true, floaty: true,
+            startup: 7, active: 5, recovery: 18,
+            damage: 170, reaction: Stun, hitstun: 24, blockstun: 10,
+            knockback: (forward: 1.5, up: 0.0), lunge: 3.0,
+            cooldown: 600, hang: 0.3, hang_always: true,
+            hitbox: (forward: 1.2, up: 1.1, radius: 0.7),
+            limb: RightArm, swing: Sweep,
+        ),
+        // F Overdrive: dashing opening strike, then 8 s of overdrive (45 s
+        // cooldown). F again during overdrive: the Overdrive finisher.
+        MoveDef(
+            id: "v_overdrive", input: Skill4, armor: true,
+            startup: 10, active: 6, recovery: 22,
+            damage: 200, reaction: Stun, hitstun: 40, blockstun: 12,
+            knockback: (forward: 1.5, up: 0.0), lunge: 10.0, active_lunge: Some(3.0),
+            overdrive: 480, cooldown: 2700,
+            hitbox: (forward: 1.2, up: 1.3, radius: 0.7),
+            limb: RightArm, swing: Thrust,
+        ),
+        MoveDef(
+            id: "v_od_finisher", input: Skill4, overdrive_finisher: true,
+            startup: 8, active: 5, recovery: 26,
+            damage: 320, reaction: Knockdown, blockstun: 16,
+            knockback: (forward: 8.0, up: 5.0), lunge: 6.0,
+            hitbox: (forward: 1.3, up: 1.3, radius: 0.75),
+            limb: RightLeg, swing: Spiral,
+        ),
+    ],
+)

@@ -3,7 +3,8 @@
 MatchRules(
     mode: Practice,
     friendly_fire: false,
-    // Practice: refill HP / stamina / armor whenever a fighter is idle (F4 toggles).
+    // Practice: refill HP / armor whenever a fighter is idle (F4 toggles).
+    // Stamina is never refilled: it regenerates at its normal pace.
     refill: true,
     revive_ticks: 120,
 
@@ -79,12 +80,13 @@ MatchRules(
 
     // ---- Defence ----
     // Burst: press guard while being comboed (3+ hits taken), 50 stamina,
-    // once per combo. Invulnerable 20 ticks; pushes enemies within 3 m away.
+    // once per combo. Invulnerable 20 ticks; pushes enemies within 3 m away
+    // (about 5.7 m apart afterwards).
     burst_min_hits: 3,
     burst_stamina: 50.0,
     burst_ticks: 20,
     burst_radius: 3.0,
-    burst_push: 9.0,
+    burst_push: 12.0,
     burst_stun: 24,
     // Tech roll: press dodge just before landing from a launch.
     tech_stamina: 10.0,

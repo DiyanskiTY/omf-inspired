@@ -1,0 +1,35 @@
+// Playable characters, in the order F8 / F9 cycle them in practice mode.
+// `help` is that character's part of the controls help (H).
+RosterDef(
+    characters: [
+        (
+            robot: "robots/striker.ron",
+            trials: Some("trials/striker.ron"),
+            help: "STRIKER  (sword, all-rounder)
+LIGHT         LMB          L L L L string,  L R rising cut (launch)
+HEAVY         RMB          heavy slash, hold = power attack (breaks guard, super armour)
+AIR           Space, then  L L  or  L R (cross slash), then land and keep going
+Q             Rising Blade tap = launcher,  hold = rising spin
+E             Razor Spin   spinning dash, steer with WASD, on hit cancel into R
+R             Sonic Blade  tap = shockwave,  hold = stronger,  in the air: fires down
+F             Blade Storm  ultimate (long cooldown), best after a launch
+ROUTES        L L Q, Shift, air L, E, R      L L Q, Shift, air L, E, F",
+        ),
+        (
+            robot: "robots/vex.ron",
+            trials: Some("trials/vex.ron"),
+            help: "VEX  (cyborg martial artist, technical rushdown)
+LIGHT         LMB          L L L jab, elbow, kick (pushes away)
+HEAVY         RMB          R turning elbow (armour)   R R double palm (guard pressure)
+BRANCHES                   L R body blow (stagger)   L L R rising knee (launch)   L L L R heel kick
+AIR           Space, then  L L  or  L R / R (axe kick: floor bounce)
+Q             Phase Step   dash toward WASD, dodges, 20 SP; flows into L or R
+E             Pulse Palm   short palm, hits through super armour
+R             Arm Blade    advancing slash (also in the air), punishable if blocked
+F             Overdrive    opening strike + 8 s faster recovery and cheaper, faster dodge;
+                           F again during it = Overdrive finisher
+NOTE                       only L, L L, L R, L L R cancel into skills, and only when they hit
+ROUTES        skills in [ ]  L L L    L L R [R]    perfect dodge, L [E] R    L L [Q] R    L L R [R] [F]",
+        ),
+    ],
+)

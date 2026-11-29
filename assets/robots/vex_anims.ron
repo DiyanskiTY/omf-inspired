@@ -1,0 +1,58 @@
+// Which animation clip plays for each state and move of the Vex model
+// (assets/models/vex.glb). Clips: Universal Animation Library (Quaternius,
+// CC0); MC_* retargeted from the Rokoko free mocap library
+// (tools/blender/anim/mocap.py); Vex_* authored with tools/blender/anim/qanim.py.
+// Client-side only: changing this never changes gameplay timing.
+//
+// Moves: `start..hit` plays during the move's startup frames and `hit..end`
+// during active + recovery. States: `hold` freezes a pose; otherwise the part
+// `start..end` plays at `speed`. All times are seconds into the clip.
+AnimSetDef(
+    blend: 0.1,
+    walk_speed: 1.7,
+    run_speed: 4.6,
+    states: {
+        "idle":           (clip: "MC_FightIdle"),
+        "walk":           (clip: "Walk_Loop"),
+        "run":            (clip: "Jog_Fwd_Loop"),
+        "air":            (clip: "Jump_Loop"),
+        "guard":          (clip: "Vex_Guard", hold: Some(0.3)),
+        "block_stun":     (clip: "Vex_Guard", start: 0.12, end: Some(0.4)),
+        "guard_broken":   (clip: "Idle_Shield_Break"),
+        "charging":       (clip: "Vex_DoublePalm", hold: Some(0.18)),
+        "skill_charging": (clip: "Vex_Dash", hold: Some(0.06)),
+        "pursuit":        (clip: "NinjaJump_Start", start: 0.15, end: Some(0.55)),
+        "dodge":          (clip: "Roll", end: Some(1.3)),
+        "hit_stun":       (clip: "Hit_Chest", speed: Some(0.8)),
+        "launched":       (clip: "Hit_Knockback", end: Some(0.22)),
+        "knockdown":      (clip: "Hit_Knockback", start: 0.22),
+        "get_up":         (clip: "LayToIdle"),
+        "knocked_out":    (clip: "Death01"),
+        "burst":          (clip: "Shield_OneShot"),
+    },
+    moves: {
+        // L L L: jab, elbow, front kick (mocap).
+        "v_jab":          (clip: "Punch_Jab", hit: Some(0.25), end: Some(0.6)),
+        "v_elbow":        (clip: "Punch_Cross", hit: Some(0.33), end: Some(0.75)),
+        "v_kick":         (clip: "MC_FrontKick", start: 0.55, hit: Some(0.96), end: Some(1.6)),
+        // Heavy branches.
+        "v_heavy":        (clip: "Sword_Regular_B", hit: Some(0.25), end: Some(0.53)),
+        "v_heavy2":       (clip: "Vex_DoublePalm", hit: Some(0.27), end: Some(0.8)),
+        "v_body":         (clip: "Melee_Hook", hit: Some(0.29), end: Some(0.46)),
+        "v_knee":         (clip: "Vex_Knee", hit: Some(0.15), end: Some(0.65)),
+        // Spinning heel kick (mocap jumping spin kick).
+        "v_heel":         (clip: "MC_Roundhouse", start: 0.35, hit: Some(0.92), end: Some(1.7)),
+        // Air.
+        "v_air1":         (clip: "Punch_Jab", hit: Some(0.25), end: Some(0.6)),
+        "v_air2":         (clip: "Punch_Cross", hit: Some(0.33), end: Some(0.75)),
+        "v_axe":          (clip: "Sword_Attack", start: 0.1, hit: Some(0.42), end: Some(1.0)),
+        "v_axe_a":        (clip: "Sword_Attack", start: 0.1, hit: Some(0.42), end: Some(1.0)),
+        // Skills.
+        "v_phase":        (clip: "Vex_Dash", hit: Some(0.04), end: Some(0.5)),
+        "v_palm":         (clip: "Vex_Palm", hit: Some(0.12), end: Some(0.6)),
+        "v_blade":        (clip: "Sword_Dash", hit: Some(0.29), end: Some(0.9)),
+        "v_blade_air":    (clip: "Sword_Regular_A", hit: Some(0.25), end: Some(0.43)),
+        "v_overdrive":    (clip: "Shield_Dash", hit: Some(0.2), end: Some(0.9)),
+        "v_od_finisher":  (clip: "MC_Roundhouse", start: 0.35, hit: Some(0.92), end: Some(1.7)),
+    },
+)

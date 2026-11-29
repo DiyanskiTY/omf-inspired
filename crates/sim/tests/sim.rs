@@ -1117,7 +1117,17 @@ fn run_route(steps: &[(Buttons, u32)]) -> Vec<HitLanded> {
 
 /// Like `run_route`, but each press comes `reaction` ticks after it could.
 fn run_route_slow(steps: &[(Buttons, u32)], reaction: u32) -> Vec<HitLanded> {
-    let (mut app, a, d) = duel(1);
+    run_route_with(robot(), steps, reaction)
+}
+
+/// `run_route_slow` with any robot as the attacker (the dummy is a Striker).
+fn run_route_with(r: Arc<RobotDef>, steps: &[(Buttons, u32)], reaction: u32) -> Vec<HitLanded> {
+    let mut app = app();
+    let mut no_armor = (*r).clone();
+    no_armor.max_armor = 0;
+    let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, Arc::new(no_armor));
+    let d = spawn(&mut app, 1, 1, Vec3::new(0.0, 0.0, 1.5), PI);
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::NONE);
     let mut ready_for = 0;
     let mut hits: Vec<HitLanded> = Vec::new();
     let mut i = 0;
@@ -1143,12 +1153,14 @@ fn run_route_slow(steps: &[(Buttons, u32)], reaction: u32) -> Vec<HitLanded> {
                 pursuit_seen |= now;
                 pursuit_seen && !now
             } else {
-                // Landed, and the attacker can act on the next press.
-                let r = robot();
-                let ready = state(&app, a)
+                // Landed (or was a move with no hit, like a dash), and the
+                // attacker can act on the next press.
+                let cur = state(&app, a);
+                let ready = cur
                     .current_move(&r)
                     .is_none_or(|(m, f)| m.in_recovery(f) || m.can_chain(f));
-                hits.len() > hits_at_press && ready
+                let no_hit = cur.current_move(&r).is_some_and(|(m, _)| m.no_hit);
+                (hits.len() > hits_at_press || no_hit) && ready
             };
             ready_for = if prev_done { ready_for + 1 } else { 0 };
             if prev_done && ready_for > reaction {
@@ -1562,6 +1574,10 @@ fn burst_breaks_a_combo_and_pushes_the_attacker_away() {
         state(&app, a)
     );
     assert!(body(&app, a).position.distance(body(&app, d).position) > 2.5);
+    // Once the push settles they end up well out of reach.
+    run(&mut app, 30);
+    let apart = body(&app, a).position.distance(body(&app, d).position);
+    assert!(apart > 5.0, "{apart}");
 }
 
 #[test]
@@ -1794,21 +1810,42 @@ fn an_air_cross_slash_spikes_into_a_floor_bounce() {
 
 #[test]
 fn trial_file_parses_and_names_real_moves() {
-    let trials =
-        TrialDef::list_from_ron(include_str!("../../../assets/trials/striker.ron")).unwrap();
-    assert!(trials.len() >= 5);
-    let r = robot();
-    for t in &trials {
-        for st in &t.steps {
-            for m in &st.moves {
-                assert!(
-                    r.moves.iter().any(|x| &x.id == m),
-                    "{}: unknown move {m}",
-                    t.name
-                );
+    for (r, text) in [
+        (robot(), include_str!("../../../assets/trials/striker.ron")),
+        (vex(), include_str!("../../../assets/trials/vex.ron")),
+    ] {
+        let trials = TrialDef::list_from_ron(text).unwrap();
+        assert!(trials.len() >= 5);
+        for t in &trials {
+            for st in &t.steps {
+                for m in &st.moves {
+                    assert!(
+                        r.moves.iter().any(|x| &x.id == m),
+                        "{}: unknown move {m}",
+                        t.name
+                    );
+                }
             }
         }
     }
+}
+
+#[test]
+fn roster_characters_all_load() {
+    let assets = format!("{}/../../assets", env!("CARGO_MANIFEST_DIR"));
+    let read = |rel: &str| std::fs::read_to_string(format!("{assets}/{rel}")).unwrap();
+    let roster = sim::RosterDef::from_ron(&read("robots/roster.ron")).unwrap();
+    let rules = MatchRules::from_ron(RULES).unwrap();
+    let mut ids = Vec::new();
+    for c in &roster.characters {
+        let r = RobotDef::load(&read(&c.robot), &rules.archetypes).unwrap();
+        let set = AnimSetDef::from_ron(&read(r.animations.as_deref().unwrap())).unwrap();
+        check_anim_set(&r, &set);
+        TrialDef::list_from_ron(&read(c.trials.as_deref().unwrap())).unwrap();
+        assert!(!c.help.is_empty());
+        ids.push(r.id);
+    }
+    assert_eq!(ids, ["striker", "vex"]);
 }
 
 #[test]
@@ -1980,19 +2017,30 @@ fn constant_pressure_still_breaks_guard() {
 
 #[test]
 fn animation_set_uses_real_moves_and_clips() {
-    let set =
-        AnimSetDef::from_ron(include_str!("../../../assets/robots/striker_anims.ron")).unwrap();
-    let r = robot();
+    let sets = [
+        (
+            robot(),
+            include_str!("../../../assets/robots/striker_anims.ron"),
+        ),
+        (vex(), include_str!("../../../assets/robots/vex_anims.ron")),
+    ];
+    for (r, text) in sets {
+        check_anim_set(&r, &AnimSetDef::from_ron(text).unwrap());
+    }
+}
+
+fn check_anim_set(r: &RobotDef, set: &AnimSetDef) {
     for id in set.moves.keys() {
         assert!(r.moves.iter().any(|m| &m.id == id), "unknown move {id}");
     }
     for m in &r.moves {
         assert!(set.moves.contains_key(&m.id), "move {} has no clip", m.id);
     }
-    // Every clip named must be in the model file.
-    let glb = std::fs::read(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../assets/models/striker.glb"
+    // Every clip named must be in the robot's model file.
+    let model = r.model.as_deref().expect("robot has a model");
+    let glb = std::fs::read(format!(
+        "{}/../../assets/{model}",
+        env!("CARGO_MANIFEST_DIR")
     ))
     .unwrap();
     let len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
@@ -2001,7 +2049,8 @@ fn animation_set_uses_real_moves_and_clips() {
     for def in set.moves.values().chain(set.states.values()) {
         assert!(
             anims.contains(&format!("\"name\":\"{}\"", def.clip)),
-            "clip {} not in model",
+            "{}: clip {} not in model",
+            r.id,
             def.clip
         );
         if let (Some(hit), Some(end)) = (def.hit, def.end) {
@@ -2130,4 +2179,336 @@ fn jump_cancel_needs_a_hit_and_the_chain_window() {
     if let Some(left) = ticks_to_leave(&mut solo, a) {
         assert!(left > total, "left the ground on frame {left}");
     }
+}
+
+#[test]
+fn stamina_comes_back_steadily_even_in_practice() {
+    // Practice refill is on, but stamina is never topped up instantly: after
+    // a dodge it waits, then regenerates at the robot's pace.
+    let r = robot();
+    let rules = MatchRules::from_ron(RULES).unwrap();
+    assert!(rules.refill);
+    let mut app = app();
+    let e = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+    let stamina = |app: &App| app.world().get::<Meters>(e).unwrap().stamina;
+    let full = stamina(&app);
+    // Four dodges back to back use the whole bar; a fifth doesn't come out.
+    let per = r.dodge.ticks + r.dodge.recovery + 2;
+    for _ in 0..4 {
+        input(&mut app, e, Vec2::X, 0.0, Buttons::DODGE);
+        step(&mut app);
+        input(&mut app, e, Vec2::X, 0.0, Buttons::NONE);
+        run(&mut app, per as u32);
+    }
+    input(&mut app, e, Vec2::X, 0.0, Buttons::DODGE);
+    step(&mut app);
+    assert!(
+        !matches!(state(&app, e), FighterState::Dodge { .. }),
+        "5th dodge with {} stamina",
+        stamina(&app)
+    );
+    input(&mut app, e, Vec2::ZERO, 0.0, Buttons::NONE);
+    // Two seconds later it is still far from full, and it climbs at the
+    // robot's steady rate (per second).
+    run(&mut app, 120);
+    let s1 = stamina(&app);
+    run(&mut app, 60);
+    let s2 = stamina(&app);
+    assert!(s2 < full * 0.6, "not refilled: {s2}");
+    assert!((s2 - s1 - r.stamina_regen).abs() < 0.5, "{s1} -> {s2}");
+}
+
+// ---------------------------------------------------------------------------
+// Vex (second character): kit mechanics and the routes she is built around.
+
+const VEX: &str = include_str!("../../../assets/robots/vex.ron");
+const RS: (Buttons, u32) = (Buttons::SKILL3, 1);
+
+fn vex() -> Arc<RobotDef> {
+    let rules = MatchRules::from_ron(RULES).unwrap();
+    Arc::new(RobotDef::load(VEX, &rules.archetypes).expect("vex parses"))
+}
+
+/// Vex at the origin facing +Z, a Striker dummy in reach facing her.
+fn vex_duel() -> (App, Entity, Entity) {
+    let mut app = app();
+    let mut v = (*vex()).clone();
+    v.max_armor = 0;
+    let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, Arc::new(v));
+    let d = spawn(&mut app, 1, 1, Vec3::new(0.0, 0.0, 1.4), PI);
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::NONE);
+    (app, a, d)
+}
+
+fn meters(app: &App, e: Entity) -> Meters {
+    *app.world().get::<Meters>(e).unwrap()
+}
+
+#[test]
+fn vex_route_a_light_string_is_jab_elbow_kick() {
+    let hits = run_route_with(vex(), &[L, L, L], 0);
+    assert_eq!(ids(&hits), ["v_jab", "v_elbow", "v_kick"], "{hits:?}");
+    assert_eq!(hits.last().unwrap().combo_hits, 3);
+}
+
+#[test]
+fn vex_heavy_branches_follow_the_string() {
+    for (route, last) in [
+        (vec![L, R], "v_body"),
+        (vec![L, L, R], "v_knee"),
+        (vec![L, L, L, R], "v_heel"),
+        (vec![R, R], "v_heavy2"),
+    ] {
+        let hits = run_route_with(vex(), &route, 0);
+        let got = ids(&hits);
+        assert_eq!(*got.last().unwrap(), last, "{got:?}");
+        assert_eq!(
+            hits.last().unwrap().combo_hits as usize,
+            got.len(),
+            "{got:?}"
+        );
+    }
+}
+
+#[test]
+fn vex_route_b_knee_launch_then_arm_blade() {
+    let hits = run_route_with(vex(), &[L, L, R, RS], 0);
+    let got = ids(&hits);
+    assert_eq!(got[..3], ["v_jab", "v_elbow", "v_knee"], "{got:?}");
+    assert!(got[3].starts_with("v_blade"), "{got:?}");
+    assert_eq!(
+        hits.last().unwrap().combo_hits as usize,
+        got.len(),
+        "{got:?}"
+    );
+}
+
+#[test]
+fn vex_route_d_dash_cancel_then_heavy() {
+    // L L, Q toward them (cancels the elbow on hit), R out of the dash.
+    let hits = run_route_with(vex(), &[L, L, Q, R], 0);
+    let got = ids(&hits);
+    assert_eq!(got, ["v_jab", "v_elbow", "v_heavy"], "{got:?}");
+}
+
+#[test]
+fn vex_route_e_ends_in_overdrive() {
+    let rules = MatchRules::from_ron(RULES).unwrap();
+    let hits = run_route_with(vex(), &[L, L, R, RS, F], 0);
+    let got = ids(&hits);
+    assert_eq!(*got.last().unwrap(), "v_overdrive", "{got:?}");
+    assert_eq!(
+        hits.last().unwrap().combo_hits as usize,
+        got.len(),
+        "{got:?}"
+    );
+    let pct = hits.last().unwrap().combo_damage as f32 / tank_durability();
+    assert!(pct < 0.4, "{pct:.2}");
+    let _ = rules;
+}
+
+#[test]
+fn vex_route_c_perfect_dodge_jab_palm_heavy() {
+    // A Striker slashes; Vex dodges into its active frames (perfect), then
+    // L, E, R. The perfect dodge gives 10 SP back.
+    let (mut app, a, d) = vex_duel();
+    tap(&mut app, d, PI, Buttons::LIGHT);
+    run(&mut app, 3);
+    input(&mut app, a, Vec2::X, 0.0, Buttons::DODGE);
+    step(&mut app);
+    input(&mut app, a, Vec2::ZERO, 0.0, Buttons::NONE);
+    let mut perfect = false;
+    for _ in 0..8 {
+        step(&mut app);
+        perfect |= notes(&mut app)
+            .iter()
+            .any(|n| n.kind == NoteKind::PerfectDodge);
+    }
+    assert!(perfect, "perfect dodge");
+    let r = vex();
+    let sp = meters(&app, a).stamina;
+    assert!(
+        (sp - (r.max_stamina as f32 - r.dodge.stamina_cost as f32 + r.dodge.perfect_refund)).abs()
+            < 1.0,
+        "refund: {sp}"
+    );
+    // Wait out the dodge, step back into reach, then L, E, R.
+    while !matches!(state(&app, a), FighterState::Free) {
+        step(&mut app);
+    }
+    drain_hits(&mut app);
+    let mut hits = Vec::new();
+    let mut presses = [Buttons::LIGHT, Buttons::SKILL2, Buttons::HEAVY]
+        .into_iter()
+        .peekable();
+    let mut wait: u32 = 0;
+    for _ in 0..200 {
+        let (pa, pd) = (body(&app, a).position, body(&app, d).position);
+        let yaw = yaw_towards(pa, pd).unwrap_or(0.0);
+        let flat = Vec2::new(pd.x - pa.x, pd.z - pa.z);
+        let dir = if flat.length() > 1.3 {
+            flat.normalize()
+        } else {
+            Vec2::ZERO
+        };
+        let cur = state(&app, a);
+        let ready = cur
+            .current_move(&r)
+            .is_none_or(|(m, f)| m.in_recovery(f) || m.can_chain(f));
+        let b = if wait == 0 && ready && flat.length() <= 1.4 && presses.peek().is_some() {
+            wait = 4;
+            presses.next().unwrap()
+        } else {
+            Buttons::NONE
+        };
+        wait = wait.saturating_sub(1);
+        input(&mut app, a, dir, yaw, b);
+        step(&mut app);
+        hits.extend(
+            drain_hits(&mut app)
+                .into_iter()
+                .filter(|h| h.attacker == PlayerSlot(0)),
+        );
+    }
+    assert_eq!(ids(&hits), ["v_jab", "v_palm", "v_heavy"], "{hits:?}");
+}
+
+#[test]
+fn vex_skills_cancel_her_strings_only_on_hit() {
+    // Whiffed jab (nobody there): Q at its chain window does nothing.
+    let mut app = app();
+    let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, vex());
+    let jab = vex().moves[vex().move_index("v_jab").unwrap()].clone();
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, jab.chain_from as u32);
+    tap(&mut app, a, 0.0, Buttons::SKILL1);
+    let r = vex();
+    for _ in 0..6 {
+        if let Some((m, _)) = state(&app, a).current_move(&r) {
+            assert_ne!(m.id, "v_phase", "no free cancel on a whiff");
+        }
+        step(&mut app);
+    }
+    // The kick never cancels into a skill, hit or not.
+    assert_eq!(
+        r.moves[r.move_index("v_kick").unwrap()].skill_cancel,
+        SkillCancel::Never
+    );
+}
+
+#[test]
+fn vex_dash_follows_the_movement_keys_is_invulnerable_and_costs_sp() {
+    let r = vex();
+    let dash = r.moves[r.move_index("v_phase").unwrap()].clone();
+    let mut w = app();
+    let a = spawn_robot(&mut w, 0, 0, Vec3::ZERO, 0.0, r.clone());
+    // Aim forward (+Z), hold right (-X): the dash goes right, not forward.
+    input(&mut w, a, -Vec2::X, 0.0, Buttons::SKILL1);
+    step(&mut w);
+    input(&mut w, a, -Vec2::X, 0.0, Buttons::NONE);
+    assert!(state(&w, a).is_invulnerable(&r), "invulnerable at once");
+    run(&mut w, dash.startup as u32 + dash.active as u32);
+    let p = body(&w, a).position;
+    assert!(p.x < -2.0 && p.z.abs() < 0.5, "dashed right: {p}");
+    assert!(!state(&w, a).is_invulnerable(&r));
+    let m = meters(&w, a);
+    assert!(
+        (m.max_stamina - m.stamina - dash.stamina_cost).abs() < 0.5,
+        "{}",
+        m.stamina
+    );
+    // Out of SP: no dash.
+    let mut app2 = app();
+    let b = spawn_robot(&mut app2, 0, 0, Vec3::ZERO, 0.0, r.clone());
+    app2.world_mut().get_mut::<Meters>(b).unwrap().stamina = 10.0;
+    tap(&mut app2, b, 0.0, Buttons::SKILL1);
+    assert!(
+        state(&app2, b).current_move(&r).is_none(),
+        "{:?}",
+        state(&app2, b)
+    );
+}
+
+#[test]
+fn vex_palm_breaks_through_super_armor() {
+    for (button, interrupted) in [(Buttons::LIGHT, false), (Buttons::SKILL2, true)] {
+        let (mut app, a, d) = vex_duel();
+        // The Striker dummy starts its armoured power attack.
+        input(&mut app, d, Vec2::ZERO, PI, Buttons::HEAVY);
+        run(&mut app, robot().charge_ticks as u32 + 2);
+        input(&mut app, d, Vec2::ZERO, PI, Buttons::NONE);
+        tap(&mut app, a, 0.0, button);
+        let mut hit = None;
+        for _ in 0..14 {
+            step(&mut app);
+            if let Some(h) = drain_hits(&mut app)
+                .into_iter()
+                .find(|h| h.attacker == PlayerSlot(0))
+            {
+                hit = Some(h);
+                break;
+            }
+        }
+        let h = hit.expect("landed");
+        assert_eq!(h.armored, !interrupted, "{button:?}");
+        assert_eq!(
+            matches!(state(&app, d), FighterState::HitStun { .. }),
+            interrupted,
+            "{button:?}: {:?}",
+            state(&app, d)
+        );
+    }
+}
+
+#[test]
+fn vex_overdrive_speeds_recovery_cheapens_dodges_and_unlocks_the_finisher() {
+    let r = vex();
+    let total = |app: &mut App, a: Entity| {
+        tap(app, a, 0.0, Buttons::LIGHT);
+        let mut n = 1;
+        while matches!(state(app, a), FighterState::Attack { .. }) {
+            step(app);
+            n += 1;
+        }
+        n
+    };
+    let mut app = app();
+    let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, r.clone());
+    run(&mut app, 2);
+    let normal = total(&mut app, a);
+    // F: the opening strike starts overdrive.
+    tap(&mut app, a, 0.0, Buttons::SKILL4);
+    assert!(meters(&app, a).overdrive > 0);
+    while matches!(state(&app, a), FighterState::Attack { .. }) {
+        step(&mut app);
+    }
+    let fast = total(&mut app, a);
+    let jab = &r.moves[r.move_index("v_jab").unwrap()];
+    assert!(
+        fast + jab.recovery as u32 / 3 <= normal + 1,
+        "normal {normal}, overdrive {fast}"
+    );
+    // Dodges cost half.
+    let before = meters(&app, a).stamina;
+    tap(&mut app, a, 0.0, Buttons::DODGE);
+    let spent = before - meters(&app, a).stamina;
+    assert!(
+        (spent - r.dodge.stamina_cost as f32 * 0.5).abs() < 0.5,
+        "{spent}"
+    );
+    while !matches!(state(&app, a), FighterState::Free) {
+        step(&mut app);
+    }
+    // F again (still on cooldown): the finisher, which ends overdrive.
+    assert!(meters(&app, a).cooldowns[3] > 0);
+    tap(&mut app, a, 0.0, Buttons::SKILL4);
+    let (m, _) = state(&app, a).current_move(&r).expect("finisher");
+    assert_eq!(m.id, "v_od_finisher");
+    assert_eq!(meters(&app, a).overdrive, 0);
+    while matches!(state(&app, a), FighterState::Attack { .. }) {
+        step(&mut app);
+    }
+    // And a third F does nothing until the cooldown is over.
+    tap(&mut app, a, 0.0, Buttons::SKILL4);
+    assert!(state(&app, a).current_move(&r).is_none());
 }

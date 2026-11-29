@@ -150,6 +150,28 @@ fn default_hold() -> u16 {
     12
 }
 
+/// When a normal attack's recovery may be cancelled into a skill.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SkillCancel {
+    /// From its chain window (or recovery), hit or not.
+    #[default]
+    Always,
+    /// Same, but only if it connected.
+    OnHit,
+    Never,
+}
+
+/// A timed power-up state (an ultimate): faster recovery, a better dodge.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OverdriveDef {
+    /// Every Nth recovery tick counts double (2 = recovery 1.5x as fast).
+    pub fast_recovery_every: u16,
+    /// Dodge speed multiplier.
+    pub dodge_speed: f32,
+    /// Dodge stamina cost multiplier.
+    pub dodge_cost: f32,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MoveDef {
     pub id: String,
@@ -249,6 +271,37 @@ pub struct MoveDef {
     /// Fires a projectile instead of a melee hitbox.
     #[serde(default)]
     pub projectile: Option<ProjectileDef>,
+    /// Normal attacks: when this move's recovery can be cancelled into a
+    /// skill (always from its chain window, only if it hit, or never).
+    #[serde(default)]
+    pub skill_cancel: SkillCancel,
+    /// Movement skill with no hitbox (e.g. a dash).
+    #[serde(default)]
+    pub no_hit: bool,
+    /// Lunges along the movement keys (or the facing when none are held)
+    /// instead of toward the aim, turning to face that way.
+    #[serde(default)]
+    pub dash: bool,
+    /// Invulnerable on frames 1..=invuln.
+    #[serde(default)]
+    pub invuln: u16,
+    /// Stamina (SP) the move costs; it can't start without that much.
+    #[serde(default)]
+    pub stamina_cost: f32,
+    /// Its recovery can be cancelled into a light or heavy attack, hit or not.
+    #[serde(default)]
+    pub flow_normals: bool,
+    /// Hits through super armour (the target is interrupted anyway).
+    #[serde(default)]
+    pub pierce_armor: bool,
+    /// Starting this move puts the fighter into overdrive for this many ticks
+    /// (see `OverdriveDef`).
+    #[serde(default)]
+    pub overdrive: u16,
+    /// Only usable during overdrive (on the same key as the move that grants
+    /// it, ignoring its cooldown); using it ends the overdrive.
+    #[serde(default)]
+    pub overdrive_finisher: bool,
     /// Presentation hints.
     pub limb: Limb,
     #[serde(default)]
@@ -316,6 +369,9 @@ pub struct DodgeDef {
     /// Ticks after the movement before the fighter can act.
     pub recovery: u16,
     pub stamina_cost: i32,
+    /// Stamina given back after a perfect dodge.
+    #[serde(default)]
+    pub perfect_refund: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -406,6 +462,9 @@ pub struct RobotDef {
     #[serde(default)]
     pub animations: Option<String>,
     pub dodge: DodgeDef,
+    /// Overdrive effects, for robots with a move that grants it.
+    #[serde(default)]
+    pub overdrive: Option<OverdriveDef>,
     pub guard: GuardDef,
     pub knockdown_ticks: u16,
     /// Shorter knockdown after a launcher's juggle.
@@ -431,13 +490,33 @@ impl RobotDef {
     /// Skill `i` (0..4): the air variant when in the air if there is one,
     /// otherwise the ground one; `held` picks the hold variant.
     pub fn find_skill(&self, i: usize, air: bool, held: bool) -> Option<usize> {
+        self.find_skill_in(i, air, held, false)
+    }
+
+    /// Like `find_skill`; during overdrive the key's overdrive finisher (if
+    /// any) takes its place.
+    pub fn find_skill_in(&self, i: usize, air: bool, held: bool, overdrive: bool) -> Option<usize> {
         let input = AttackInput::SKILLS[i];
-        let matches = |want_air: bool| {
+        let matches = |want_air: bool, finisher: bool| {
             self.moves.iter().position(|m| {
-                m.input == input && m.after.is_none() && m.held == held && m.air == want_air
+                m.input == input
+                    && m.after.is_none()
+                    && m.held == held
+                    && m.air == want_air
+                    && m.overdrive_finisher == finisher
             })
         };
-        matches(air).or_else(|| matches(!air))
+        if overdrive && let Some(f) = matches(air, true).or_else(|| matches(!air, true)) {
+            return Some(f);
+        }
+        matches(air, false).or_else(|| matches(!air, false))
+    }
+
+    /// The overdrive finisher on skill key `i`, if this robot has one.
+    pub fn has_overdrive_finisher(&self, i: usize) -> bool {
+        self.moves
+            .iter()
+            .any(|m| m.input == AttackInput::SKILLS[i] && m.overdrive_finisher)
     }
 
     pub fn has_held_skill(&self, i: usize) -> bool {
@@ -473,10 +552,16 @@ impl RobotDef {
             return err("dodge.invuln_until exceeds dodge.ticks".into());
         }
         for (i, m) in self.moves.iter().enumerate() {
+            if (m.overdrive > 0 || m.overdrive_finisher) && self.overdrive.is_none() {
+                return err(format!(
+                    "move '{}' uses overdrive but the robot has none",
+                    m.id
+                ));
+            }
             if m.active == 0 {
                 return err(format!("move '{}' has zero active ticks", m.id));
             }
-            if m.damage < 0 || m.hitbox.radius <= 0.0 {
+            if m.damage < 0 || (!m.no_hit && m.hitbox.radius <= 0.0) {
                 return err(format!(
                     "move '{}' has negative damage or empty hitbox",
                     m.id
@@ -506,7 +591,11 @@ impl RobotDef {
                 return err(format!("duplicate move id '{}'", m.id));
             }
             let clash = self.moves.iter().skip(i + 1).any(|o| {
-                o.input == m.input && o.after == m.after && o.air == m.air && o.held == m.held
+                o.input == m.input
+                    && o.after == m.after
+                    && o.air == m.air
+                    && o.held == m.held
+                    && o.overdrive_finisher == m.overdrive_finisher
             });
             if clash {
                 return err(format!("two moves share input/after/air with '{}'", m.id));
@@ -567,6 +656,35 @@ pub struct TrialStep {
     pub label: String,
     #[serde(default)]
     pub moves: Vec<String>,
+}
+
+/// The playable characters (`assets/robots/roster.ron`), in menu order.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RosterDef {
+    pub characters: Vec<RosterEntry>,
+}
+
+/// One playable character: its robot file plus client-side extras.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RosterEntry {
+    /// Robot definition, relative to `assets/`.
+    pub robot: String,
+    /// Combo trials, relative to `assets/`.
+    #[serde(default)]
+    pub trials: Option<String>,
+    /// The character's lines of the controls help.
+    #[serde(default)]
+    pub help: String,
+}
+
+impl RosterDef {
+    pub fn from_ron(text: &str) -> Result<Self, String> {
+        let r: Self = ron::from_str(text).map_err(|e| e.to_string())?;
+        if r.characters.is_empty() {
+            return Err("roster: no characters".into());
+        }
+        Ok(r)
+    }
 }
 
 /// A combo trial for practice mode (`assets/trials/*.ron`).

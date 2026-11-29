@@ -111,12 +111,20 @@ pub(crate) fn act(
                 hit_mask,
                 ..
             } => {
-                if frame >= robot.moves[move_index as usize].total_ticks() {
+                let mv = &robot.moves[move_index as usize];
+                if frame >= mv.total_ticks() {
                     FighterState::Free
                 } else {
+                    // Overdrive: every Nth recovery tick counts double.
+                    let fast = match robot.overdrive {
+                        Some(o) if meters.overdrive > 0 && mv.in_recovery(frame) => {
+                            tick.0.is_multiple_of(o.fast_recovery_every.max(1) as u64)
+                        }
+                        _ => false,
+                    };
                     // Multi-hit moves can hit the same defender again in each
                     // new hit window.
-                    let next = frame + 1;
+                    let next = (frame + 1 + fast as u16).min(mv.total_ticks());
                     let fresh = robot.moves[move_index as usize].starts_new_hit(next);
                     let mut s = *state;
                     if let FighterState::Attack {
@@ -321,10 +329,11 @@ pub(crate) fn act(
                            state: &mut FighterState|
          -> (Option<usize>, bool) {
             input.consume(SKILL_BUTTONS[i]);
-            if meters.cooldowns[i] > 0 {
+            let finisher = meters.overdrive > 0 && robot.has_overdrive_finisher(i);
+            if meters.cooldowns[i] > 0 && !finisher {
                 return (None, false);
             }
-            if robot.has_held_skill(i) {
+            if !finisher && robot.has_held_skill(i) {
                 *state = FighterState::SkillCharging {
                     skill: i as u8,
                     ticks: 0,
@@ -332,7 +341,10 @@ pub(crate) fn act(
                 };
                 (None, false)
             } else {
-                (robot.find_skill(i, air, false), perfect_press)
+                let found = robot.find_skill_in(i, air, false, meters.overdrive > 0);
+                // Moves that cost stamina need enough of it.
+                let found = found.filter(|&m| meters.stamina >= robot.moves[m].stamina_cost);
+                (found, perfect_press)
             }
         };
 
@@ -343,7 +355,7 @@ pub(crate) fn act(
                     input.consume(Buttons::DODGE);
                 } else if !air
                     && buffered.contains(Buttons::DODGE)
-                    && meters.stamina >= robot.dodge.stamina_cost as f32
+                    && meters.stamina >= meters.dodge_cost(robot)
                 {
                     start_dodge(robot, &mut meters, &body, &mut state, &input);
                     input.consume(Buttons::DODGE);
@@ -378,9 +390,7 @@ pub(crate) fn act(
             }
             FighterState::Charging { ticks } => {
                 let power = robot.find_move(AttackInput::Power, None, false);
-                if buffered.contains(Buttons::DODGE)
-                    && meters.stamina >= robot.dodge.stamina_cost as f32
-                {
+                if buffered.contains(Buttons::DODGE) && meters.stamina >= meters.dodge_cost(robot) {
                     start_dodge(robot, &mut meters, &body, &mut state, &input);
                     input.consume(Buttons::DODGE);
                 } else if ticks >= robot.charge_ticks && power.is_some() {
@@ -427,7 +437,11 @@ pub(crate) fn act(
                 let skill_cancel = if is_skill {
                     current.cancel_into_skills && connected && current.in_recovery(frame)
                 } else {
-                    late
+                    match current.skill_cancel {
+                        crate::SkillCancel::Always => late,
+                        crate::SkillCancel::OnHit => late && connected,
+                        crate::SkillCancel::Never => false,
+                    }
                 };
                 if let Some(i) = skill_pressed
                     && skill_cancel
@@ -463,12 +477,12 @@ pub(crate) fn act(
                     meters.stamina -= rules.dodge_cancel_stamina;
                     start_dodge(robot, &mut meters, &body, &mut state, &input);
                     input.consume(Buttons::DODGE);
-                } else if is_skill
-                    && connected
+                } else if ((is_skill && connected) || current.flow_normals)
                     && current.in_recovery(frame)
                     && buffered.intersects(Buttons::LIGHT | Buttons::HEAVY)
                 {
-                    // A skill that connected can flow into a normal attack.
+                    // A skill that connected (or a move made to flow, like a
+                    // dash) can flow into a normal attack.
                     let input_kind = if buffered.contains(Buttons::LIGHT) {
                         AttackInput::Light
                     } else {
@@ -489,7 +503,7 @@ pub(crate) fn act(
                         input.consume(Buttons::HEAVY);
                     } else if body.grounded
                         && buffered.contains(Buttons::DODGE)
-                        && meters.stamina >= robot.dodge.stamina_cost as f32
+                        && meters.stamina >= meters.dodge_cost(robot)
                     {
                         // Dodge-cancel the end of a string.
                         start_dodge(robot, &mut meters, &body, &mut state, &input);
@@ -502,8 +516,24 @@ pub(crate) fn act(
 
         if let Some(index) = start {
             let mv = &robot.moves[index];
-            if mv.track_aim {
+            if mv.track_aim && !mv.dash {
                 body.facing = aim;
+            }
+            if mv.dash {
+                // Dash along the movement keys (or straight ahead).
+                let stick = input.current.direction();
+                if stick.length_squared() > 0.01 {
+                    body.facing = stick.x.atan2(stick.y);
+                }
+            }
+            if mv.stamina_cost > 0.0 {
+                meters.spend_stamina(mv.stamina_cost, robot.stamina_delay);
+            }
+            if mv.overdrive > 0 {
+                meters.overdrive = mv.overdrive;
+            }
+            if mv.overdrive_finisher {
+                meters.overdrive = 0;
             }
             // One air string per jump. Air moves with `hang` suspend the
             // fighter for the string (held in place, never lifted); without
@@ -522,7 +552,9 @@ pub(crate) fn act(
             if !body.grounded && mv.hangs(1, suspended) {
                 body.velocity.y = body.velocity.y.min(0.0);
             }
-            if let Some(i) = mv.input.skill_index() {
+            if let Some(i) = mv.input.skill_index()
+                && !mv.overdrive_finisher
+            {
                 meters.cooldowns[i] = mv.cooldown;
                 // A skill used in the air also uses up the jump's air attack.
                 if !body.grounded {
@@ -620,7 +652,8 @@ fn start_dodge(
         let f = body.forward();
         -Vec2::new(f.x, f.z)
     };
-    meters.spend_stamina(robot.dodge.stamina_cost as f32, robot.stamina_delay);
+    let cost = meters.dodge_cost(robot);
+    meters.spend_stamina(cost, robot.stamina_delay);
     *state = FighterState::Dodge {
         frame: 1,
         direction,
@@ -771,7 +804,12 @@ pub(crate) fn integrate(
             }
             FighterState::Dodge { frame, direction } => {
                 flat = if frame <= robot.dodge.ticks {
-                    direction * robot.dodge.speed
+                    direction
+                        * robot.dodge.speed
+                        * match robot.overdrive {
+                            Some(o) if meters.overdrive > 0 => o.dodge_speed,
+                            _ => 1.0,
+                        }
                 } else {
                     Vec2::ZERO
                 };
@@ -1004,6 +1042,7 @@ pub(crate) fn regen_meters(mut q: Query<(&Robot, &FighterState, &mut Meters)>) {
         for cd in &mut m.cooldowns {
             *cd = cd.saturating_sub(1);
         }
+        m.overdrive = m.overdrive.saturating_sub(1);
         if m.stamina_delay > 0 {
             m.stamina_delay -= 1;
             continue;
@@ -1218,13 +1257,16 @@ pub(crate) fn resolve_hits(
 
     // Perfect dodges: the attacker freezes, the dodger gets a counter window.
     for (dodger, attacker) in perfect_dodges {
-        let Ok((_, slot, _, _, body, _, _, _, _, _, mut tempo)) = q.get_mut(dodger) else {
+        let Ok((_, slot, _, robot, body, _, _, mut meters, _, _, mut tempo)) = q.get_mut(dodger)
+        else {
             continue;
         };
         if tempo.dodge_perfected {
             continue;
         }
         tempo.dodge_perfected = true;
+        // Some fighters get stamina back for a perfect dodge.
+        meters.stamina = (meters.stamina + robot.0.dodge.perfect_refund).min(meters.max_stamina);
         tempo.counter_window = rules.perfect_dodge_window;
         notes.write(CombatNote {
             tick: tick.0,
@@ -1476,7 +1518,7 @@ pub(crate) fn resolve_hits(
                 *state = FighterState::KnockedOut { ticks: 0 };
                 body.velocity = push + Vec3::Y * 4.0;
                 body.grounded = false;
-            } else if state.has_armor(&robot) && mv.reaction == Reaction::Stun {
+            } else if state.has_armor(&robot) && mv.reaction == Reaction::Stun && !mv.pierce_armor {
                 armored = true;
             } else if state.is_guarding() && mv.guard_break {
                 guard_broken = true;
@@ -1624,11 +1666,10 @@ pub(crate) fn practice_rules(
                     *combo = ComboTaken::default();
                 }
                 if rules.refill && matches!(s, FighterState::Free | FighterState::Guard) {
+                    // Health and armor only: stamina always regenerates at
+                    // its normal pace, so practice feels like a real match.
                     health.current = health.max;
                     meters.armor = meters.max_armor;
-                    if meters.stamina_delay == 0 {
-                        meters.stamina = meters.max_stamina;
-                    }
                 }
             }
             _ => {}

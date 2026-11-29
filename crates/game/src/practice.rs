@@ -1,5 +1,6 @@
 //! Practice mode: the local player and one training dummy in one arena.
-//! F1 hitboxes, F2 dummy behaviour, F3 reset positions, F4 refill health/stamina/armor.
+//! F1 hitboxes, F2 dummy behaviour, F3 reset positions, F4 refill health/armor,
+//! F8 / F9 change the player's / the dummy's character.
 
 use bevy::prelude::*;
 use sim::bot::{Bot, BotMode};
@@ -15,33 +16,94 @@ pub struct PracticePlugin;
 
 impl Plugin for PracticePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup_match)
-            .add_systems(Update, hotkeys);
+        app.init_resource::<Picks>()
+            .add_systems(Startup, setup_match)
+            .add_systems(Update, (hotkeys, switch_characters));
     }
 }
 
 pub const PLAYER: PlayerSlot = PlayerSlot(0);
 pub const DUMMY: PlayerSlot = PlayerSlot(1);
+const SLOTS: [(PlayerSlot, Team); 2] = [(PLAYER, Team(0)), (DUMMY, Team(1))];
 
-fn setup_match(mut commands: Commands, content: Res<Content>) {
+/// Roster index of the character in each practice slot (player, dummy).
+#[derive(Resource, Default)]
+pub struct Picks(pub [usize; 2]);
+
+fn setup_match(mut commands: Commands, content: Res<Content>, mut picks: ResMut<Picks>) {
+    // OMF_FIGHTERS=vex,striker starts with those robot ids (player, dummy).
+    if let Ok(list) = std::env::var("OMF_FIGHTERS") {
+        for (i, id) in list.split(',').take(2).enumerate() {
+            if let Some(n) = content.roster.iter().position(|c| c.robot.id == id.trim()) {
+                picks.0[i] = n;
+            }
+        }
+    }
     commands.insert_resource(Arena(content.arena.clone()));
     let rules = content.rules.clone();
     commands.insert_resource(rules.clone());
-    for (i, (slot, team)) in [(PLAYER, Team(0)), (DUMMY, Team(1))]
-        .into_iter()
-        .enumerate()
-    {
-        let spawn = content.arena.spawn_for(i);
-        let mut e = commands.spawn(fighter_bundle(
+    for (i, (slot, team)) in SLOTS.into_iter().enumerate() {
+        spawn_fighter(
+            &mut commands,
+            &content,
+            i,
             slot,
             team,
-            content.robot.clone(),
-            spawn.position(),
-            spawn.yaw,
-        ));
-        if slot == DUMMY {
-            e.insert(Bot::default());
+            picks.0[i],
+            Bot::default(),
+        );
+    }
+}
+
+fn spawn_fighter(
+    commands: &mut Commands,
+    content: &Content,
+    i: usize,
+    slot: PlayerSlot,
+    team: Team,
+    pick: usize,
+    bot: Bot,
+) {
+    let spawn = content.arena.spawn_for(i);
+    let robot = content.roster[pick % content.roster.len()].robot.clone();
+    let mut e = commands.spawn(fighter_bundle(
+        slot,
+        team,
+        robot,
+        spawn.position(),
+        spawn.yaw,
+    ));
+    if slot == DUMMY {
+        e.insert(bot);
+    }
+}
+
+/// F8 / F9: the next character from the roster for the player / the dummy.
+/// The fighter is replaced by a fresh one at its spawn point (the dummy keeps
+/// its behaviour and recording).
+fn switch_characters(
+    mut commands: Commands,
+    keys: Res<ButtonInput<KeyCode>>,
+    content: Res<Content>,
+    mut picks: ResMut<Picks>,
+    fighters: Query<(Entity, &PlayerSlot, Option<&Bot>)>,
+) {
+    for (i, key) in [KeyCode::F8, KeyCode::F9].into_iter().enumerate() {
+        if !keys.just_pressed(key) || content.roster.len() < 2 {
+            continue;
         }
+        let (slot, team) = SLOTS[i];
+        picks.0[i] = (picks.0[i] + 1) % content.roster.len();
+        let mut bot = Bot::default();
+        for (e, s, b) in &fighters {
+            if *s == slot {
+                if let Some(b) = b {
+                    bot = b.clone();
+                }
+                commands.entity(e).despawn();
+            }
+        }
+        spawn_fighter(&mut commands, &content, i, slot, team, picks.0[i], bot);
     }
 }
 

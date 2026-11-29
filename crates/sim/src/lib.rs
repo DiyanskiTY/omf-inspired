@@ -16,7 +16,8 @@ use bevy::prelude::*;
 
 pub use data::{
     AnimSetDef, Archetype, ArchetypeStats, ArenaDef, AttackInput, ClipDef, FinisherDef, Limb,
-    MoveDef, Reaction, RobotDef, Swing, TrialDef, TrialStep,
+    MoveDef, OverdriveDef, Reaction, RobotDef, RosterDef, RosterEntry, SkillCancel, Swing,
+    TrialDef, TrialStep,
 };
 pub use fighter::*;
 pub use input::{Buttons, ControlInput, PlayerInput};
@@ -208,7 +209,7 @@ impl Default for MatchRules {
             burst_stamina: 50.0,
             burst_ticks: 20,
             burst_radius: 3.0,
-            burst_push: 9.0,
+            burst_push: 12.0,
             burst_stun: 24,
             tech_stamina: 10.0,
             counter_damage: 1.15,
