@@ -14,12 +14,27 @@
 ## Works (playtest only)
 - Centred chase camera, crosshair, ArcheBlade-style HUD (armor/health/stamina), skill slots with cooldowns, sonic blade projectile, notes (PERFECT, COUNTER, PARRY, PERFECT DODGE, BREAK OUT, TECH, bounces), input display, frame advantage, record/replay, combo trials, character switching (F8 / F9), animation clips for every state and move on the Striker model (Universal Animation Library, CC0; code poses / box robot as fallback), sparks (blue = blocked, yellow = guard break).
 
+## Godot 2D test (`godot/`, proved by `godot/tests/practice_test.gd`, 23 checks on Linux)
+- The Rust rules run inside Godot 4.8: running, L L L L with four hits and a knockdown, get-up, Q launch, E juggle, cooldowns.
+- Both fighters have sprites for every state and move in eight directions. Seen in screenshots only: fixed 40 degree camera, floor marks, bars, combo counter, off-screen marker.
+- Not checked: a Windows build, keyboard and mouse by hand, the warning line for shots from off screen.
+- Moves drawn with another move's pose for now: Striker air1, air2, cross_slash, rising_spin, razor_spin_air, sonic_blade_charged / _air, blade_storm; Vex v_heavy, v_body, v_air1, v_air2, v_axe, v_blade_air, v_overdrive, v_od_finisher.
+- Missing compared with Bevy: gamepad, hitbox view, dummy recording, combo trials.
+
 ## Incomplete
 - Vex: placeholder model (the library mannequin) and first-pick clips (heavy elbow, Arm Blade and Overdrive borrow sword clips without a sword); not playtested.
 - All numbers provisional. Temporary model (licence to check); clip choices for skills are first picks; no strafe clips (strafing plays walk/jog); a few small mesh shards near the left hand in wide arm poses. No sound. Route 3 (Sonic conversion) untested.
 - Practice hotkeys write sim data directly (fine locally; must become commands for netcode).
 
-## Next three tasks
-1. Playtest; tune feel (speeds, chain windows, stun).
-2. Playtest Vex; 1v1 vs bot (rounds, AI).
-3. Tune clip choices per move after playtest; strafe / backpedal clips (library Pro, or make them).
+## Next (2D Godot version; handover of 2026-12-26)
+Two versions sit side by side: the old 3D Bevy client (`crates/game`) and the new 2D one (`godot/`). Both use the same rules (`crates/sim`). New work goes into the Godot version. Agreed with the owner: serious pixel style, eight directions, 40 degree camera, edge markers plus a faint floor line for shots from off screen.
+
+1. **First run on Windows** (steps in `godot/README.md`): build, play by hand, fix what breaks. Ask the owner about camera distance and feel.
+2. **Give every move its own animation:** the borrowed ones are listed above; poses go in `tools/sprites/poses.py`, then `bake.py`. Vex's elbow also needs a clearer pose.
+3. **Real 1v1:** rounds, timer, knockout, a bot that fights back, character select. (Suggested order: after 2; the owner has not confirmed.)
+4. **Own looks for opponents:** today both sides share the same two fighters.
+5. **Sound**, then gamepad and the missing practice tools (hitbox view, dummy recording, combo trials).
+6. **More fighters** from the other galaxies in `docs/SPEC.md`.
+7. **Online:** choose again before starting. The plan named lightyear, which is made for Bevy clients.
+
+Needs the owner's OK first: CLAUDE.md, ARCHITECTURE.md and COMPATIBILITY.md still describe the 3D Bevy game; retire `crates/game` and the old models once the Godot version has caught up.

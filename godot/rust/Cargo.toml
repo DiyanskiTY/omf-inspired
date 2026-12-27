@@ -1,0 +1,23 @@
+# The bridge between the combat rules (crates/sim) and Godot. Its own small
+# workspace, so the Bevy client in the parent folder is not affected.
+[package]
+name = "omf_godot"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+sim = { path = "../../crates/sim" }
+bevy = { version = "0.19.1", default-features = false, features = ["std"] }
+godot = "0.5.6"
+
+[workspace]
+
+# Same fast-compile settings as the main workspace.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

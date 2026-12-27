@@ -8,6 +8,8 @@ cargo run
 ```
 The first build takes a while (Bevy compiles once). `rust-toolchain.toml` pins Rust 1.97.0; rustup installs it automatically.
 
+The new 2D version is being tested in Godot: see [godot/README.md](godot/README.md).
+
 ## Controls
 | action | mouse / keyboard | gamepad |
 |---|---|---|

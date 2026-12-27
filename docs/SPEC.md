@@ -54,7 +54,7 @@ Base damage before archetype (Rushdown ×1.05), back bonus and combo scaling. Fr
 
 Combo routes (tested): L L Q, Shift, air L, R · L L Q, Shift, air L, E, R (≈1025, ~3.2 per tank) · R(Sonic) hit, Shift, L L Q, air L, E · L L Q, Shift, air L, E, F (≈1130, ~2.9 per tank).
 
-## Moves (Vex — technical rushdown, unarmed)
+## Moves (Vex — female combat robot, technical rushdown, unarmed)
 Rushdown archetype. SP 100 (regen 25/s after 0.8 s); dodge and Q share it; a perfect dodge refunds 10. Frames at 60 Hz, base damage.
 
 | input | move | startup/active/recovery | dmg | effect |

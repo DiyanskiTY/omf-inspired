@@ -1,0 +1,386 @@
+//! Runs the combat rules (`crates/sim`) inside Godot.
+//!
+//! Godot owns the window, the devices, the drawing and the sound. This class
+//! owns the match: Godot hands it one [`PlayerInput`] per fighter per tick,
+//! calls [`SimHost::tick`] at 60 Hz and draws what [`SimHost::fighters`]
+//! returns. No rule lives here.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use bevy::app::App;
+use bevy::ecs::message::Messages;
+use bevy::ecs::prelude::{Entity, IntoScheduleConfigs, Query, Res, ResMut, Resource, With};
+use bevy::math::Vec2;
+use godot::prelude::*;
+use sim::bot::{Bot, BotMode};
+use sim::{
+    ArenaDef, Body, Buttons, CombatNote, ComboTaken, ControlInput, FighterState, Health, HitLanded,
+    MatchRules, Meters, NoteKind, PlayerInput, PlayerSlot, Projectile, Robot, RobotDef, RosterDef,
+    SimSchedule, SimSet, Team, Tempo, fighter_bundle,
+};
+
+struct OmfExtension;
+
+#[gdextension]
+unsafe impl ExtensionLibrary for OmfExtension {}
+
+/// Inputs handed over by Godot for the next tick, sorted by slot.
+#[derive(Resource, Default)]
+struct HostInputs(Vec<(PlayerSlot, PlayerInput)>);
+
+/// The Godot side is an input producer like any other (keyboard, bot, network).
+fn apply_host_inputs(
+    inputs: Res<HostInputs>,
+    mut fighters: Query<(&PlayerSlot, &mut ControlInput)>,
+) {
+    for (slot, mut control) in &mut fighters {
+        if let Some((_, input)) = inputs.0.iter().find(|(s, _)| s == slot) {
+            control.set(*input);
+        }
+    }
+}
+
+/// Clear presses once the sim has seen them, keep movement and aim.
+fn forget_inputs(mut inputs: ResMut<HostInputs>) {
+    inputs.0.clear();
+}
+
+/// Everything read from the `assets/` folder.
+struct Content {
+    roster: Vec<Arc<RobotDef>>,
+    arena: ArenaDef,
+    rules: MatchRules,
+}
+
+impl Content {
+    fn load(dir: &Path) -> Result<Self, String> {
+        let read = |rel: &str| {
+            let p = dir.join(rel);
+            std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))
+        };
+        let rules = MatchRules::from_ron(&read("rules/combat.ron")?)?;
+        let list = RosterDef::from_ron(&read("robots/roster.ron")?)
+            .map_err(|e| format!("robots/roster.ron: {e}"))?;
+        let mut roster = Vec::new();
+        for entry in &list.characters {
+            let robot = RobotDef::load(&read(&entry.robot)?, &rules.archetypes)
+                .map_err(|e| format!("{}: {e}", entry.robot))?;
+            roster.push(Arc::new(robot));
+        }
+        let arena = ArenaDef::from_ron(&read("arenas/practice_bay.ron")?)
+            .map_err(|e| format!("arenas/practice_bay.ron: {e}"))?;
+        Ok(Self {
+            roster,
+            arena,
+            rules,
+        })
+    }
+}
+
+/// Builds the match app: slot 0 takes input from Godot, every other fighter
+/// is a training dummy on the other team.
+fn build_match(content: &Content, robot_ids: &[String]) -> Result<App, String> {
+    let mut app = sim::headless_app(content.arena.clone());
+    app.insert_resource(content.rules.clone())
+        .init_resource::<HostInputs>()
+        .add_systems(
+            SimSchedule,
+            (apply_host_inputs, forget_inputs)
+                .chain()
+                .in_set(SimSet::Input),
+        );
+    for (i, id) in robot_ids.iter().enumerate() {
+        let robot = content
+            .roster
+            .iter()
+            .find(|r| r.id == *id)
+            .ok_or_else(|| format!("no robot called {id} in robots/roster.ron"))?
+            .clone();
+        let spawn = content.arena.spawn_for(i);
+        let slot = PlayerSlot(i as u8);
+        let team = Team(u8::from(i > 0));
+        let bundle = fighter_bundle(slot, team, robot, spawn.position(), spawn.yaw);
+        let mut fighter = app.world_mut().spawn(bundle);
+        if i > 0 {
+            fighter.insert(Bot::default());
+        }
+    }
+    Ok(app)
+}
+
+fn state_name(state: &FighterState) -> &'static str {
+    match state {
+        FighterState::Free => "free",
+        FighterState::Guard => "guard",
+        FighterState::Charging { .. } => "charging",
+        FighterState::Attack { .. } => "attack",
+        FighterState::SkillCharging { .. } => "skill_charging",
+        FighterState::Pursuit { .. } => "pursuit",
+        FighterState::Dodge { .. } => "dodge",
+        FighterState::BlockStun { .. } => "block_stun",
+        FighterState::GuardBroken { .. } => "guard_broken",
+        FighterState::HitStun { .. } => "hit_stun",
+        FighterState::Launched { .. } => "launched",
+        FighterState::Knockdown { .. } => "knockdown",
+        FighterState::GetUp { .. } => "get_up",
+        FighterState::Burst { .. } => "burst",
+        FighterState::KnockedOut { .. } => "knocked_out",
+    }
+}
+
+/// Ticks counted up (dodge, burst...) or left (stuns) in the current state.
+fn state_ticks(state: &FighterState) -> u16 {
+    match *state {
+        FighterState::Charging { ticks }
+        | FighterState::SkillCharging { ticks, .. }
+        | FighterState::KnockedOut { ticks } => ticks,
+        FighterState::Attack { frame, .. }
+        | FighterState::Pursuit { frame, .. }
+        | FighterState::Dodge { frame, .. }
+        | FighterState::Burst { frame } => frame,
+        FighterState::BlockStun { remaining }
+        | FighterState::GuardBroken { remaining }
+        | FighterState::HitStun { remaining }
+        | FighterState::Knockdown { remaining }
+        | FighterState::GetUp { remaining } => remaining,
+        FighterState::Free | FighterState::Guard | FighterState::Launched { .. } => 0,
+    }
+}
+
+fn vec3(v: bevy::math::Vec3) -> Vector3 {
+    Vector3::new(v.x, v.y, v.z)
+}
+
+#[derive(GodotClass)]
+#[class(base=Node, init)]
+struct SimHost {
+    content: Option<Content>,
+    app: Option<App>,
+    base: Base<Node>,
+}
+
+#[godot_api]
+impl SimHost {
+    /// Load the data files and start a match. `robots` lists the robot id for
+    /// each slot; slot 0 is the local fighter. Returns "" or what went wrong.
+    #[func]
+    fn start(&mut self, assets_dir: GString, robots: PackedStringArray) -> GString {
+        let ids: Vec<String> = robots.as_slice().iter().map(|s| s.to_string()).collect();
+        let result = Content::load(Path::new(&assets_dir.to_string())).and_then(|content| {
+            let app = build_match(&content, &ids)?;
+            Ok((content, app))
+        });
+        match result {
+            Ok((content, app)) => {
+                self.content = Some(content);
+                self.app = Some(app);
+                GString::new()
+            }
+            Err(e) => GString::from(e.as_str()),
+        }
+    }
+
+    /// Input for one fighter for the next tick. `direction` is world space
+    /// (x, z), `aim_yaw` is radians with forward = (sin, cos), `buttons` is
+    /// the `Buttons` bitmask.
+    #[func]
+    fn set_input(&mut self, slot: i64, direction: Vector2, aim_yaw: f32, buttons: i64) {
+        let Some(app) = &mut self.app else { return };
+        let slot = PlayerSlot(slot as u8);
+        let input = PlayerInput::new(
+            Vec2::new(direction.x, direction.y),
+            aim_yaw,
+            Buttons(buttons as u16),
+        );
+        let mut inputs = app.world_mut().resource_mut::<HostInputs>();
+        inputs.0.retain(|(s, _)| *s != slot);
+        inputs.0.push((slot, input));
+        inputs.0.sort_by_key(|(s, _)| *s);
+    }
+
+    /// Advance the match by one tick (call at 60 Hz).
+    #[func]
+    fn tick(&mut self) {
+        if let Some(app) = &mut self.app {
+            sim::step(app);
+        }
+    }
+
+    /// One dictionary per fighter, in slot order.
+    #[func]
+    fn fighters(&mut self) -> Array<VarDictionary> {
+        let mut out = Array::new();
+        let Some(app) = &mut self.app else { return out };
+        let world = app.world_mut();
+        let mut query = world.query::<(
+            &PlayerSlot,
+            &Team,
+            &Robot,
+            &Body,
+            &FighterState,
+            &Health,
+            &Meters,
+            &ComboTaken,
+            &Tempo,
+        )>();
+        let mut rows: Vec<_> = query.iter(world).collect();
+        rows.sort_by_key(|r| *r.0);
+        for (slot, team, robot, body, state, health, meters, combo, tempo) in rows {
+            let robot = &robot.0;
+            let mut d = VarDictionary::new();
+            let current = state.current_move(robot);
+            d.set("slot", slot.0 as i64);
+            d.set("team", team.0 as i64);
+            d.set("robot", robot.id.as_str());
+            d.set("name", robot.name.as_str());
+            d.set("position", vec3(body.position));
+            d.set("prev_position", vec3(body.prev_position));
+            d.set("velocity", vec3(body.velocity));
+            d.set("facing", body.facing);
+            d.set("grounded", body.grounded);
+            d.set("state", state_name(state));
+            d.set("ticks", state_ticks(state) as i64);
+            d.set("move", current.map_or("", |(m, _)| m.id.as_str()));
+            d.set("frame", current.map_or(0, |(_, f)| f as i64));
+            d.set("frozen", tempo.hitstop > 0);
+            d.set(
+                "health",
+                health.current.max(0) as f32 / health.max.max(1) as f32,
+            );
+            d.set("armor", meters.armor / meters.max_armor.max(1.0));
+            d.set("stamina", meters.stamina / meters.max_stamina.max(1.0));
+            let cooldowns: PackedInt32Array = meters.cooldowns.iter().map(|c| *c as i32).collect();
+            d.set("cooldowns", &cooldowns);
+            d.set("combo_hits", combo.hits as i64);
+            d.set("combo_damage", combo.damage as i64);
+            out.push(&d);
+        }
+        out
+    }
+
+    /// Projectiles in flight.
+    #[func]
+    fn projectiles(&mut self) -> Array<VarDictionary> {
+        let mut out = Array::new();
+        let Some(app) = &mut self.app else { return out };
+        let world = app.world_mut();
+        let mut query = world.query::<&Projectile>();
+        for p in query.iter(world) {
+            let mut d = VarDictionary::new();
+            d.set("owner", p.owner.0 as i64);
+            d.set("team", p.team.0 as i64);
+            d.set("position", vec3(p.position));
+            d.set("prev_position", vec3(p.prev_position));
+            d.set("velocity", vec3(p.velocity));
+            d.set("radius", p.radius);
+            d.set("ticks_left", p.ticks_left as i64);
+            out.push(&d);
+        }
+        out
+    }
+
+    /// Hits and notable moments since the last call, oldest first.
+    #[func]
+    fn take_events(&mut self) -> Array<VarDictionary> {
+        let mut out = Array::new();
+        let Some(app) = &mut self.app else { return out };
+        let world = app.world_mut();
+        let hits: Vec<HitLanded> = world
+            .resource_mut::<Messages<HitLanded>>()
+            .drain()
+            .collect();
+        for h in hits {
+            let mut d = VarDictionary::new();
+            d.set("kind", "hit");
+            d.set("attacker", h.attacker.0 as i64);
+            d.set("defender", h.defender.0 as i64);
+            d.set("move", h.move_id.as_str());
+            d.set("damage", h.damage as i64);
+            d.set("position", vec3(h.position));
+            d.set("blocked", h.blocked);
+            d.set("heavy", h.heavy);
+            d.set("counter", h.counter);
+            d.set("parried", h.parried);
+            d.set("combo_end", h.combo_end);
+            out.push(&d);
+        }
+        let notes: Vec<CombatNote> = world
+            .resource_mut::<Messages<CombatNote>>()
+            .drain()
+            .collect();
+        for n in notes {
+            let mut d = VarDictionary::new();
+            d.set("kind", "note");
+            d.set("slot", n.slot.0 as i64);
+            d.set("position", vec3(n.position));
+            d.set(
+                "note",
+                match n.kind {
+                    NoteKind::Parry => "Parry",
+                    NoteKind::PerfectDodge => "Perfect dodge",
+                    NoteKind::Burst => "Break out",
+                    NoteKind::Tech => "Tech",
+                    NoteKind::WallBounce => "Wall bounce",
+                    NoteKind::GroundBounce => "Floor bounce",
+                },
+            );
+            out.push(&d);
+        }
+        world
+            .resource_mut::<Messages<sim::PerfectCancel>>()
+            .drain()
+            .for_each(drop);
+        out
+    }
+
+    /// Next behaviour for every dummy; returns its label.
+    #[func]
+    fn next_dummy_mode(&mut self) -> GString {
+        let mut label = BotMode::default().label();
+        if let Some(app) = &mut self.app {
+            let world = app.world_mut();
+            let mut query = world.query::<&mut Bot>();
+            for mut bot in query.iter_mut(world) {
+                bot.mode = bot.mode.next();
+                bot.cooldown = 0;
+                label = bot.mode.label();
+            }
+        }
+        GString::from(label)
+    }
+
+    /// Put everyone back at their spawn point with full bars.
+    #[func]
+    fn reset(&mut self) {
+        let (Some(app), Some(content)) = (&mut self.app, &self.content) else {
+            return;
+        };
+        let world = app.world_mut();
+        let mut query = world.query_filtered::<(Entity, &PlayerSlot, &Robot), With<Body>>();
+        let rows: Vec<_> = query
+            .iter(world)
+            .map(|(e, s, r)| (e, s.0, r.0.clone()))
+            .collect();
+        for (entity, slot, robot) in rows {
+            let spawn = content.arena.spawn_for(slot as usize);
+            world.entity_mut(entity).insert((
+                Body::at(spawn.position(), spawn.yaw),
+                FighterState::Free,
+                Health::full(robot.max_health),
+                Meters::for_robot(&robot),
+                ControlInput::default(),
+                ComboTaken::default(),
+                Tempo::default(),
+            ));
+        }
+    }
+
+    /// Half the arena's size in metres (x, z).
+    #[func]
+    fn arena_half_extents(&self) -> Vector2 {
+        self.content.as_ref().map_or(Vector2::new(15.0, 15.0), |c| {
+            Vector2::new(c.arena.half_extents.0, c.arena.half_extents.1)
+        })
+    }
+}
