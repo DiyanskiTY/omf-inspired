@@ -1,0 +1,48 @@
+---
+name: omf-verify
+description: >
+  Runs, checks and photographs this arena fighter. Use after any change to crates/sim, godot/,
+  assets/ or tools/, before saying something works, when asked to run or start the game, or to
+  see how a move, the camera or the HUD looks.
+---
+
+# Check the game
+
+Say "it works" only for what one of these proves. Everything else is listed as not checked.
+
+## 1. All checks
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/check.ps1
+```
+
+About 20 seconds when little changed, several minutes after a clean build. `-Only rules` or `-Only godot` runs half. Output of each check: `target/check/<name>.log`.
+
+| check | proves | does not prove |
+|---|---|---|
+| rules tests | frame data, combos, damage limits, no infinites, same seed = same fight | that Godot shows it |
+| godot 3D test | camera, aim help, keys and mouse by simulated events, combos through the real rules | how it feels by hand |
+| godot figure test | each drawn move has the length the rules give it, blade in front while it hits, feet on the floor | that it looks good |
+| godot 2D test | the older 2D version still plays | anything in 3D |
+
+"bridge build" fails with "access denied" when the game or the Godot editor is open: ask the owner to close it. Never stop a program you did not start.
+
+## 2. Look at it
+
+Tests alone once missed a sliding run, so anything visible gets looked at in real game pictures.
+
+```
+godot --path godot --fixed-fps 60 -s res://tests/look.gd -- "lmb lmb q"
+```
+
+Saves one sheet with a picture every 3 ticks to `target/look/`, and prints the tick, move and enemy state of each picture. Presses: `lmb rmb q e r f shift space ctrl`, `q*20` holds, a number waits. Options: `--robot=vex --enemy=vex --front --far --every=2`, `--go=w` (or a, s, d) to hold a direction, for runs and dashes, and to see someone get hit `--foe` (the enemy, from your camera) or `--hurt` (from behind the enemy, as if it happened to you), with `--bots=Guard` when they should block. `godot` here is `Godot_v4.8-stable_win64_console.exe` from the `GODOT` variable or the default in `godot/play.bat`.
+
+Judge the sheet as a player would: can you tell what the move is from behind, does the blade leave the body's outline, does the wind-up show, does the enemy react the right way.
+
+For menus, the HUD or live play, use the Godot MCP tools: `run_project` (project `godot`, scene `main_3d.tscn`, `background: true`), `simulate_input`, `take_screenshot`, `get_debug_output`, `stop_project`. Bots fight back, press F2 until they stand still. Watch values with paths like `/root/Main:ticks`. Always call `stop_project`, then check that `git diff godot/project.godot` shows nothing new.
+
+After a change to a figure's shape, cloth or shaders, or to anything drawn for every fighter, measure ten of them: `godot --path godot -s res://tests/speed.gd` (50 seconds). Compare with the numbers in `docs/STATUS.md` line by line, never across different lines.
+
+## 3. Report
+
+Say what was checked, what was only looked at, and what nobody has tried yet (usually: how it feels by hand). Update [docs/STATUS.md](../../../docs/STATUS.md) with the same three groups.

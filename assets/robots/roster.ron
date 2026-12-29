@@ -21,6 +21,7 @@ ROUTES        L L Q, Shift, air L, E, R      L L Q, Shift, air L, E, F",
             help: "VEX  (cyborg martial artist, technical rushdown)
 LIGHT         LMB          L L L jab, elbow, kick (pushes away)
 HEAVY         RMB          R turning elbow (armour)   R R double palm (guard pressure)
+                           hold R reaching palm (breaks guard)
 BRANCHES                   L R body blow (stagger)   L L R rising knee (launch)   L L L R heel kick
 AIR           Space, then  L L  or  L R / R (axe kick: floor bounce)
 Q             Phase Step   dash toward WASD, dodges, 20 SP; flows into L or R

@@ -1,5 +1,6 @@
 @echo off
-rem Builds the Rust part, then starts the 2D test. Double-click to play.
+rem Builds the Rust part, then starts the 2D version. Double-click to play.
+rem For the 3D test use play_3d.bat.
 rem Godot somewhere else? Set the GODOT environment variable to its .exe.
 setlocal
 cd /d "%~dp0"
@@ -15,12 +16,11 @@ cargo build
 if errorlevel 1 goto build_failed
 popd
 
-if exist ".godot\global_script_class_cache.cfg" goto play
-echo Preparing the pictures, only needed the first time...
+rem Always: after a change to a model, Godot would otherwise go on showing the old one.
+echo Preparing the pictures and models...
 start /wait "" "%GODOT%" --headless --path . --import
 
-:play
-start "" "%GODOT%" --path .
+start "" "%GODOT%" --path . %*
 exit /b 0
 
 :no_godot

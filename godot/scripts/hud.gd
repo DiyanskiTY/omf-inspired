@@ -16,6 +16,12 @@ var fraction := 1.0
 var problem := ""
 var dummy_mode := "Stand"
 var show_help := true
+var help := HELP
+## Extra line at the bottom.
+var status := ""
+## Where a point of the arena is drawn: func(Vector3) -> Vector2. The 2D view is
+## the default; the 3D view hands in its camera.
+var to_screen := func(p: Vector3) -> Vector2: return get_viewport().get_canvas_transform() * View.point(p)
 
 var _notes: Array[Dictionary] = []
 var _combo := {"hits": 0, "damage": 0, "age": 9.0, "at": Vector2.ZERO, "end": false}
@@ -27,7 +33,7 @@ func add_event(event: Dictionary) -> void:
 	else:
 		if event.counter:
 			_notes.append({"text": "Counter", "at": event.position, "age": 0.0})
-		if event.combo_end:
+		if event.combo_end and event.defender != local_slot:
 			_combo.end = true
 
 
@@ -46,26 +52,32 @@ func _draw() -> void:
 	if fighters.is_empty():
 		return
 	var me: Dictionary = fighters[local_slot]
-	var to_screen := get_viewport().get_canvas_transform()
+	var longest := {"combo_hits": 0}
+	var longest_head := Vector2.ZERO
 	for f: Dictionary in fighters:
 		var p: Vector3 = f.prev_position.lerp(f.position, fraction)
-		var head := to_screen * View.point(p + Vector3.UP * 2.15)
-		if f.team != me.team and not Rect2(Vector2.ZERO, size).grow(-6.0).has_point(to_screen * View.point(p + Vector3.UP)):
-			_off_screen(f, me, to_screen * View.point(p + Vector3.UP))
+		var head: Vector2 = to_screen.call(p + Vector3.UP * 2.15)
+		var chest: Vector2 = to_screen.call(p + Vector3.UP)
+		if f.team != me.team and not Rect2(Vector2.ZERO, size).grow(-6.0).has_point(chest):
+			_off_screen(f, me, chest)
 			continue
 		_small_bars(head, f, View.team_color(f, me.team))
-		if f.team != me.team:
-			_track_combo(f, head)
+		if f.team != me.team and f.combo_hits > longest.combo_hits:
+			longest = f
+			longest_head = head
+	_track_combo(longest, longest_head)
 	_draw_combo()
 	for n in _notes:
-		var at: Vector2 = to_screen * View.point(n.at) - Vector2(0.0, 34.0 + n.age * 18.0)
+		var at: Vector2 = to_screen.call(n.at) - Vector2(0.0, 34.0 + n.age * 18.0)
 		_write(n.text, at, Color("f0d9a0", 1.0 - maxf(0.0, n.age - 0.6) / 0.3), BOLD, 8, HORIZONTAL_ALIGNMENT_CENTER)
 	_own_bars(me)
 	_skills(me)
 	if show_help:
-		_write(HELP % dummy_mode, Vector2(10.0, 14.0), Color("a9b2bd"))
+		_write(help % dummy_mode, Vector2(10.0, 14.0), Color("a9b2bd"))
+	_write(status, Vector2(size.x / 2.0, size.y - 26.0), Color("a9b2bd"), REGULAR, 8, HORIZONTAL_ALIGNMENT_CENTER)
 
 
+## `f` is the enemy on screen with the most hits taken.
 func _track_combo(f: Dictionary, head: Vector2) -> void:
 	if f.combo_hits > 0:
 		if f.combo_hits < _combo.hits:

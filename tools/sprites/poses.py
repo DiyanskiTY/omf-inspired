@@ -8,6 +8,16 @@ def two(q):
     return q
 
 
+def in_sheath(q):
+    """Hands and blade while the sword is in its sheath: the right hand on the grip, the left on the mouth of the sheath."""
+    hips = rotv((0, 0, 1), q["py"] * D) @ rotv((1, 0, 0), -q["pp"] * D) @ rotv((0, 1, 0), q["pr"] * D)
+    along = nz(hips @ v(*q.get("sheath", SHEATH)))
+    mouth = v(*q["pel"]) + hips @ v(*q.get("mouth", MOUTH))
+    return dict(RH=tuple(mouth - along * 0.08), sw=tuple(along), LH=tuple(mouth - along * 0.01 + v(-0.03, 0, -0.03)), flat=tuple(hips @ v(1, 0, 0)))
+
+
+# The whole figure turned, tipped sideways, somersaulted, lifted and moved sideways: see `whole` in rig.py.
+UPRIGHT = dict(spin=0, tip=0, flip=0, z=0, side=0, fore=0)
 FT = dict(RF=(0.17, -0.34, 0), LF=(-0.12, 0.30, 0), Rt=-42, Lt=-4)
 LG = dict(RF=(0.18, -0.44, 0), LF=(-0.12, 0.52, 0), Rt=-46, Lt=0, Rp=0)
 S = lambda one=False, **k: (lambda q: q if one else two(q))(
@@ -23,8 +33,8 @@ S = lambda one=False, **k: (lambda q: q if one else two(q))(
             hp=2,
             RE=(0.8, -0.5, -0.6),
             flat=(1, 0, 0),
-            spin=0,
-            z=0,
+            arm=(0.33, 0.31),
+            **UPRIGHT,
         ),
         **FT,
         **k,
@@ -58,419 +68,100 @@ B = lambda **k: {
     ),
     **k,
 }
-S_idle = S(RH=(0.10, 0.30, 1.02), sw=(-0.10, 0.86, 0.34))
 V_idle = B()
 
 
+# One running stride, from a foot landing until it lands again.
+RUN_TICKS = 32
+RUN_SPEED = {"S": 6.0, "V": 6.6}  # m/s, `walk_speed` in assets/robots: at this speed the feet don't slide
+ON_FLOOR = 0.28  # part of the stride each foot stands
+LANDS = 0.50  # the toe, metres in front of the hips
+TOE, HEEL = (0.16, -0.092), (-0.09, -0.092)  # of the sole, seen from the ankle
+# In the air: (part of the stride, forward, up, foot pitch). Kicks up behind, then the knee leads.
+SWING = [(0.42, -0.50, 0.30, -72), (0.58, -0.16, 0.40, -45), (0.74, 0.26, 0.30, -8), (0.90, 0.46, 0.09, 12)]
+
+
+def sole(pitch):
+    """How high the foot of a leg is set when it stands on the floor at this pitch, and its cosine and sine."""
+    c, s = np.cos(pitch * D), np.sin(pitch * D)
+    return max(-(y * s + z * c) for y, z in (TOE, HEEL)) - 0.09, c, s
+
+
+def _planted(u, speed):
+    """A foot that stands: the toe stays on one spot while the body moves on, the heel comes up."""
+    pitch = np.interp(u / ON_FLOOR, (0, 0.2, 0.5, 1), (8, 0, 0, -42))
+    height, c, s = sole(pitch)
+    toe = LANDS - speed * RUN_TICKS / 60 * u
+    return np.array([toe - (TOE[0] * c - TOE[1] * s), height, pitch])
+
+
+def stride(u, speed):
+    """Forward, up and pitch of one foot at `u` (0 to 1) of its stride."""
+    u %= 1
+    if u <= ON_FLOOR:
+        return _planted(u, speed)
+    keys = [(x, _planted(x, speed)) for x in (0, ON_FLOOR / 2, ON_FLOOR)] + [(x, np.array(p, float)) for x, *p in SWING]
+    keys = [(x - 1, p) for x, p in keys] + keys + [(x + 1, p) for x, p in keys]
+    i = next(i for i, (x, _) in enumerate(keys) if x > u)
+    (xa, a), (x0, p0), (x1, p1), (xb, b) = keys[i - 2 : i + 2]
+    h, t = x1 - x0, (u - x0) / (x1 - x0)
+    into, out = (p1 - a) / (x1 - xa) * h, (b - p0) / (xb - x0) * h
+    return p0 + t * into + t * t * (3 * (p1 - p0) - 2 * into - out) + t**3 * (into + out - 2 * (p1 - p0))
+
+
 def run(k, who):
-    a = k * 2 * np.pi
+    # The right foot lands at k = 0. `ahead` is 1 when the right leg is in front, -1 for the left.
+    ahead = np.cos(2 * np.pi * (k + 0.05))
+    standing = np.cos(2 * np.pi * (k - ON_FLOOR / 2))
     q = dict(
-        pel=(0, 0.02, 0.87 + 0.03 * np.cos(2 * a)),
-        pp=16,
-        cp=8,
-        py=8 * np.sin(a),
-        cy=-14 * np.sin(a),
-        hy=4 * np.sin(a),
-        hp=2,
+        pel=(0.012 * standing, 0.02, 0.865 - 0.035 * np.cos(4 * np.pi * (k - ON_FLOOR / 2))),
+        pp=14,
+        cp=10,
+        pr=-4 * standing,
+        cr=5 * standing,
+        py=10 * ahead,
+        cy=-22 * ahead,
+        hy=5 * ahead,
+        hp=4,
+        Rt=0,
+        Lt=0,
     )
-    for s, ph in (("R", 0), ("L", np.pi)):
-        f = np.sin(a + ph)
-        u = max(0, np.cos(a + ph))
-        back = max(0, -f)
-        q[s + "F"] = ((0.10 if s == "R" else -0.10), 0.42 * f, 0.05 + 0.20 * u + 0.20 * back * (0.6))
-        q[s + "p"] = -45 * back + 8 * max(0, f)
-        q[s + "K"] = ((0.1 if s == "R" else -0.1), 1, 0.2)
-    if who == "S":
+    for s, side, u in (("R", 1, k), ("L", -1, k + 0.5)):
+        y, z, pitch = stride(u, RUN_SPEED[who])
+        q[s + "F"] = (0.075 * side, y, z)
+        q[s + "p"] = pitch
+        q[s + "K"] = (0.1 * side, 1, 0.2)
+    swing = {s: (8 + 52 * way) * D for s, way in (("R", -ahead), ("L", ahead))}
+    fist = {s: (0.20 + 0.45 * np.sin(a), 1.30 - 0.45 * np.cos(a)) for s, a in swing.items()}
+    if who == "S":  # the sword trails low behind him, the free arm pumps
         return S(
             True,
             **{
                 **q,
-                "RH": (0.30, -0.12 + 0.05 * np.sin(a), 0.84),
-                "sw": (0.30, -0.92, -0.10),
-                "LH": (-0.27, 0.10 - 0.24 * np.sin(a), 1.02),
-                "LE": (-0.5, -0.6, -0.6),
-                "wind": (0, -0.95, 0.0),
+                "RH": (0.34, -0.04 - 0.12 * ahead, 0.90),
+                "RE": (0.45, -1, -0.1),
+                "sw": (0.24, -0.94, -0.20 + 0.05 * ahead),
+                "LH": (-0.25 + 0.08 * ahead, *fist["L"]),
+                "LE": (-0.25, -1, -0.35),
+                # the coat lifts and parts, or it would hide the legs from behind
+                "wind": (0, -1.0, 0.20),
+                "tail": 0.56,
+                "part": 0.36,
             }
         )
     return B(
         **{
             **q,
-            "RH": (0.24, 0.10 - 0.30 * np.sin(a), 1.05),
-            "LH": (-0.24, 0.10 + 0.30 * np.sin(a), 1.05),
+            "RH": (0.21 + 0.07 * ahead, *fist["R"]),
+            "LH": (-0.21 + 0.07 * ahead, *fist["L"]),
+            "RE": (0.3, -1, -0.4),
+            "LE": (-0.3, -1, -0.4),
             "wind": (0, -0.9, 0),
-            "RE": (0.5, -1, -0.4),
-            "LE": (-0.5, -1, -0.4),
-            "Rt": 0,
-            "Lt": 0,
         }
     )
 
 
-MV = {
-    "slash1": dict(
-        k="striker",
-        n=(7, 3, 16),
-        w=S(
-            pel=(0, -0.08, 0.88), py=-40, cy=-25, cp=0, hy=60, RH=(0.28, -0.04, 1.52), sw=(0.25, -0.80, 0.55)
-        ),
-        m=S(
-            pel=(0, 0.06, 0.84),
-            py=-18,
-            cy=-6,
-            cp=8,
-            hy=22,
-            RH=(0.24, 0.34, 1.52),
-            sw=(0.40, 0.30, 0.85),
-            **LG
-        ),
-        c=S(
-            pel=(0, 0.16, 0.80),
-            py=8,
-            cy=14,
-            cp=18,
-            hy=-14,
-            RH=(0.02, 0.60, 1.14),
-            sw=(-0.22, 0.95, -0.15),
-            **LG
-        ),
-        f=S(
-            pel=(0, 0.18, 0.79),
-            py=22,
-            cy=24,
-            cp=22,
-            hy=-36,
-            RH=(-0.24, 0.40, 0.86),
-            sw=(-0.88, 0.36, -0.32),
-            **LG
-        ),
-    ),
-    "slash2": dict(
-        k="striker",
-        n=(7, 3, 18),
-        s="slash1",
-        w=S(
-            pel=(0, 0.08, 0.78),
-            py=30,
-            cy=28,
-            cp=20,
-            hy=-46,
-            RH=(-0.27, 0.24, 0.92),
-            sw=(-0.80, -0.50, -0.25),
-            **LG
-        ),
-        m=S(
-            pel=(0, 0.14, 0.80),
-            py=14,
-            cy=14,
-            cp=16,
-            hy=-20,
-            RH=(-0.18, 0.50, 1.02),
-            sw=(-0.75, 0.62, -0.10),
-            **LG
-        ),
-        c=S(
-            pel=(0, 0.18, 0.82),
-            py=-6,
-            cy=-6,
-            cp=10,
-            hy=12,
-            RH=(0.12, 0.60, 1.26),
-            sw=(0.20, 0.95, 0.22),
-            **LG
-        ),
-        f=S(
-            pel=(0, 0.14, 0.86),
-            py=-28,
-            cy=-22,
-            cp=2,
-            hy=46,
-            RH=(0.34, 0.32, 1.52),
-            sw=(0.80, 0.05, 0.60),
-            **LG
-        ),
-    ),
-    "spinning_cut": dict(
-        k="striker",
-        n=(9, 4, 18),
-        w=S(
-            pel=(0, -0.04, 0.80),
-            py=-40,
-            cy=-28,
-            cp=10,
-            hy=60,
-            RH=(0.32, 0.02, 1.14),
-            sw=(0.70, -0.70, 0.06),
-            spin=-10,
-        ),
-        m=S(
-            pel=(0, 0.06, 0.84),
-            py=-20,
-            cy=-10,
-            hy=10,
-            RH=(0.34, 0.26, 1.18),
-            sw=(0.95, 0.25, 0.02),
-            spin=170,
-            wind=(-0.9, -0.5, 0.1),
-        ),
-        c=S(
-            pel=(0, 0.14, 0.82),
-            py=6,
-            cy=10,
-            cp=12,
-            hy=-12,
-            RH=(0.04, 0.60, 1.18),
-            sw=(-0.05, 0.99, 0.0),
-            spin=360,
-            wind=(-0.8, -0.6, 0.1),
-            **LG
-        ),
-        f=S(
-            pel=(0, 0.16, 0.80),
-            py=26,
-            cy=26,
-            cp=14,
-            hy=-42,
-            RH=(-0.28, 0.36, 1.10),
-            sw=(-0.95, 0.15, -0.05),
-            spin=372,
-            **LG
-        ),
-    ),
-    "heavy_finisher": dict(
-        k="striker",
-        n=(12, 4, 24),
-        w=S(
-            pel=(0, -0.08, 0.93),
-            py=-18,
-            pp=-4,
-            cy=-8,
-            cp=-14,
-            hy=22,
-            RH=(0.07, -0.02, 1.84),
-            sw=(0.06, -0.92, 0.20),
-            RF=(0.17, -0.34, 0),
-            LF=(-0.12, 0.24, 0.20),
-            Lp=-15,
-        ),
-        m=S(pel=(0, 0.10, 0.90), py=-8, cp=6, RH=(0.05, 0.34, 1.82), sw=(0.0, 0.35, 0.93), **LG),
-        c=S(
-            pel=(0, 0.24, 0.70),
-            py=-6,
-            pp=18,
-            cp=30,
-            hy=6,
-            hp=14,
-            RH=(0.03, 0.66, 0.82),
-            sw=(-0.02, 0.95, -0.30),
-            RF=(0.18, -0.52, 0),
-            LF=(-0.13, 0.62, 0),
-            Rt=-46,
-            Lt=0,
-        ),
-        f=S(
-            pel=(0, 0.24, 0.68),
-            py=-6,
-            pp=20,
-            cp=32,
-            hy=6,
-            hp=16,
-            RH=(0.03, 0.62, 0.70),
-            sw=(-0.02, 0.93, -0.36),
-            RF=(0.18, -0.52, 0),
-            LF=(-0.13, 0.62, 0),
-            Rt=-46,
-            Lt=0,
-        ),
-    ),
-    "rising_cut": dict(
-        k="striker",
-        n=(10, 4, 16),
-        w=S(
-            pel=(0, -0.06, 0.68),
-            py=-36,
-            pp=16,
-            cy=-22,
-            cp=22,
-            hy=50,
-            RH=(0.32, -0.04, 0.72),
-            sw=(0.40, -0.88, -0.16),
-        ),
-        m=S(
-            pel=(0, 0.06, 0.74),
-            py=-16,
-            pp=14,
-            cy=-4,
-            cp=18,
-            hy=18,
-            RH=(0.20, 0.46, 0.72),
-            sw=(0.22, 0.86, -0.42),
-            **LG
-        ),
-        c=S(
-            pel=(0, 0.14, 0.86),
-            py=4,
-            pp=4,
-            cy=8,
-            cp=2,
-            hy=-10,
-            RH=(0.04, 0.56, 1.34),
-            sw=(-0.10, 0.76, 0.64),
-            **LG
-        ),
-        f=S(
-            pel=(0, 0.12, 0.92),
-            py=14,
-            pp=0,
-            cy=14,
-            cp=-8,
-            hy=-22,
-            hp=-10,
-            RH=(-0.12, 0.22, 1.80),
-            sw=(-0.40, -0.20, 0.90),
-            **LG
-        ),
-    ),
-    "rising_blade": dict(
-        k="striker",
-        n=(5, 4, 14),
-        w=S(
-            pel=(0, -0.04, 0.64),
-            py=-40,
-            pp=18,
-            cy=-26,
-            cp=24,
-            hy=56,
-            RH=(0.34, -0.02, 0.64),
-            sw=(0.50, -0.82, -0.12),
-        ),
-        m=S(
-            pel=(0, 0.06, 0.78),
-            py=-16,
-            pp=10,
-            cy=-4,
-            cp=12,
-            hy=16,
-            RH=(0.24, 0.44, 0.78),
-            sw=(0.38, 0.82, -0.36),
-            z=0.05,
-            **LG
-        ),
-        c=S(
-            pel=(0, 0.12, 0.94),
-            py=8,
-            pp=0,
-            cy=14,
-            cp=-4,
-            hy=-18,
-            RH=(0.02, 0.52, 1.50),
-            sw=(-0.20, 0.66, 0.72),
-            z=0.24,
-            RF=(0.12, -0.28, 0.10),
-            LF=(-0.10, 0.22, 0.28),
-            Rp=-45,
-            Rt=-20,
-        ),
-        f=S(
-            pel=(0, 0.10, 0.97),
-            py=30,
-            pp=-4,
-            cy=26,
-            cp=-12,
-            hy=-46,
-            hp=-12,
-            RH=(-0.22, 0.10, 1.84),
-            sw=(-0.70, -0.30, 0.64),
-            z=0.52,
-            RF=(0.12, -0.22, 0.08),
-            LF=(-0.10, 0.18, 0.34),
-            Rp=-50,
-            Rt=-10,
-        ),
-    ),
-    "razor_spin": dict(
-        k="striker",
-        n=(5, 20, 18),
-        multi=5,
-        w=S(
-            pel=(0, -0.04, 0.76), py=-40, cy=-28, cp=14, hy=60, RH=(0.32, -0.02, 1.08), sw=(0.66, -0.74, 0.05)
-        ),
-        m=S(pel=(0, 0.04, 0.80), py=-10, cp=10, hy=8, RH=(0.30, 0.40, 1.12), sw=(0.80, 0.60, 0.0), spin=60),
-        c=S(
-            pel=(0, 0.06, 0.80),
-            py=0,
-            cy=4,
-            cp=10,
-            hy=-4,
-            RH=(0.10, 0.58, 1.14),
-            sw=(0.10, 0.99, 0.0),
-            wind=(-1.0, -0.5, 0.12),
-        ),
-        f=S(
-            pel=(0, 0.16, 0.78),
-            py=26,
-            cy=26,
-            cp=18,
-            hy=-44,
-            RH=(-0.28, 0.36, 1.0),
-            sw=(-0.94, 0.20, -0.12),
-            **LG
-        ),
-    ),
-    "sonic_blade": dict(
-        k="striker",
-        n=(8, 1, 16),
-        shot=1,
-        w=S(
-            True,
-            pel=(0, -0.10, 0.82),
-            py=-46,
-            cy=-30,
-            cp=4,
-            hy=70,
-            RH=(0.40, -0.16, 1.24),
-            sw=(0.60, -0.74, 0.30),
-            LH=(-0.02, 0.50, 1.22),
-            LE=(-0.6, 0.1, -0.8),
-        ),
-        m=S(
-            True,
-            pel=(0, 0.02, 0.82),
-            py=-14,
-            cy=-6,
-            cp=10,
-            hy=18,
-            RH=(0.40, 0.36, 1.30),
-            sw=(0.90, 0.40, 0.15),
-            LH=(-0.24, 0.30, 1.10),
-            **LG
-        ),
-        c=S(
-            True,
-            pel=(0, 0.14, 0.80),
-            py=12,
-            cy=16,
-            cp=16,
-            hy=-22,
-            RH=(0.02, 0.64, 1.22),
-            sw=(-0.35, 0.93, 0.05),
-            LH=(-0.36, 0.02, 1.04),
-            LE=(-0.6, -0.6, -0.4),
-            **LG
-        ),
-        f=S(
-            True,
-            pel=(0, 0.16, 0.79),
-            py=26,
-            cy=26,
-            cp=18,
-            hy=-42,
-            RH=(-0.26, 0.46, 1.06),
-            sw=(-0.96, 0.12, -0.05),
-            LH=(-0.38, -0.08, 1.02),
-            LE=(-0.6, -0.6, -0.4),
-            **LG
-        ),
-    ),
+MV = {  # Vex; Striker's are in striker_moves.py
     "v_jab": dict(
         k="vex",
         n=(5, 3, 14),

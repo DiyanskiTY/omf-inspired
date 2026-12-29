@@ -1,5 +1,7 @@
 # Our own additions and changes
 
+> **Old.** A list from the first Bevy version, kept for reference. Rage and the over-the-shoulder camera are gone. Current rules: [SPEC.md](SPEC.md).
+
 - Hold-RMB power attack with super armour, paid with rage (instead of a modifier key).
 - 8-tick input buffer; string chain windows open on whiff too.
 - Stamina for dodge and blocking; guard breaks when stamina runs out.

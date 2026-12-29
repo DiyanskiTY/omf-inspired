@@ -1,0 +1,75 @@
+# The same checks as tools/check.ps1, on GitHub for every push.
+# The old Bevy client (crates/game) is left out: it needs system libraries for sound and windows.
+name: checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+# bash by name also stops when a command before a pipe fails.
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rules:
+    name: Combat rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: rules-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy -p sim --all-targets -- -D warnings
+      - run: cargo test -p sim
+
+  godot:
+    name: Godot client
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GODOT_VERSION: 4.8-stable
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            godot/rust/target
+          key: bridge-${{ hashFiles('godot/rust/Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Build the bridge
+        working-directory: godot/rust
+        run: |
+          cargo fmt -- --check
+          cargo clippy --all-targets -- -D warnings
+          cargo build
+      - name: Get Godot
+        run: |
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q godot.zip -d "$RUNNER_TEMP/godot"
+          echo "GODOT=$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}_linux.x86_64" >> "$GITHUB_ENV"
+      - name: Test
+        run: |
+          "$GODOT" --headless --path godot --import
+          run() {
+            # Godot can report a broken script and still exit with 0, so look for that too.
+            timeout 180 "$GODOT" --headless --path godot "$@" 2>&1 | tee test.log
+            ! grep -qE 'SCRIPT ERROR|Parse Error' test.log
+          }
+          run --fixed-fps 60 -s res://tests/camera_test.gd
+          run -s res://tests/figure_test.gd
+          run -s res://tests/practice_test.gd

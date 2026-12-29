@@ -1,0 +1,151 @@
+# Arena fighter
+
+The words this project uses for its fights. One word per thing, in talk, docs, code and tests.
+
+## Language
+
+### Who fights
+
+**Fighter**:
+One participant in a match, whoever controls it.
+_Avoid_: player, character, player1
+
+**Robot**:
+The kit a fighter plays with: stats and moves. The word stays even for fighters that are not robots.
+_Avoid_: class, hero, champion
+
+**Slot**:
+A fighter's fixed number in the match, 0 to 9. It settles every "who goes first".
+_Avoid_: player number, id
+
+**Team**:
+The side a fighter is on. Everyone not on yours is an enemy.
+_Avoid_: faction
+
+**Galaxy**:
+The people a fighter comes from in the story: look and theme, no rules.
+_Avoid_: race, team
+
+**Archetype**:
+Tank, Zoner or Rushdown. Sets health, armor and damage.
+_Avoid_: class, role
+
+**Bot**:
+A fighter steered by the computer. A **dummy** is a bot in practice.
+_Avoid_: AI, NPC, CPU
+
+### Time
+
+**Tick**:
+One step of the rules, 1/60 of a second. All timing is counted in ticks.
+_Avoid_: frame (a frame is one picture on screen, or a position inside a move: "frame 7 of slash1")
+
+**Startup, active, recovery**:
+The three parts of a move: before it can hit, while it can hit, and until the fighter is free again.
+_Avoid_: windup, hit frames, cooldown
+
+**Chain window**:
+From when on a move can flow into the next one of its string.
+_Avoid_: combo window
+
+**Hit stop**:
+The short freeze of both fighters when a hit lands.
+_Avoid_: lag, slow motion
+
+### Attacks
+
+**Move**:
+Anything with startup, active and recovery, from a jab to an ultimate.
+_Avoid_: ability, animation
+
+**String**:
+Moves that follow each other by pressing on, such as L L R. It exists whether or not it hits.
+_Avoid_: combo, chain
+
+**Combo**:
+Hits the enemy could not escape between.
+_Avoid_: string
+
+**Route**:
+A planned combo with a name, such as L L Q, Shift, air L.
+_Avoid_: bnb, sequence
+
+**Skill**:
+One of the four moves on Q E R F, with a cooldown.
+_Avoid_: ability, spell
+
+**Ultimate**:
+The skill on F: strongest, longest cooldown, no meter.
+_Avoid_: super
+
+**Power attack**:
+Holding the heavy button until it is full. Breaks guard. Striker's has super armour, Vex's reaching palm has not.
+_Avoid_: charge attack
+
+**Super armour**:
+Taking damage without being interrupted.
+_Avoid_: armor
+
+**Armor**:
+The blue bar that takes damage before health and does not come back.
+_Avoid_: shield, super armour
+
+**Stamina (SP)**:
+The yellow bar, spent on dodging, blocking and a few moves.
+_Avoid_: energy, mana, rage (removed)
+
+### Being hit
+
+**Stun**:
+Unable to act after a hit, on the feet.
+_Avoid_: stagger
+
+**Launch**:
+Sent into the air, where more hits can follow.
+_Avoid_: knock-up
+
+**Juggle**:
+Hitting an enemy who is in the air.
+_Avoid_: air combo
+
+**Floaty**:
+A launch after which the enemy hangs in the air for longer.
+_Avoid_: hang (that is the attacker staying up)
+
+**Knockdown**:
+Flat on the floor. Getting up can't be hit.
+_Avoid_: knockout
+
+**Knocked out**:
+No health left.
+_Avoid_: dead, killed
+
+### Defending and answering
+
+**Parry**:
+Raising the guard just before the hit.
+_Avoid_: perfect block
+
+**Perfect dodge**:
+Dodging just before the hit.
+_Avoid_: witch time
+
+**Burst**:
+Breaking out of a combo you are caught in. On screen: "Break out".
+_Avoid_: escape
+
+**Tech roll**:
+Dodging away on landing instead of lying down. Vex rolls, Striker dashes.
+_Avoid_: recovery
+
+**Counter hit**:
+Hitting an enemy in the startup of their own attack.
+_Avoid_: punish
+
+**Pursuit**:
+The dash after an enemy you just launched.
+_Avoid_: chase, homing dash
+
+**Aim help**:
+The small turn towards the enemy you are already comboing.
+_Avoid_: lock-on, magnetism (removed)

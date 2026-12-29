@@ -2,14 +2,29 @@
 
 ## Crates
 - `crates/sim` — gameplay rules as headless Bevy systems. Depends on `bevy` with default features off (ECS, app, math only). No rendering, audio, windows, devices or sockets. Tested with `cargo test -p sim`.
-- `crates/game` — the client binary. Rendering, camera, input devices, HUD, effects. Feeds the sim through `PlayerInput` and draws its state.
-- Later: `net` + `server` (M4), `tools` (validators, Track R readers).
+- `godot/` — the client (Godot 4.8). Rendering, camera, input devices, HUD, effects. No rules.
+- `godot/rust` — the plugin between the two, its own small workspace. `SimHost` takes one input per fighter per tick, runs the tick, and hands back fighters, projectiles and events as plain dictionaries. Every call and value: [BRIDGE.md](BRIDGE.md).
+- `crates/game` — the old 3D Bevy client. Kept as it was, gets no new work.
+- Later: `net` + `server`, `tools` (validators, Track R readers).
+
+## Godot client
+- `main_3d.tscn` / `scripts/main_3d.gd` — the 3D game: devices in, one tick, results to the views.
+- `chase_camera.gd` — the raised camera; also turns stick directions into arena directions and arena points into screen points.
+- `aim_help.gd` — adjusts the aim before it is sent (an input producer's job, so the rules never know).
+- `surprise_count.gd` — counts attacks that came from off screen, to judge the camera.
+- `figure_fighter.gd` + `figures/` — a fighter as a 3D figure: `<robot>.glb` (skeleton, one clip per state and move, timed in ticks), `<robot>.json` (colours, streaks, rings of light, ticks on which the lights burn, the arms that light up, when the glow of Overdrive goes out) and the shaders for the pixel look. It also blends from clip to clip, draws the blade's arcs and lets cloth and long hair swing (`SpringBoneSimulator3D`). Made by `tools/figures/export.py` from the shapes and poses in `tools/sprites`; run `godot --headless --path godot --import` after exporting.
+- `feet.gd` — the last step for a figure: a foot that stands stays on its spot of the arena while the body moves on, then steps after it, whatever the clip is and in every direction. Looks only.
+- `ghosts.gd` — the fading copies a spin or dash leaves behind. Decoration only.
+- `grey_fighter.gd`, `grey_arena.gd`, `grey_effects.gd` — stand-ins for robots without a figure yet, the arena and the effects.
+- `hud.gd` — shared with the 2D version; `to_screen` tells it where an arena point is drawn.
+- `move_list.gd` — the move list on P. Built from `SimHost.move_list` each time it opens; it pauses the scene tree, so no tick runs until it closes.
+- `main.tscn`, `main.gd`, `view.gd`, `fighter_view.gd`, `sprite_set.gd`, `marks.gd`, `effects.gd`, `art/` — the 2D version, to be removed once the 3D one has caught up.
 
 ## One tick
-The sim advances once per run of `SimSchedule`. The game runs it from `FixedUpdate` at 60 Hz (`sim::TICK_HZ`); tests and a future server call `sim::step(&mut app)`.
+The sim advances once per run of `SimSchedule`. The Godot client calls `SimHost.tick()` from its 60 Hz physics step (`sim::TICK_HZ`); tests and a future server call `sim::step(&mut app)`.
 
 Inside a tick, sets run in this order (`SimSet`):
-1. **Input** — producers write `ControlInput::current`: `game::controls` (local devices), `sim::bot` (bots). Later: network, replay.
+1. **Input** — producers write `ControlInput::current`: `SimHost.set_input` (local devices, through Godot), `sim::bot` (bots). Later: network, replay.
 2. **Act** — snapshot previous positions, advance state timers, start actions from buffered presses (evade > jump > limb attacks).
 3. **Move** — velocities, gravity, landing, arena bounds, body-vs-body push.
 4. **Combat** — active hit spheres vs hurt capsules, damage, hitstun/launch, `HitLanded` messages.
@@ -20,6 +35,7 @@ Inside a tick, sets run in this order (`SimSet`):
 - `FighterState` is the in-match state machine (Free, Attack, Evade, HitStun, Launched, Knockdown, GetUp, KnockedOut).
 - `Robot(Arc<RobotDef>)` is the content; moves are frame data in `assets/robots/*.ron`.
 - `Arena(ArenaDef)` from `assets/arenas/*.ron`.
+- Every field of the data files: [DATA.md](DATA.md).
 - `HitLanded` (a Bevy `Message`) is the only thing presentation listens to for sparks, flashes, shake and the combo counter.
 
 ## Conventions

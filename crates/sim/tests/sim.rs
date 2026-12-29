@@ -401,6 +401,74 @@ fn guard_does_not_cover_the_back() {
     assert!(health(&app, d) < robot().max_health);
 }
 
+/// Guarding costs you your feet: no running, no creeping, only turning.
+#[test]
+fn guarding_keeps_you_on_the_spot() {
+    for (name, r) in [("striker", robot()), ("vex", vex())] {
+        for stick in [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y] {
+            let mut app = app();
+            let e = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, r.clone());
+            // Out of a full run, with the stick still held.
+            input(&mut app, e, stick, 0.0, Buttons::NONE);
+            run(&mut app, 20);
+            let from = body(&app, e).position;
+            assert!(from.length() > 1.0, "{name} was running");
+            input(&mut app, e, stick, 1.0, Buttons::GUARD);
+            run(&mut app, 60);
+            assert_eq!(state(&app, e), FighterState::Guard);
+            let b = body(&app, e);
+            assert!(
+                b.position.distance(from) < 0.001,
+                "{name} went {:.2} m while guarding",
+                b.position.distance(from)
+            );
+            assert!(
+                (b.facing - 1.0).abs() < 0.01,
+                "{name} still turns to the aim"
+            );
+            // Letting go gives the feet back.
+            input(&mut app, e, stick, 1.0, Buttons::NONE);
+            run(&mut app, 20);
+            assert!(body(&app, e).position.distance(from) > 1.0);
+        }
+    }
+}
+
+/// Only guarding stops you: holding a power attack you can still walk, very
+/// slowly and equally fast for both fighters.
+#[test]
+fn charging_holds_you_on_the_spot() {
+    // Holding heavy, and Striker's skills with a hold version. Even out of a
+    // run and with the stick held, you only turn to the aim.
+    for (name, r, button) in [
+        ("striker R", robot(), Buttons::HEAVY),
+        ("striker Q", robot(), Buttons::SKILL1),
+        ("vex R", vex(), Buttons::HEAVY),
+    ] {
+        for stick in [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y] {
+            let mut app = app();
+            let e = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, r.clone());
+            input(&mut app, e, stick, 0.0, Buttons::NONE);
+            run(&mut app, 15);
+            let from = body(&app, e).position;
+            assert!(from.length() > 0.5, "{name} was running");
+            input(&mut app, e, stick, 0.5, button);
+            run(&mut app, 10);
+            let charging = state(&app, e);
+            assert!(
+                matches!(
+                    charging,
+                    FighterState::Charging { .. } | FighterState::SkillCharging { .. }
+                ),
+                "{name} {charging:?}"
+            );
+            let went = body(&app, e).position.distance(from);
+            assert!(went < 0.001, "{name} went {went:.2} m");
+            assert!((body(&app, e).facing - 0.5).abs() < 0.01, "{name} turns");
+        }
+    }
+}
+
 #[test]
 fn power_attack_breaks_guard() {
     let (mut app, a, d) = duel(1);
@@ -1342,6 +1410,35 @@ fn iaido_perfect_cancel_starts_the_next_move_faster() {
 }
 
 #[test]
+fn instant_cooldowns_make_every_skill_ready_again_at_once() {
+    assert!(!rules().instant_cooldowns, "off unless switched on");
+    let mut app = app();
+    let e = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+    let switch = |app: &mut App, on: bool| {
+        let mut rules = app.world_mut().resource_mut::<MatchRules>();
+        rules.instant_cooldowns = on;
+    };
+    let use_ultimate = |app: &mut App| {
+        tap(app, e, 0.0, Buttons::SKILL4);
+        step(app);
+        let used = matches!(state(app, e), FighterState::Attack { .. });
+        run(app, mv("blade_storm").total_ticks() as u32 + 30);
+        used
+    };
+    assert!(use_ultimate(&mut app));
+    assert!(!use_ultimate(&mut app), "normally on cooldown");
+    // Switching it on also ends a cooldown that is already running.
+    switch(&mut app, true);
+    step(&mut app);
+    assert!(use_ultimate(&mut app), "ready as soon as it is switched on");
+    assert!(use_ultimate(&mut app), "and again right after using it");
+    // Switched off, the next use costs the normal cooldown again.
+    switch(&mut app, false);
+    assert!(use_ultimate(&mut app));
+    assert!(!use_ultimate(&mut app), "back to normal");
+}
+
+#[test]
 fn ultimate_has_a_long_cooldown() {
     let f = mv("blade_storm");
     assert!(f.cooldown >= 1800, "ultimate cooldown {} ticks", f.cooldown);
@@ -1846,6 +1943,43 @@ fn roster_characters_all_load() {
         ids.push(r.id);
     }
     assert_eq!(ids, ["striker", "vex"]);
+}
+
+#[test]
+fn every_move_can_be_shown_in_the_move_list() {
+    let assets = format!("{}/../../assets", env!("CARGO_MANIFEST_DIR"));
+    let read = |rel: &str| std::fs::read_to_string(format!("{assets}/{rel}")).unwrap();
+    let rules = MatchRules::from_ron(RULES).unwrap();
+    for c in &sim::RosterDef::from_ron(&read("robots/roster.ron"))
+        .unwrap()
+        .characters
+    {
+        let r = RobotDef::load(&read(&c.robot), &rules.archetypes).unwrap();
+        for m in &r.moves {
+            assert!(!m.name.is_empty() && !m.about.is_empty(), "{}", m.id);
+            // Following the listed presses from the start leads to this move.
+            let presses = r.presses(m);
+            assert_eq!(presses.last(), Some(&m.input), "{}", m.id);
+            if m.input.skill_index().is_none() {
+                let mut at: Option<usize> = None;
+                for input in presses {
+                    let from = at.map(|i| r.moves[i].id.as_str());
+                    at = r.find_move(input, from, m.air);
+                }
+                assert_eq!(at.map(|i| &r.moves[i].id), Some(&m.id));
+            }
+        }
+    }
+
+    use AttackInput::{Heavy, Light};
+    let r = robot();
+    assert_eq!(r.presses(&mv("sweep")), [Light, Light, Heavy]);
+    // One hit, and several hits with a stronger last one, for a Rushdown.
+    assert_eq!(rules.move_damage(r.archetype, &mv("slash1")), dealt(140, 1));
+    assert_eq!(
+        rules.move_damage(r.archetype, &mv("rising_spin")),
+        2 * dealt(80, 1) + dealt(140, 1)
+    );
 }
 
 #[test]
@@ -2458,6 +2592,36 @@ fn vex_palm_breaks_through_super_armor() {
             state(&app, d)
         );
     }
+}
+
+/// Vex holds heavy for `ticks` against a guarding dummy this far ahead.
+fn vex_holds_heavy(ticks: u32, distance: f32) -> Vec<HitLanded> {
+    let mut app = app();
+    let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, vex());
+    let d = spawn(&mut app, 1, 1, Vec3::new(0.0, 0.0, distance), PI);
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::GUARD);
+    input(&mut app, a, Vec2::ZERO, 0.0, Buttons::HEAVY);
+    run(&mut app, ticks);
+    input(&mut app, a, Vec2::ZERO, 0.0, Buttons::NONE);
+    run(&mut app, 60);
+    drain_hits(&mut app)
+}
+
+#[test]
+fn vex_full_hold_is_a_long_palm_that_breaks_guard() {
+    let full = vex().charge_ticks as u32 + 2;
+    let hits = vex_holds_heavy(full, 1.5);
+    assert_eq!(ids(&hits), ["v_reach"], "{hits:?}");
+    assert!(hits[0].guard_broken && !hits[0].blocked);
+
+    // Let go early: the elbow, and a guard stops it.
+    let hits = vex_holds_heavy(full - 4, 1.5);
+    assert_eq!(ids(&hits), ["v_heavy"], "{hits:?}");
+    assert!(hits[0].blocked && !hits[0].guard_broken);
+
+    // It reaches where her elbow doesn't.
+    assert_eq!(ids(&vex_holds_heavy(full, 4.4)), ["v_reach"]);
+    assert!(vex_holds_heavy(2, 4.4).is_empty(), "the elbow is short");
 }
 
 #[test]

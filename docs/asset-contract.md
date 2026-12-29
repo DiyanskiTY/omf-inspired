@@ -1,5 +1,7 @@
 # Asset contract: fighter models
 
+> **Old.** Only for the Bevy client in `crates/game`. How figures are made today: [ART.md](ART.md).
+
 A fighter model is one glTF binary (`.glb`) under `assets/models/`, named in the robot's RON (`model: Some("models/<name>.glb")`). Remove the line (or the file) and the game falls back to the box robot.
 
 ## Shape

@@ -12,12 +12,13 @@ use bevy::app::App;
 use bevy::ecs::message::Messages;
 use bevy::ecs::prelude::{Entity, IntoScheduleConfigs, Query, Res, ResMut, Resource, With};
 use bevy::math::Vec2;
+use bevy::utils::default;
 use godot::prelude::*;
 use sim::bot::{Bot, BotMode};
 use sim::{
-    ArenaDef, Body, Buttons, CombatNote, ComboTaken, ControlInput, FighterState, Health, HitLanded,
-    MatchRules, Meters, NoteKind, PlayerInput, PlayerSlot, Projectile, Robot, RobotDef, RosterDef,
-    SimSchedule, SimSet, Team, Tempo, fighter_bundle,
+    ArenaDef, AttackInput, Body, Buttons, CombatNote, ComboTaken, ControlInput, FighterState,
+    Health, HitLanded, MatchRules, Meters, NoteKind, PlayerInput, PlayerSlot, Projectile, Robot,
+    RobotDef, RosterDef, SimSchedule, SimSet, Team, Tempo, active_hitbox, fighter_bundle,
 };
 
 struct OmfExtension;
@@ -148,6 +149,18 @@ fn state_ticks(state: &FighterState) -> u16 {
     }
 }
 
+fn input_name(input: AttackInput) -> &'static str {
+    match input {
+        AttackInput::Light => "light",
+        AttackInput::Heavy => "heavy",
+        AttackInput::Power => "power",
+        AttackInput::Skill1 => "skill1",
+        AttackInput::Skill2 => "skill2",
+        AttackInput::Skill3 => "skill3",
+        AttackInput::Skill4 => "skill4",
+    }
+}
+
 fn vec3(v: bevy::math::Vec3) -> Vector3 {
     Vector3::new(v.x, v.y, v.z)
 }
@@ -243,6 +256,17 @@ impl SimHost {
             d.set("ticks", state_ticks(state) as i64);
             d.set("move", current.map_or("", |(m, _)| m.id.as_str()));
             d.set("frame", current.map_or(0, |(_, f)| f as i64));
+            // For drawing a swing: its timing and, while it can hit, where.
+            d.set("startup", current.map_or(0, |(m, _)| m.startup as i64));
+            d.set("active", current.map_or(0, |(m, _)| m.active as i64));
+            d.set("recovery", current.map_or(0, |(m, _)| m.recovery as i64));
+            let (hit_at, hit_radius) =
+                active_hitbox(body, state, robot).unwrap_or((body.position, 0.0));
+            d.set("hit_at", vec3(hit_at));
+            d.set("hit_radius", hit_radius);
+            d.set("invulnerable", state.is_invulnerable(robot));
+            d.set("radius", robot.radius);
+            d.set("height", robot.height);
             d.set("frozen", tempo.hitstop > 0);
             d.set(
                 "health",
@@ -250,6 +274,7 @@ impl SimHost {
             );
             d.set("armor", meters.armor / meters.max_armor.max(1.0));
             d.set("stamina", meters.stamina / meters.max_stamina.max(1.0));
+            d.set("overdrive", meters.overdrive as i64);
             let cooldowns: PackedInt32Array = meters.cooldowns.iter().map(|c| *c as i32).collect();
             d.set("cooldowns", &cooldowns);
             d.set("combo_hits", combo.hits as i64);
@@ -334,6 +359,25 @@ impl SimHost {
         out
     }
 
+    /// Give every dummy the behaviour with this label ("Stand", "Fight
+    /// back"...). False if there is none.
+    #[func]
+    fn set_dummy_mode(&mut self, label: GString) -> bool {
+        let label = label.to_string();
+        let (Some(app), Some(mode)) = (
+            &mut self.app,
+            BotMode::ALL.into_iter().find(|m| m.label() == label),
+        ) else {
+            return false;
+        };
+        let world = app.world_mut();
+        let mut query = world.query::<&mut Bot>();
+        for mut bot in query.iter_mut(world) {
+            *bot = Bot { mode, ..default() };
+        }
+        true
+    }
+
     /// Next behaviour for every dummy; returns its label.
     #[func]
     fn next_dummy_mode(&mut self) -> GString {
@@ -348,6 +392,16 @@ impl SimHost {
             }
         }
         GString::from(label)
+    }
+
+    /// Practice: skills are ready again at once, for everyone in the match.
+    #[func]
+    fn set_instant_cooldowns(&mut self, on: bool) {
+        if let Some(app) = &mut self.app {
+            app.world_mut()
+                .resource_mut::<MatchRules>()
+                .instant_cooldowns = on;
+        }
     }
 
     /// Put everyone back at their spawn point with full bars.
@@ -374,6 +428,48 @@ impl SimHost {
                 Tempo::default(),
             ));
         }
+    }
+
+    /// What the move list shows of a robot: `name`, `pursuit` (has the leap
+    /// after a launch) and `moves` in the order of its data file. Empty if
+    /// there is no such robot.
+    #[func]
+    fn move_list(&self, robot: GString) -> VarDictionary {
+        let mut out = VarDictionary::new();
+        let id = robot.to_string();
+        let Some(content) = &self.content else {
+            return out;
+        };
+        let Some(robot) = content.roster.iter().find(|r| r.id == id) else {
+            return out;
+        };
+        let mut moves: Array<VarDictionary> = Array::new();
+        for m in &robot.moves {
+            let presses: PackedStringArray = robot
+                .presses(m)
+                .into_iter()
+                .map(|input| GString::from(input_name(input)))
+                .collect();
+            let mut d = VarDictionary::new();
+            d.set("id", m.id.as_str());
+            d.set("name", m.name.as_str());
+            d.set("about", m.about.as_str());
+            d.set("presses", &presses);
+            d.set("skill", m.input.skill_index().is_some());
+            d.set("air", m.air);
+            d.set("held", m.held);
+            d.set("again", m.overdrive_finisher);
+            d.set(
+                "damage",
+                content.rules.move_damage(robot.archetype, m) as i64,
+            );
+            d.set("cooldown", m.cooldown as i64);
+            moves.push(&d);
+        }
+        out.set("name", robot.name.as_str());
+        out.set("pursuit", robot.pursuit.is_some());
+        out.set("moves", &moves);
+        out
     }
 
     /// Half the arena's size in metres (x, z).

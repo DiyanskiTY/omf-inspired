@@ -2,3 +2,7 @@
 # Never commit original game content (see CLAUDE.md, clean-room rule).
 /original/
 *.DEObjects
+
+# Files of Visual Studio and Python, made on every computer anew.
+/.vs/
+__pycache__/

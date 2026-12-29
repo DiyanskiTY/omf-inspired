@@ -68,6 +68,9 @@ pub struct MatchRules {
     pub friendly_fire: bool,
     /// Practice: refill health, stamina and armor whenever a fighter is idle.
     pub refill: bool,
+    /// Practice: skills are ready again at once, for trying them out. Combos
+    /// have no limit while this is on (cooldowns keep a skill to once each).
+    pub instant_cooldowns: bool,
     /// Practice: ticks a knocked-out fighter stays down before reviving.
     pub revive_ticks: u16,
     /// Each extra hit in a combo shortens stun by this fraction...
@@ -177,6 +180,7 @@ impl Default for MatchRules {
             mode: MatchMode::Practice,
             friendly_fire: false,
             refill: true,
+            instant_cooldowns: false,
             revive_ticks: 120,
             hitstun_decay: 0.08,
             min_hitstun_scale: 0.4,
@@ -271,6 +275,14 @@ impl MatchRules {
             .iter()
             .find(|a| a.archetype == archetype)
             .map_or(1.0, |a| a.damage)
+    }
+
+    /// What all hits of a move do together, for the move list: with the
+    /// archetype, before combo scaling, repeats and bonuses.
+    pub fn move_damage(&self, archetype: Archetype, mv: &MoveDef) -> i32 {
+        let hit = |base: i32| (base as f32 * self.archetype_damage(archetype)).round() as i32;
+        let last = mv.finisher.filter(|_| mv.hits > 1);
+        hit(mv.damage) * (mv.hits as i32 - 1) + hit(last.map_or(mv.damage, |f| f.damage))
     }
 
     /// Damage and stun multipliers for the `use_count`-th use (1-based) of

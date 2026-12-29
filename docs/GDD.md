@@ -1,0 +1,66 @@
+# Game overview
+
+What the game is, for anyone who opens the project for the first time. Exact rules and numbers are in [SPEC.md](SPEC.md), looks in [ART.md](ART.md) and [MOVES.md](MOVES.md), the order of work in [ROADMAP.md](ROADMAP.md).
+
+Marks: **decided** = the owner said so (number in [DECISIONS.md](DECISIONS.md)). **Built** = playable today. **Open** = not decided, listed at the bottom. Nothing here is a promise beyond that.
+
+## In short
+A 3D arena fighter for 1v1 up to 5v5, seen from a raised camera behind your fighter. You aim with the mouse and fight with strings, launchers, guard, dodge and four skills. Fighters from different galaxies meet in a tournament. The feel comes from two old games, One Must Fall: Battlegrounds (robots, arenas) and ArcheBlade (aimed melee with strings). All moves, names, art and code are our own.
+
+## What it should feel like
+Read from the owner's decisions so far. To be corrected by them, not by us.
+
+1. **You decide where you hit.** The fighter faces your aim. No lock-on, and getting hit never turns you (#23, #53). A small aim help keeps combos together and can be switched off (#54).
+2. **Quick and readable.** Attacks come out fast, but a string has a rhythm you can see and answer (#33). Hit stop is short (#30).
+3. **Everyone gets out.** No infinite combos, ever (tested). Mashing wins nothing, on either side (#30).
+4. **Skill pays.** Varied routes beat loops (#35), a parry or perfect dodge turns the fight, and good timing speeds up the next move (#24, #29).
+5. **Fights are short.** About three full combos beat even a tank (#22).
+6. **You see what comes at you.** Raised camera, arrows for enemies off screen, hazards dimmer than attacks (#53).
+
+## Setting (decided, #11)
+A tournament between galaxies. Each galaxy is a faction with its own look and fighters: robots, humans, animal-like creatures, alien humanoids. All share the same rules and controls and differ in moves, stats and skills. Story, names of galaxies and hosts are open.
+
+## A fight
+- **Moment to moment:** move and aim, open with a string or a skill, launch, follow with Shift, finish with a skill. Or wait, block, parry, dodge, and punish.
+- **Triangle:** guard beats normal attacks from the front but you can't walk while guarding or charging, the power attack beats guard, a timed dodge beats everything.
+- **Resources:** health, armor in front of it (does not come back), stamina for dodge and guard, a cooldown per skill. No ultimate meter (#25).
+- **Counterplay:** burst out of a combo, roll on landing, hit someone in their wind-up.
+
+## Fighters
+| fighter | who | class | plays like | state |
+|---|---|---|---|---|
+| **Striker** | quick, agile robot with a katana | Rushdown | long strings, launchers, chasing in the air, a sword wave for range | playable, drawn in 3D |
+| **Vex** | female combat robot, unarmed until her arm blade comes out | Rushdown | jabs and branches, a long palm that breaks guard, dashes through attacks, short power-up | playable; all drawn in 3D |
+
+Classes set health, armor and damage: **Tank** (1950 / 1300, 0.9x), **Zoner** (1650 / 850, 1.0x), **Rushdown** (1550 / 900, 1.05x) (#21). No tank or zoner exists yet, which makes them the natural next fighters.
+
+## Modes
+| mode | state |
+|---|---|
+| Practice: a dummy with six behaviours, bars refill | built |
+| You against three bots that fight back | built, as a test |
+| 1v1, 3v3, 5v5 | wanted by the owner (#53); the rules already handle ten fighters, teams and match flow are missing |
+| Knockout (out for the round), deathmatch, capture the point | wanted by the owner, no rules yet |
+| Online, one player per screen | wanted, later; the rules are built for it (same input = same fight) |
+
+## Arenas
+Bounded and flat, 30 x 30 m, walls that a launched fighter bounces off. One exists: Practice Bay. The owner wants arenas with hazards. Tall things inside block the camera, so floor and moving hazards fit best.
+
+## Look and sound
+Serious pixel art on real 3D figures, not cartoonish (#48, #53). See [ART.md](ART.md). There is no sound yet.
+
+## What it is not
+- No copy: nothing from the original games, not their files, names, art, sounds or code (#9, clean-room rule).
+- No forced lock-on, no split-screen (#53).
+- Not a 2D game any more: that version stays only until 3D has caught up (#53).
+
+## Open questions
+Suggested answers in brackets. Nothing is built on them before the owner answers.
+
+1. Rounds: how many, how long, what ends one? (best of five, 90 seconds)
+2. Which hazards? (electric floor panels, fire vents, a passing train)
+3. Friendly fire in team modes? The rules have a switch, off today. (off)
+4. The next fighter: tank or zoner first, from which galaxy? (a tank, animal-like, to be as different from both as possible)
+5. Grabs or throws? Sprint? (a grab for the tank only, no sprint)
+6. What does a knocked out player see? (a living teammate)
+7. The game's real name. "omf-inspired" is only the folder (#6).

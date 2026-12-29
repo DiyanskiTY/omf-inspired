@@ -38,6 +38,7 @@ AnimSetDef(
         // Heavy branches.
         "v_heavy":        (clip: "Sword_Regular_B", hit: Some(0.25), end: Some(0.53)),
         "v_heavy2":       (clip: "Vex_DoublePalm", hit: Some(0.27), end: Some(0.8)),
+        "v_reach":        (clip: "Vex_Palm", hit: Some(0.12), end: Some(0.6)),
         "v_body":         (clip: "Melee_Hook", hit: Some(0.29), end: Some(0.46)),
         "v_knee":         (clip: "Vex_Knee", hit: Some(0.15), end: Some(0.65)),
         // Spinning heel kick (mocap jumping spin kick).

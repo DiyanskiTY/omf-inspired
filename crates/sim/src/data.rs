@@ -302,6 +302,12 @@ pub struct MoveDef {
     /// it, ignoring its cooldown); using it ends the overdrive.
     #[serde(default)]
     pub overdrive_finisher: bool,
+    /// Name and one line of explanation for the move list. Gameplay ignores
+    /// both.
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub about: String,
     /// Presentation hints.
     pub limb: Limb,
     #[serde(default)]
@@ -376,7 +382,7 @@ pub struct DodgeDef {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GuardDef {
-    /// Walk speed while guarding, m/s.
+    /// Walk speed while guarding, m/s. 0 = guarding holds you on the spot.
     pub walk_speed: f32,
     /// Hits from within this angle (degrees either side of facing) are blocked.
     pub arc_degrees: f32,
@@ -447,6 +453,8 @@ pub struct RobotDef {
     pub friction: f32,
     /// Ticks the heavy button must be held for a power attack.
     pub charge_ticks: u16,
+    /// Walk speed while holding a power attack or a skill, m/s.
+    pub charge_walk_speed: f32,
     /// Ticks a skill key must be held for its `held` variant.
     #[serde(default = "default_hold")]
     pub skill_hold_ticks: u16,
@@ -477,6 +485,22 @@ pub struct RobotDef {
 impl RobotDef {
     pub fn move_index(&self, id: &str) -> Option<usize> {
         self.moves.iter().position(|m| m.id == id)
+    }
+
+    /// The presses that lead to `mv`, from the start of its string.
+    pub fn presses(&self, mv: &MoveDef) -> Vec<AttackInput> {
+        let mut inputs = vec![mv.input];
+        let mut after = mv.after.as_deref();
+        // No string is longer than the list, even if the data goes in circles.
+        while let Some(prev) = after.filter(|_| inputs.len() < self.moves.len()) {
+            let Some(i) = self.move_index(prev) else {
+                break;
+            };
+            inputs.push(self.moves[i].input);
+            after = self.moves[i].after.as_deref();
+        }
+        inputs.reverse();
+        inputs
     }
 
     /// Next move for `input`, continuing from `after` (or a starter when

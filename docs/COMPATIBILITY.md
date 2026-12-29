@@ -2,7 +2,7 @@
 
 Inspiration only: robots and arenas from One Must Fall: Battlegrounds, combat feel from ArcheBlade. Claude changes nothing here without asking.
 
-- Third-person 3D arena fighting with robots; bounded arenas.
+- Third-person 3D arena fighting with robots, seen from a raised camera behind the fighter; bounded arenas.
 - Mouse-aimed melee: the robot faces where you aim; LMB light, RMB heavy, strings that branch on L/R.
 - Guard / guard break / dodge triangle.
 - Readable hit reactions: stun, launch + juggle, knockdown, get-up invulnerability.

@@ -1,6 +1,11 @@
 """Bakes a fighter's sprite sheets for the game: every clip in eight directions, packed into pages plus one JSON."""
 
 from fx import *
+from striker_hurt import GUARD_TICKS, HURT, guard
+from striker_moves import AIM, COIL, DASH, DASH_BACK, IDLE_TICKS, JUMP, LAND, LEAP, READY, STRIKER, idle
+import vex_hurt
+import vex_moves
+import vex_skills
 import json
 import sys
 import os
@@ -18,175 +23,11 @@ def alias(src, n, **k):
     return m
 
 
-LGs = dict(RF=(0.18, -0.44, 0), LF=(-0.12, 0.52, 0), Rt=-46, Lt=0)
-EX = {  # Striker moves without their own drawing yet borrow the closest one, on their own timing
-    "heavy_slash": dict(
-        k="striker",
-        n=(14, 4, 22),
-        w=S(
-            pel=(0, -0.12, 0.84), py=-46, cy=-30, cp=2, hy=68, RH=(0.34, -0.12, 1.50), sw=(0.45, -0.82, 0.30)
-        ),
-        m=S(
-            pel=(0, 0.06, 0.84),
-            py=-18,
-            cy=-6,
-            cp=10,
-            hy=22,
-            RH=(0.36, 0.34, 1.40),
-            sw=(0.80, 0.45, 0.40),
-            **LGs,
-        ),
-        c=S(
-            pel=(0, 0.20, 0.76),
-            py=14,
-            cy=20,
-            cp=20,
-            hy=-24,
-            RH=(-0.02, 0.66, 1.02),
-            sw=(-0.42, 0.90, -0.10),
-            **LGs,
-        ),
-        f=S(
-            pel=(0, 0.22, 0.74),
-            py=30,
-            cy=30,
-            cp=22,
-            hy=-50,
-            RH=(-0.36, 0.38, 0.86),
-            sw=(-0.98, 0.02, -0.18),
-            **LGs,
-        ),
-    ),
-    "sweep": dict(
-        k="striker",
-        n=(12, 4, 22),
-        w=S(
-            pel=(0, -0.06, 0.62),
-            py=-40,
-            pp=14,
-            cy=-28,
-            cp=22,
-            hy=56,
-            RH=(0.36, -0.02, 0.62),
-            sw=(0.62, -0.76, -0.12),
-        ),
-        m=S(
-            pel=(0, 0.04, 0.60),
-            py=-14,
-            pp=14,
-            cy=-4,
-            cp=26,
-            hy=16,
-            RH=(0.36, 0.42, 0.52),
-            sw=(0.90, 0.38, -0.18),
-            **LGs,
-        ),
-        c=S(
-            pel=(0, 0.12, 0.58),
-            py=10,
-            pp=14,
-            cy=14,
-            cp=30,
-            hy=-18,
-            RH=(0.02, 0.62, 0.48),
-            sw=(-0.15, 0.97, -0.20),
-            **LGs,
-        ),
-        f=S(
-            pel=(0, 0.12, 0.60),
-            py=28,
-            pp=12,
-            cy=28,
-            cp=26,
-            hy=-46,
-            RH=(-0.34, 0.36, 0.56),
-            sw=(-0.97, 0.10, -0.10),
-            **LGs,
-        ),
-    ),
-    "breaker": dict(
-        k="striker",
-        n=(14, 4, 24),
-        w=S(
-            pel=(0, -0.16, 0.78), py=-50, cy=-28, cp=4, hy=72, RH=(0.26, -0.24, 1.16), sw=(-0.06, 0.99, 0.06)
-        ),
-        m=S(
-            pel=(0, 0.02, 0.80),
-            py=-24,
-            cy=-10,
-            cp=10,
-            hy=30,
-            RH=(0.20, 0.20, 1.16),
-            sw=(-0.04, 0.99, 0.04),
-            **LGs,
-        ),
-        c=S(
-            pel=(0, 0.30, 0.72),
-            py=12,
-            cy=16,
-            cp=22,
-            hy=-20,
-            RH=(0.03, 0.80, 1.12),
-            sw=(-0.02, 1, 0.02),
-            RF=(0.18, -0.50, 0),
-            LF=(-0.13, 0.68, 0),
-            Rt=-46,
-            Lt=0,
-        ),
-        f=S(
-            pel=(0, 0.30, 0.72),
-            py=10,
-            cy=14,
-            cp=22,
-            hy=-16,
-            RH=(0.03, 0.74, 1.08),
-            sw=(-0.02, 1, -0.02),
-            RF=(0.18, -0.50, 0),
-            LF=(-0.13, 0.68, 0),
-            Rt=-46,
-            Lt=0,
-        ),
-    ),
-}
-
-
-def noz(m):
-    return {k: (dict(x, z=0) if isinstance(x, dict) else x) for k, x in m.items()}
-
-
 AIRL = dict(RF=(0.14, -0.24, 0.22), LF=(-0.12, 0.20, 0.30), Rp=-40, Lp=-10, Rt=0, Lt=0)
 
 
 def air(m):
     return {k: (dict(x, **AIRL) if isinstance(x, dict) else x) for k, x in m.items()}
-
-
-def roll(k, who):
-    f = k * 360
-    R = rotv((1, 0, 0), -f * D)
-    c0 = np.array([0, 0, 0.40])
-    T = lambda a, b, c: tuple(c0 + R @ v(a, b, c))
-    base = dict(
-        pel=tuple(c0 + R @ v(0, -0.12, -0.05)),
-        pp=f + 38,
-        cp=34,
-        cy=0,
-        py=0,
-        hy=0,
-        hp=f + 60,
-        RF=T(0.12, 0.20, -0.36),
-        LF=T(-0.12, 0.24, -0.34),
-        Rt=0,
-        Lt=0,
-        Rp=-f,
-        Lp=-f,
-        RK=tuple(R @ v(0.2, 1, 0.4)),
-        LK=tuple(R @ v(-0.2, 1, 0.4)),
-        RH=T(0.18, 0.30, -0.10),
-        LH=T(-0.18, 0.30, -0.10),
-        wind=(0, -0.9, 0.1),
-    )
-    return S(True, **{**base, "sw": tuple(R @ v(0.5, -0.8, -0.2))}) if who == "S" else B(**base)
 
 
 # Phase Step: a low dash, hair and sash streaming.
@@ -211,31 +52,7 @@ _step = B(
 )
 STEP = dict(k="vex", n=(1, 12, 8), w=_step, m=_step, c=_step, f=_step)
 MVS = {
-    "striker": dict(
-        [
-            (n, MV[n])
-            for n in (
-                "slash1",
-                "slash2",
-                "spinning_cut",
-                "heavy_finisher",
-                "rising_cut",
-                "rising_blade",
-                "razor_spin",
-                "sonic_blade",
-            )
-        ],
-        **EX,
-        air1=air(alias("slash1", (7, 4, 16))),
-        air2=air(alias("slash2", (7, 4, 16))),
-        cross_slash=air(alias("heavy_finisher", (8, 5, 18))),
-        cross_slash_a=air(alias("heavy_finisher", (8, 5, 18))),
-        rising_spin=noz(alias("razor_spin", (8, 21, 22), multi=7)),
-        razor_spin_air=air(alias("razor_spin", (5, 15, 16))),
-        sonic_blade_charged=alias("sonic_blade", (10, 1, 20)),
-        sonic_blade_air=air(alias("sonic_blade", (8, 1, 16))),
-        blade_storm=alias("razor_spin", (12, 32, 40), multi=4),
-    ),
+    "striker": STRIKER,
     "vex": dict(
         [(n, MV[n]) for n in MV if n.startswith("v_")],
         v_phase=STEP,
@@ -245,11 +62,15 @@ MVS = {
         v_air2=air(alias("v_palm", (6, 4, 14))),
         v_axe=air(alias("v_kick", (9, 4, 18))),
         v_axe_a=air(alias("v_kick", (9, 4, 18))),
-        v_blade_air=air(alias("v_blade", (8, 5, 22))),
+        v_blade_air=air(alias("v_blade", (7, 5, 18))),
         v_overdrive=alias("v_heavy2", (10, 6, 22)),
         v_od_finisher=alias("v_heel", (8, 5, 26)),
     ),
 }
+for m in MVS["vex"].values():  # not redrawn yet, but out of her new stance and back into it
+    m["stance"] = vex_moves.READY
+MVS["vex"].update(vex_moves.VEX)
+MVS["vex"].update(vex_skills.SKILLS)
 
 
 def V_(q, who):
@@ -257,7 +78,7 @@ def V_(q, who):
 
 
 def states(who):
-    I = S_idle if who == "S" else V_idle
+    I = READY if who == "S" else vex_moves.READY
     mk = (lambda **k: S(True, **k)) if who == "S" else (lambda **k: B(**k))
     sw = dict(sw=(0.35, 0.75, 0.55)) if who == "S" else {}
     hit = mk(
@@ -312,24 +133,6 @@ def states(who):
     for n in ("RF", "LF", "RH", "LH"):
         x = airq[n]
         airq[n] = (x[0], x[1], x[2] - 0.18)
-    jump = mk(
-        pel=(0, 0, 0.90),
-        py=-16,
-        pp=8,
-        cp=6,
-        cy=-6,
-        hy=16,
-        RF=(0.14, -0.24, 0.26),
-        LF=(-0.12, 0.20, 0.36),
-        Rp=-40,
-        Lp=-10,
-        Rt=-10,
-        Lt=0,
-        RH=(0.34, 0.06, 1.05),
-        LH=(-0.32, 0.24, 1.20),
-        wind=(0, -0.4, 0.45),
-        **(dict(sw=(0.45, -0.72, 0.35)) if who == "S" else {}),
-    )
     gd = (
         S_guard
         if who == "S"
@@ -354,8 +157,7 @@ def states(who):
         LF=(-0.13, 0.28, 0),
         **(dict(sw=(0.5, 0.6, -0.5)) if who == "S" else {}),
     )
-    chg = MVS["striker"]["breaker"]["w"] if who == "S" else MV["v_heavy2"]["w"]
-    skc = MV["rising_blade"]["w"] if who == "S" else MV["v_palm"]["w"]
+    skc = COIL if who == "S" else MV["v_palm"]["w"]
     burst = mk(
         pel=(0, 0, 0.92),
         pp=-6,
@@ -365,14 +167,18 @@ def states(who):
         LH=(-0.62, 0.10, 1.40),
         **(dict(sw=(0.8, 0.2, 0.5)) if who == "S" else {}),
     )
-    n = 10
     C = {}
-    C["idle"] = dict(step=7, loop=1, f=[(bobq(I, k / n), k / n) for k in range(n)])
-    C["run"] = dict(step=3, loop=1, f=[(run(k / 12, who), k / 12) for k in range(12)])
+    if who == "S":
+        C["idle"] = dict(step=4, loop=1, f=[(idle(t / IDLE_TICKS), t / IDLE_TICKS) for t in range(0, IDLE_TICKS, 4)])
+        steps = RUN_TICKS // 2
+        C["run"] = dict(step=2, loop=1, f=[(run(k / steps, who), k / steps) for k in range(steps)])
     C["guard"] = dict(step=7, loop=1, f=[(bobq(gd, k / 6, 0.5), k / 6) for k in range(6)])
     C["block_stun"] = dict(step=4, loop=0, f=[(lerpq(gd, hit, 0.35), 0.1), (lerpq(gd, hit, 0.18), 0.2)])
-    C["jump"] = dict(step=6, loop=1, f=[(jump, k / 6) for k in range(6)])
-    C["dodge"] = dict(step=2, loop=0, f=[(roll(k / 11, who), k / 11) for k in range(12)])
+    if who == "S":  # a long low dash; away from the enemy he glides back facing them
+        for name, m in (("jump", JUMP), ("land", LAND), ("dodge", DASH), ("dodge_back", DASH_BACK), ("pursuit", LEAP)):
+            C[name] = dict(step=1, loop=0, f=[(at(m, t), t / 60) for t in range(int(sum(m["n"])) + 1)])
+    else:
+        C.update({name: dict(step=step, loop=loop, f=f) for name, (step, loop, f) in vex_moves.basics().items()})
     C["hit_stun"] = dict(
         step=3,
         loop=0,
@@ -387,12 +193,16 @@ def states(who):
         f=[(lerpq(down, up, x), 0.3) for x in (0.15, 0.4, 0.7, 1)]
         + [(lerpq(up, I, x), 0.5) for x in (0.35, 0.7, 1)],
     )
-    C["charging"] = dict(step=4, loop=1, f=[(chg, k / 6) for k in range(6)])
+    if who == "S":  # hers is in vex_moves.py
+        C["charging"] = dict(step=4, loop=1, f=[(AIM, k / 6) for k in range(6)])
     C["skill_charging"] = dict(step=4, loop=1, f=[(skc, k / 6) for k in range(6)])
     C["burst"] = dict(step=6, loop=1, f=[(burst, k / 4) for k in range(4)])
-    C["pursuit"] = dict(
-        step=3, loop=1, f=[(dict(run(0.10, who), wind=(0, -1.2, 0.1)), k / 6) for k in range(6)]
-    )
+    if who == "S":
+        C["guard"] = dict(step=4, loop=1, f=[(guard(t / GUARD_TICKS), t / GUARD_TICKS) for t in range(0, GUARD_TICKS, 4)])
+        for name, m in HURT.items():
+            C[name] = dict(step=1, loop=0, f=[(at(m, t), t / 60) for t in range(int(sum(m["n"])) + 1)])
+    else:
+        C.update({name: dict(step=step, loop=loop, f=f) for name, (step, loop, f) in vex_hurt.clips().items()})
     return C
 
 
@@ -422,7 +232,6 @@ def job(a):
             pal,
             yaw,
             SC,
-            span=5.0 if MVS[kind][mv].get("multi") or "rising" in mv else 4.0,
         )
     poly(im, Bk, ox, oy)
     im.alpha_composite(s, (int(round(ox - sx)), int(round(oy - sy))))

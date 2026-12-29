@@ -14,11 +14,11 @@ All fighters share the same combat rules and controls; they differ in moves, sta
 | action | mouse / keyboard | gamepad |
 |---|---|---|
 | move | WASD (strafe; robot faces the aim) | left stick |
-| aim / camera | mouse (over-the-shoulder, crosshair) | right stick |
+| aim / camera | mouse (raised camera behind the fighter) | right stick |
 | light | LMB | X / RT |
 | heavy | RMB tap; **hold** = power attack | Y |
 | guard | hold Ctrl (or C, mouse back); press while being comboed = burst | LB / LT |
-| dodge | Shift (+ direction): 4.3 m roll, invulnerable frames 1-10 | B |
+| dodge | Shift (+ direction): 4.3 m dash (Vex: roll), invulnerable frames 1-10 | B |
 | jump | Space | A |
 | skills 1–4 | Q E R F (tap; some have a hold version) | D-pad |
 
@@ -28,6 +28,8 @@ All fighters share the same combat rules and controls; they differ in moves, sta
 - **Armor** (from archetype): soaks damage before HP; does not regenerate. (Replaced rage.)
 
 ## Moves (Striker — high-mobility combo assassin)
+How each move looks: [MOVES.md](MOVES.md).
+
 Base damage before archetype (Rushdown ×1.05), back bonus and combo scaling. Frames at 60 Hz.
 
 | input | move | startup/active/recovery | dmg | effect |
@@ -64,14 +66,16 @@ Rushdown archetype. SP 100 (regen 25/s after 0.8 s); dodge and Q share it; a per
 | L L L | v_kick | 9/4/20 (chain from 16) | 150 | stun 26, push 3.5; no skill cancel |
 | R | v_heavy | 12/4/20 (chain from 20) | 180 | turning elbow, super armour |
 | R R | v_heavy2 | 16/4/28 | 220 | double palm, blockstun 26 (guard pressure) |
+| hold R (30 ticks) | v_reach | 14/4/26 | 280 | long palm lunge (hits from 4.4 m away): guard break, knockdown; no armour. Let go early = v_heavy |
 | L R | v_body | 8/3/18 | 150 | body blow, stun 36; skill cancel on hit |
 | L L R | v_knee | 9/4/16 | 170 | rising knee, floaty launch; skill cancel on hit |
 | L L L R | v_heel | 10/5/24 | 200 | spinning heel kick, knockdown away |
 | air L L | v_air1/2 | 6/4/14 | 95/105 | juggle |
-| air R / air L R | v_axe(_a) | 9/4/18 | 160 | axe kick, floor bounce |
+| air R / air L R | v_axe(_a) | 9/4/18 | 160 | swinging kick, floor bounce |
 | Q | v_phase | 1/12/8 | — | dash toward WASD, invulnerable 1-9, 20 SP, flows into L/R; 5 s |
 | E | v_palm | 7/3/16 | 130 | Pulse Palm: hits through super armour, stun 36; 8 s |
-| R | v_blade(_air) | 8/5/22 | 170 | Arm Blade: advancing slash, cancels into a skill on hit; 10 s |
+| R | v_blade | 8/5/22 | 170 | Arm Blade: advancing slash, cancels into a skill on hit; 10 s |
+| air R skill | v_blade_air | 7/5/18 | 170 | Arm Blade in the air: quicker, hangs for a moment; same cooldown |
 | F | v_overdrive | 10/6/22 | 200 | armoured strike + 8 s Overdrive (recovery x1.5 speed, dodge x1.3 speed at half cost); 45 s |
 | F in Overdrive | v_od_finisher | 8/5/26 | 320 | knockdown; ends Overdrive |
 
@@ -80,9 +84,10 @@ Routes (tested): A. L L L · B. L L R, R(skill) · C. perfect dodge, L, E, R · 
 ## Rules
 - Air: one air string per jump — L L, L R (cross slash), a single L or a single R. Air attacks follow the jump arc (normal gravity, no floating); hits ~22 frames apart. After it ends, no more air attacks until landing; you fall and continue the combo from the ground (or with skills). Never lifts the fighter.
 - Strings: a press during a move starts the next move in the string when its chain window opens; hits of a string land ~17-22 frames apart however fast you press (skill cancels and pursuit also wait for the chain window). Chain windows open whether or not the move hit. Strings end; enders have long recovery.
-- Rock-paper-scissors: **guard** beats normal attacks from the front (±70°); **guard break** (power attack) beats guard and staggers 50 ticks; **dodge** (invulnerable frames 1–9) beats everything if timed.
-- Super armour (power attack) ignores stun hits but not launches/knockdowns.
-- Juggles (values in `assets/rules/combat.ron`): every hit on an airborne fighter counts as an air hit. Air hits lift 5 → 3.5 → 2.5 m/s, and launchers on an airborne fighter are capped to that lift. Each air hit adds 10% gravity. The 4th air hit ends the combo: forced hard knockdown, "COMBO END" on the HUD, no hits until they land and get up (invulnerable). The count resets only after they recover. Example: L R, jump, L L L = 5 hits, 115 damage.
+- Rock-paper-scissors: **guard** beats normal attacks from the front (±70°) but roots you to the spot: you can turn, not walk; **guard break** (power attack) beats guard and staggers 50 ticks; **dodge** (invulnerable frames 1–10, Vex 1–9) beats everything if timed.
+- Holding heavy (or a skill with a hold version) roots you to the spot, like guarding: you can turn, not walk. In the air you go on along your jump. A power attack comes out by itself at full charge: Striker 18 ticks, Vex 30.
+- Super armour (Striker's power attack, Vex's R) ignores stun hits but not launches/knockdowns.
+- Juggles (values in `assets/rules/combat.ron`): every hit on an airborne fighter counts as an air hit. Air hits lift 5 → 3.5 → 2.5 m/s, and launchers on an airborne fighter are capped to that lift. Each air hit adds 10% gravity. The 4th air hit ends the combo: forced hard knockdown, "COMBO END" on the HUD, no hits until they land and get up (invulnerable). The count resets only after they recover.
 - Skills: never count toward the air-hit limit, reset it when they hit an airborne fighter (so a full L L L L fits after a skill), can hit after COMBO END, and can cancel the recovery of any normal attack. A skill that connected can flow into a normal attack, and skills marked `cancel_into_skills` (Razor Spin) into another skill. Cooldowns keep each skill to once per combo. No ultimate meter: F is a long cooldown.
 - Tap/hold skills: a skill with a `held` variant waits up to `skill_hold_ticks` (12) — release = tap version, keep holding = hold version.
 - Iaido Rhythm (passive): on moves marked `iaido`, pressing the next attack within 6 ticks after the hit lands = PERFECT cancel, the next move skips 3 startup frames. No meter, no damage bonus.
@@ -97,13 +102,14 @@ Routes (tested): A. L L L · B. L L R, R(skill) · C. perfect dodge, L, E, R · 
 - Air attacks: follow the jump arc (the jump's momentum is kept); you can steer only a little (up to 20% of walk speed), only the first way you push that jump.
 - Each move instance hits each defender once; no friendly fire by default.
 - Practice: refill (F4) restores HP/SP/armor whenever a fighter is idle; KO revives after 2 s.
+- Practice: instant cooldowns (N in the 3D game, off at the start) make every skill ready again at once, for everyone in the match. Stamina costs stay. Only for trying skills out: a skill that cancels into skills (Razor Spin) can then follow itself, so combos have no limit.
 
 ## Feel and depth (values in combat.ron)
 - **Hit stop:** both fighters freeze 2 ticks on a light hit, 3 on a heavy (launch / knockdown / heavy button), 1 per non-final hit of a multi-hit skill, 2 when blocked, 6 on a parry; counter hits +2. The defender shakes.
 - **Presses:** while attacking (or charging, pursuing, frozen) presses wait until the move allows the next action; when a move ends, only presses from its last 8 ticks carry over. While being hit, knocked down or getting up, presses are dropped (except guard for burst and dodge for tech) and nothing carries into the first free tick, so neither side can mash through the end of a combo. Otherwise the buffer is 8 ticks.
 - **Air reach:** ground attacks also hit an airborne target 0.7 m higher than their hitbox.
 - **Burst:** Ctrl while being comboed (3+ hits taken, 50 stamina, once per combo): invulnerable 20 ticks, enemies within 3 m are pushed away (12 m/s, ending ~5.7 m apart) and stunned 24 ticks.
-- **Tech roll:** Shift within the buffer before landing from a launch: roll (dodge) instead of the knockdown; 10 stamina. Not possible on a floor bounce.
+- **Tech roll:** Shift within the buffer before landing from a launch: a dodge instead of the knockdown; 10 stamina. Not possible on a floor bounce.
 - **Counter hit:** hitting a fighter in their attack's startup (or charging): +15% damage, +50% stun, "COUNTER".
 - **Perfect guard (parry):** guard raised (fresh press) within 6 ticks before a blockable hit: no stamina cost, you stay in guard, the attacker staggers 30 ticks (projectiles just fizzle). Guard-break moves can't be parried.
 - **Perfect dodge:** an attack overlaps you in dodge frames 1-6: the attacker freezes 12 ticks and that swing can't hit you; your next attack within 40 ticks starts 3 frames in and is a counter hit.
@@ -115,6 +121,7 @@ Routes (tested): A. L L L · B. L L R, R(skill) · C. perfect dodge, L, E, R · 
 - Input display and frame advantage (who can act first after the last exchange, + = you) above your health bars.
 - F5 record your inputs (relative to the dummy, up to 10 s); F5 again hands it to the dummy, which replays it in a loop; F6 toggles the replay.
 - F7 combo trials for your character (`assets/trials/<robot>.ron`; done steps turn green; CLEAR when finished).
+- P (3D game): move list of your fighter; the fight waits while it is open.
 - F8 / F9 change your / the dummy's character (roster in `assets/robots/roster.ron`).
 - F2 dummy modes now include "Escape": it bursts out after 3 hits and tech-rolls.
 

@@ -6,7 +6,9 @@ import colorsys
 import os
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-lib = ctypes.CDLL(os.path.join(_HERE, "painter.so"))
+# Only drawing sprites needs the painter; tools/figures uses the shapes and poses alone.
+_SO = os.path.join(_HERE, "painter.so")
+lib = ctypes.CDLL(_SO) if os.path.exists(_SO) else None
 P = np.dtype(
     [
         ("type", "i4"),
@@ -61,6 +63,8 @@ def rotv(a, ang):
 
 
 D = np.pi / 180
+STRAND = 6  # hair with this `det` can glow towards its tip; `dv` is how far down the strand the solid ends, 1 is the tip
+HIDDEN = 7  # a solid with this `det` is not drawn: a bone inside a sheet of cloth
 
 
 class Fig:
@@ -69,6 +73,7 @@ class Fig:
     def __init__(s, mats):
         s.p = []
         s.g = 0
+        s.sheets = []  # cloth in one piece, see tools/figures/sheets.py
         s.mats = mats
         s.idx = {m[0]: i for i, m in enumerate(mats)}
 
@@ -138,6 +143,20 @@ def ik(a, b, l1, l2, pole):
     return a + u * x + p * h, b
 
 
+def whole(q):
+    """Turn and shift of the whole figure: somersault, then turn, then tip sideways, all round its middle."""
+    R = (
+        rotv((0, 1, 0), q.get("tip", 0) * D)
+        @ rotv((0, 0, 1), q.get("spin", 0) * D)
+        @ rotv((1, 0, 0), -q.get("flip", 0) * D)
+    )
+    middle = v(0, 0, 0.95)
+    return R, middle - R @ middle + v(q.get("side", 0), q.get("fore", 0), q.get("z", 0))
+
+
+NECK = 0.16  # metres from the neck to the middle of the head
+
+
 def body(q):
     """joints from a pose"""
     J = {}
@@ -166,11 +185,12 @@ def body(q):
         @ rotv((0, 1, 0), q.get("hr", 0) * D)
     )
     J["Rh"] = Rh
-    J["head"] = nk + Rh @ v(0, 0.02, 0.0) + v(0, 0, 0.0) + (Rh @ v(0, 0, 0.16))
+    J["head"] = nk + Rh @ v(0, 0.02, 0.0) + v(0, 0, 0.0) + (Rh @ v(0, 0, q.get("neck", NECK)))
     for s, sg in (("R", 1), ("L", -1)):
         sh = w + Rc @ v(q.get("shw", 0.205) * sg, -0.005, 0.385)
         h = v(*q[s + "H"])
-        e, h = ik(sh, h, 0.295, 0.275, q.get(s + "E", (0.6 * sg, -0.7, -0.6)))
+        upper, lower = q.get("arm", (0.295, 0.275))
+        e, h = ik(sh, h, upper, lower, q.get(s + "E", (0.6 * sg, -0.7, -0.6)))
         J[s + "S"], J[s + "E"], J[s + "H"] = sh, e, h
         hp = pel + Rp @ v(q.get("hpw", 0.10) * sg, 0, -0.03)
         f = v(*q[s + "F"])
@@ -178,6 +198,18 @@ def body(q):
         J[s + "P"], J[s + "K"], J[s + "A"] = hp, kn, f2
         J[s + "T"] = (q.get(s + "t", 0), q.get(s + "p", 0))
     return J
+
+
+LEGS_FACE = (0, 1, 0)  # where shins and thigh plates look; up or back where he lies with the legs in the air
+SHEATH = (0.05, -1, -0.38)  # which way it points from the belt, seen from the hips
+MOUTH = (-0.15, 0.10, 0.06)  # where it hangs on the belt, seen from the hips
+
+
+def sheath(q, J):
+    """Its mouth at the belt, and its directions: side, bow, length."""
+    along = nz(J["Rp"] @ v(*q.get("sheath", SHEATH)))
+    bow = nz(np.cross(along, J["Rp"] @ v(1, 0, 0)))
+    return J["pel"] + J["Rp"] @ v(*q.get("mouth", MOUTH)), np.stack([np.cross(bow, along), bow, along], 1)
 
 
 def cloth(
@@ -237,13 +269,10 @@ def foot(F, J, s, plate, sole, q, toe=None):
         F.box(toe, f(0, 0.118, -0.055), R, (0.043, 0.036, 0.026), 0.018)
 
 
-def hand(F, h, e, m, grip=None):
-    d = nz(h - e)
-    F.grp()
-    F.cap(m, h - d * 0.02, h + d * 0.045, 0.040, 0.042, k=0.02)
+COAT_OPENS = 0.32  # how far the coat parts into two tails, so that the legs show from behind
 
 
-# -------- Striker: slender combat machine. Gunmetal frame, bone armour, oxide-red cloth, long katana.
+# -------- Striker as in the 2D sprites: gunmetal frame, bone armour, oxide-red cloth, long katana. In 3D: striker_look.py.
 def striker(q, t, pal):
     F = Fig(pal)
     J = body(q)
@@ -288,12 +317,15 @@ def striker(q, t, pal):
     F.box("cloth", p(0, 0.0, 0.075), Rp, (0.128, 0.105, 0.036), 0.03)
     F.grp()
     F.box("brass", p(0, 0.108, 0.075), Rp, (0.03, 0.012, 0.03), 0.008)
-    sh = nz(Rp @ v(0.05, -1, -0.38))
-    a = p(-0.15, 0.10, 0.06)
+    a, turned = sheath(q, J)
+    bow, sh = turned[:, 1], turned[:, 2]
     F.grp()
-    F.cap("sheath", a, a + sh * 0.78, 0.021, 0.017)
-    F.cap("brass", a - sh * 0.01, a + sh * 0.03, 0.027, k=0)
-    F.cap("brass", a + sh * 0.76, a + sh * 0.80, 0.022, k=0)
+    # curved like the blade, so the sword fits in it
+    pts = [a + sh * 0.92 * x - bow * 0.088 * (x - x * x) for x in np.linspace(0, 1, 6)]
+    for b, e in zip(pts, pts[1:]):
+        F.cap("sheath", b, e, 0.026, 0.025)
+    F.cap("brass", a - sh * 0.01, a + sh * 0.03, 0.031, k=0)
+    F.cap("brass", pts[-1], pts[-1] + sh * 0.03, 0.028, k=0)
     for sg in (1, -1):
         hpv = J[("R" if sg > 0 else "L") + "K"] - J[("R" if sg > 0 else "L") + "P"]
         u = nz(-hpv * 0.55 + v(0, 0, 0.45) + v(0, 0, 0))
@@ -317,7 +349,11 @@ def striker(q, t, pal):
         F,
         "cloth",
         roots,
-        [Rp @ nz(v(x * 1.2, -0.38, -1)) for x in np.linspace(-0.145, 0.145, 7)],
+        # `part` splits them into a left and a right tail
+        [
+            Rp @ nz(v(x * 1.2 + q.get("part", COAT_OPENS) * (1 if x > 0.01 else -1), -0.38, -1))
+            for x in np.linspace(-0.145, 0.145, 7)
+        ],
         q.get("tail", 0.62),
         0.052,
         wind,
@@ -363,7 +399,8 @@ def striker(q, t, pal):
         F.cap("frame", hp, k, 0.072, 0.05, k=0.03)
         F.cap("frame", k, a, 0.048, 0.034, k=0.03)
         d = nz(k - hp)
-        fw = nz(np.cross(np.cross(d, v(0, 1, 0.25)), d))
+        face = v(*q.get("face", LEGS_FACE))
+        fw = nz(np.cross(np.cross(d, face + v(0, 0, 0.25)), d))
         R = frame(-d, fw)
         F.grp()
         F.box(
@@ -379,7 +416,7 @@ def striker(q, t, pal):
         F.grp()
         F.ell("steel", k + fw * 0.028, R, (0.052, 0.045, 0.06))
         d2 = nz(a - k)
-        fw2 = nz(np.cross(np.cross(d2, v(0, 1, 0.1)), d2))
+        fw2 = nz(np.cross(np.cross(d2, face + v(0, 0, 0.1)), d2))
         R2 = frame(-d2, fw2)
         F.grp()
         F.box(
@@ -392,37 +429,43 @@ def striker(q, t, pal):
         sg = 1 if s == "R" else -1
         S, E, H = J[s + "S"], J[s + "E"], J[s + "H"]
         F.grp()
-        F.cap("frame", S, E, 0.050, 0.038, k=0.02)
-        F.cap("frame", E, H, 0.036, 0.028, k=0.02)
+        F.cap("frame", S, E, 0.062, 0.050, k=0.02)
+        F.cap("frame", E, H, 0.048, 0.036, k=0.02)
         F.grp()
-        F.ell("steel", E, np.eye(3), (0.042, 0.042, 0.042))
+        F.box(
+            "plate",
+            S + (E - S) * 0.54,
+            frame(S - E, Rc @ v(sg, 0.2, 0)),
+            (0.066, 0.064, 0.100),
+            0.030,
+            tp=-0.14,
+            det=1,
+            dv=0.74,
+        )
+        F.grp()
+        F.ell("steel", E, np.eye(3), (0.058, 0.058, 0.058))
         d = nz(H - E)
         out = nz(np.cross(np.cross(d, Rc @ v(sg, -0.2, 0.3)), d))
         R = frame(-d, out)
         F.grp()
         F.box(
-            "plate", E + (H - E) * 0.55 + out * 0.008, R, (0.044, 0.042, 0.10), 0.022, tp=0.20, det=1, dv=0.72
+            "plate", E + (H - E) * 0.50 + out * 0.008, R, (0.060, 0.057, 0.110), 0.026, tp=0.20, det=1, dv=0.72
         )
-        hand(F, H, E, "steel")
-        # shoulder guard: heavy layered plates on the sword side, single cap on the other
-        o = nz(Rc @ v(sg, 0, 0.0))
-        ud = nz((S - E) * 0.55 + Rc @ v(-sg * 0.35, 0, 0.75))
-        R = frame(ud, o)
-        n = 3 if s == "R" else 1
-        for i in range(n):
-            F.grp()
-            F.box(
-                "plate",
-                S + o * (0.045 + 0.010 * i) - ud * (0.0 + 0.062 * i) + ud * 0.025,
-                R,
-                (0.092 - 0.006 * i, 0.026, 0.048),
-                0.016,
-                tp=-0.10,
-                det=1,
-                dv=0.55,
-            )
+        # a closed fist round the grip, with a plate over the knuckles
         F.grp()
-        F.ell("steel", S, np.eye(3), (0.062, 0.062, 0.062))
+        F.box("steel", H + d * 0.008, R, (0.044, 0.046, 0.052), 0.022, k=0.02)
+        F.grp()
+        F.box("plate", H + out * 0.040 - d * 0.004, R, (0.036, 0.014, 0.040), 0.010)
+        # shoulder guard: a round bowl over the joint with a rim round its lower edge, the same on both sides, so the arm
+        # can go anywhere underneath without a corner sticking out
+        R = frame(nz((S - E) * 0.55 + Rc @ v(-sg * 0.35, 0, 0.75)), nz(Rc @ v(sg, 0, 0)))
+        at = lambda out, up: S + R @ v(0, out, up)
+        F.grp()
+        F.ell("plate", at(0.018, 0.014), R, (0.098, 0.082, 0.068), det=3, dv=0.07)
+        F.grp()
+        F.ell("steel", at(0.018, -0.014), R, (0.105, 0.091, 0.028))
+        F.grp()
+        F.ell("frame", S, np.eye(3), (0.066, 0.066, 0.066))
     # head: closed helm, narrow visor, low swept crest
     h = lambda *a: J["head"] + Rh @ v(*a)
     F.grp()
@@ -803,7 +846,7 @@ PAL = {
 FIG = {"striker": striker, "vex": vex}
 
 
-def sprite(kind, q, pal, yaw, S=48, W=150, H=150, oy=None, t=0, tilt=40, ss=4, outline=True, z=0):
+def sprite(kind, q, pal, yaw, S=48, W=150, H=150, oy=None, t=0, tilt=40, ss=4, outline=True):
     pl = PAL[pal]
     F, J = FIG[kind](q, t, pl)
     arr = np.array(F.p)
@@ -811,13 +854,15 @@ def sprite(kind, q, pal, yaw, S=48, W=150, H=150, oy=None, t=0, tilt=40, ss=4, o
     arr = arr[order]
     th = yaw * D
     R = np.array([[np.sin(th), np.cos(th), 0], [-np.cos(th), np.sin(th), 0], [0, 0, 1]])
+    turn, shift = whole(q)
+    R, shift = R @ turn, R @ shift
     arr = arr.copy()  # char right / forward -> world
     for f in ("c", "a", "b", "bc", "n"):
         arr[f] = arr[f] @ R.T
     ax = arr["ax"].reshape(-1, 3, 3) @ R.T
     arr["ax"] = ax.reshape(-1, 9)
     for f in ("c", "a", "b", "bc"):
-        arr[f][:, 2] += z
+        arr[f] += shift
     n = len(pl)
     rn = np.full(n, 6, np.int32)
     rp = np.zeros((n, 8, 4), np.uint8)
@@ -855,10 +900,10 @@ def sprite(kind, q, pal, yaw, S=48, W=150, H=150, oy=None, t=0, tilt=40, ss=4, o
     w2 = lambda a: (
         lambda b: (
             W / 2 + b[0] * S,
-            oy - (b[1] * np.sin(tilt * D) + (b[2] + z) * np.cos(tilt * D)) * S,
-            b[1] * np.cos(tilt * D) - (b[2] + z) * np.sin(tilt * D),
+            oy - (b[1] * np.sin(tilt * D) + b[2] * np.cos(tilt * D)) * S,
+            b[1] * np.cos(tilt * D) - b[2] * np.sin(tilt * D),
         )
-    )(R @ np.asarray(a))
+    )(R @ np.asarray(a) + shift)
     J["px"] = w2
     return out, J
 

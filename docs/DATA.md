@@ -1,0 +1,116 @@
+# Data files
+
+All gameplay numbers live in `assets/` as `.ron` files. They are read when a match starts: in the 3D game press F8 twice after saving. A mistake stops the start with a message: the file and the move, or the line and column for a typing mistake (for `combat.ron` without the file name).
+
+Units: metres, m/s, ticks (60 per second), degrees where the name says so. New numbers are guesses until played: tag them `TODO(tune)`. The code behind this page is `crates/sim/src/data.rs` and `MatchRules` in `crates/sim/src/lib.rs`; if they disagree, the code is right and this page needs fixing.
+
+| file | holds |
+|---|---|
+| `rules/combat.ron` | rules for everyone: combos, juggles, hit stop, parry, burst, archetypes |
+| `robots/roster.ron` | who can be played, their trials and help text |
+| `robots/<id>.ron` | one fighter: stats and moves |
+| `arenas/<id>.ron` | size and starting places |
+| `trials/<id>.ron` | combo exercises |
+| `robots/<id>_anims.ron` | clips for the old Bevy client only; tests still need a line per move |
+
+## A move (`MoveDef`)
+Needed: `id`, `input`, `startup`, `active`, `recovery`, `damage`, `reaction`, `knockback`, `hitbox`, `limb`. Everything else can be left out.
+
+**When it comes out**
+
+| field | meaning | if left out |
+|---|---|---|
+| `input` | `Light`, `Heavy`, `Power` (heavy held), `Skill1` to `Skill4` (Q E R F) | |
+| `after` | the move it follows in a string | starts a string |
+| `air` | only in the air | ground |
+| `held` | this version fires when the skill key is held | tap |
+| `cooldown` | ticks until it can be used again | 0 |
+| `stamina_cost` | can't start without it | 0 |
+
+**Timing.** Tick 1 is the press. It can hit on ticks `startup + 1` to `startup + active`.
+
+| field | meaning | if left out |
+|---|---|---|
+| `startup`, `active`, `recovery` | length of the three parts | |
+| `chain_from` | from this frame the next move of the string can start | 0 = ends the string |
+| `skill_cancel` | recovery into a skill: `Always`, `OnHit`, `Never` | `Always` |
+| `cancel_into_skills` | a skill that hit can go into another skill | no |
+| `flow_normals` | recovery into a light or heavy, hit or not | no |
+| `iaido` | pressing right after it hits speeds up the next move | no |
+
+**What a hit does**
+
+| field | meaning | if left out |
+|---|---|---|
+| `damage` | before archetype, back bonus and combo scaling | |
+| `reaction` | `Stun`, `Launch`, `Knockdown` | |
+| `hitstun`, `blockstun` | ticks the enemy can't act | 0 |
+| `knockback` | `forward` and `up` speed | |
+| `hitbox` | a ball: `forward` and `up` from the feet, `radius` | |
+| `hits` | number of hits spread over `active` | 1 |
+| `finisher` | `damage`, `reaction`, `knockback` of the last hit | like the others |
+| `carry` | the hits before the last take the enemy along | no |
+| `hitstop` | own freeze time | from combat.ron |
+| `guard_break` | breaks guard, can't be parried | no |
+| `pierce_armor` | hits through super armour | no |
+| `floaty` | launched enemies hang longer | no |
+| `ground_bounce` | spikes an airborne enemy into a bounce, once per combo | no |
+| `projectile` | fires instead of hitting: `speed`, `radius`, `lifetime`, `forward`, `up`, `pitch_degrees` | melee |
+| `no_hit` | no hitbox at all, such as a dash | no |
+
+**What the attacker does**
+
+| field | meaning | if left out |
+|---|---|---|
+| `lunge` | forward speed in startup and active | 0 |
+| `active_lunge` | another speed while active | like `lunge` |
+| `vertical` | upward speed when it becomes active | none |
+| `armor` | super armour until the end of active | no |
+| `invuln` | can't be hit on frames 1 to this | 0 |
+| `track_aim` | turns to the aim during startup | yes |
+| `steer` | can be steered while active | no |
+| `dash` | goes where the movement keys point | no |
+| `hang`, `hang_always` | gravity while attacking in the air; not used today (#38) | 1.0, no |
+| `overdrive` | starts the power-up for this many ticks | 0 |
+| `overdrive_finisher` | only during overdrive, ends it | no |
+
+**In the move list (P).** The buttons, damage and cooldown come from the fields above.
+
+| field | meaning | if left out |
+|---|---|---|
+| `name` | what the move is called on screen | empty; a test fails for fighters in the roster |
+| `about` | one line on what it does, without numbers or key names; up to about 60 letters | the same |
+
+`limb` and `swing` only told the old client which arm to move. Any value works.
+
+**Refused when loading:** zero `active`; `hits` more than `active`; `chain_from` past the end; `after` naming a missing move or one without `chain_from`; the same `id` twice; two moves with the same `input`, `after`, `air`, `held` and `overdrive_finisher`; no ground light attack; overdrive moves on a fighter without `overdrive`.
+
+## A fighter (`RobotDef`)
+
+| field | meaning |
+|---|---|
+| `id`, `name`, `archetype` | `Tank`, `Zoner` or `Rushdown` |
+| `max_health`, `max_armor` | leave out to use the archetype's |
+| `max_stamina`, `stamina_regen` (per second), `stamina_delay` (ticks) | |
+| `radius`, `height` | body, for hits and collisions; height at least twice the radius |
+| `walk_speed`, `backpedal`, `turn_rate`, `friction` | `backpedal` multiplies the speed when walking backwards |
+| `jump_velocity`, `gravity`, `air_control`, `air_attack_steer` | |
+| `charge_ticks` | how long heavy is held for the power attack |
+| `charge_walk_speed` | how fast you can walk while holding a power attack or a skill (0 = it holds you on the spot) |
+| `skill_hold_ticks` | the same for skills with a `held` version (12) |
+| `dodge` | `speed`, `ticks`, `invuln_until`, `recovery`, `stamina_cost`, `perfect_refund` |
+| `guard` | `walk_speed` (0 = guarding holds you on the spot), `arc_degrees`, `stamina_per_damage`, `broken_ticks` |
+| `pursuit` | `speed`, `max_ticks`, `stamina_cost`, `range`, `arrive_hop`, `hover_ticks`, `hover_gravity`; leave out for a fighter without one |
+| `overdrive` | `fast_recovery_every` (2 = recovery 1.5x as fast), `dodge_speed`, `dodge_cost` |
+| `knockdown_ticks`, `launch_knockdown_ticks`, `getup_ticks` | |
+| `moves` | the list of moves |
+| `model`, `animations` | old client only |
+
+## Rules for everyone (`MatchRules`)
+Each value is explained by a comment in `assets/rules/combat.ron`, and the behaviour in [SPEC.md](SPEC.md). Lists such as `damage_scaling` go hit by hit, and the last value repeats.
+
+The code has the same numbers as defaults, used only where a match starts without the file (some tests). They are meant to be equal, but one is not: `repeat_damage` is 1.0 / 0.8 / 0.65 / 0.5 in the code and 1.0 / 0.7 / 0.5 / 0.35 in the file. The game uses the file.
+
+## Arena and trials
+- `ArenaDef`: `half_extents` (half the size in x and z), `spawns` with `position` and `yaw`. The game loads only `practice_bay.ron` today. It has four starting places; a new arena for 5v5 needs ten.
+- `TrialDef`: a `name` and `steps`, each with a `label` and the `moves` that count for it.

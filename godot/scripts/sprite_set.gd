@@ -4,6 +4,8 @@ class_name SpriteSet
 
 var pages: Array[Texture2D] = []
 var clips: Dictionary = {}
+## Moves made after the last sprites were drawn show another one: this version only waits to be removed.
+const STAND_INS := {"move/v_reach": "move/v_heavy2"}
 
 
 static func load_for(robot: String) -> SpriteSet:
@@ -17,6 +19,9 @@ static func load_for(robot: String) -> SpriteSet:
 	for page: String in data.pages:
 		result.pages.append(load(folder + page))
 	result.clips = data.clips
+	for move: String in STAND_INS:
+		if data.clips.has(STAND_INS[move]):
+			result.clips[move] = data.clips[STAND_INS[move]]
 	return result
 
 

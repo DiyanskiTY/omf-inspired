@@ -729,14 +729,18 @@ pub(crate) fn integrate(
                     flat = move_towards(flat, target, accel * DT);
                 }
             }
-            FighterState::Guard | FighterState::Charging { .. } => {
+            FighterState::Guard => {
                 body.facing = turn_towards(body.facing, aim, turn);
                 flat = walk(robot.guard.walk_speed, body.facing);
+            }
+            FighterState::Charging { .. } => {
+                body.facing = turn_towards(body.facing, aim, turn);
+                flat = walk(robot.charge_walk_speed, body.facing);
             }
             FighterState::SkillCharging { .. } => {
                 body.facing = turn_towards(body.facing, aim, turn);
                 if body.grounded {
-                    flat = walk(robot.guard.walk_speed, body.facing);
+                    flat = walk(robot.charge_walk_speed, body.facing);
                 }
             }
             FighterState::Pursuit { .. } => {
@@ -1037,10 +1041,17 @@ pub(crate) fn separate_bodies(
 }
 
 /// Stamina regenerates after a short delay; slower while guarding.
-pub(crate) fn regen_meters(mut q: Query<(&Robot, &FighterState, &mut Meters)>) {
+pub(crate) fn regen_meters(
+    mut q: Query<(&Robot, &FighterState, &mut Meters)>,
+    rules: Res<MatchRules>,
+) {
     for (robot, state, mut m) in &mut q {
         for cd in &mut m.cooldowns {
-            *cd = cd.saturating_sub(1);
+            *cd = if rules.instant_cooldowns {
+                0
+            } else {
+                cd.saturating_sub(1)
+            };
         }
         m.overdrive = m.overdrive.saturating_sub(1);
         if m.stamina_delay > 0 {

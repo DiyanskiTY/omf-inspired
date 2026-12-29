@@ -1,37 +1,48 @@
 # omf-inspired
 
-A from-scratch Rust + Bevy 0.19 rewrite inspired by One Must Fall: Battlegrounds. Current slice: **practice mode** — one placeholder robot, one arena, a training dummy.
+A 3D arena fighter for 1v1 up to 5v5, seen from a raised camera behind your fighter. Aim with the mouse, fight with strings, launchers, guard, dodge and four skills. Inspired by One Must Fall: Battlegrounds and ArcheBlade, with our own fighters, moves, art and code. The name is a placeholder.
 
-## Run (Windows)
+**Today:** you against three bots in a test arena. Two fighters, Striker and Vex. No sound, rounds, teams or menus yet. What is proved and what is not: [docs/STATUS.md](docs/STATUS.md).
+
+## Play (Windows)
+Double-click `godot/play_3d.bat`. You need Rust and Godot 4.8, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). The first start takes several minutes.
+
+| | |
+|---|---|
+| move, aim | WASD, mouse |
+| light, heavy | left button, right button (hold = power attack) |
+| guard, dodge, jump | Ctrl, Shift, Space |
+| skills | Q E R F (tap or hold) |
+| bots, reset, change fighter, help | F2, F3, F8, H |
+| skills without waiting, for practice | N |
+
+To try with Striker: L L L L. L R launches. L L Q, then Shift, left button in the air, E, R. Guard or dodge just before a hit lands to turn it around.
+
+## How it is built
+Godot draws the game and reads the keys. All rules are Rust code that runs without any screen, 60 steps a second, the same result every time. The numbers are in text files.
+
 ```
-cargo run
+keys, mouse, bots -> crates/sim (rules) <- assets/*.ron (numbers)
+                          |
+                     godot/rust (bridge)
+                          |
+                     godot/ (picture, camera, HUD)
 ```
-The first build takes a while (Bevy compiles once). `rust-toolchain.toml` pins Rust 1.97.0; rustup installs it automatically.
 
-The new 2D version is being tested in Godot: see [godot/README.md](godot/README.md).
+## Documents
+| to know | read |
+|---|---|
+| what the game is and wants to be | [GDD](docs/GDD.md) |
+| exact rules and numbers | [SPEC](docs/SPEC.md) |
+| what each move looks like | [MOVES](docs/MOVES.md) |
+| the look: colours, figures, effects | [ART](docs/ART.md) |
+| our words for things | [GLOSSARY](GLOSSARY.md) |
+| what works, what is next | [STATUS](docs/STATUS.md), [ROADMAP](docs/ROADMAP.md) |
+| what was decided and why | [DECISIONS](docs/DECISIONS.md), [COMPATIBILITY](docs/COMPATIBILITY.md) |
+| setup, checks, pictures, troubleshooting | [DEVELOPMENT](docs/DEVELOPMENT.md) |
+| how the parts fit together | [ARCHITECTURE](docs/ARCHITECTURE.md), [BRIDGE](docs/BRIDGE.md) |
+| every setting in the data files | [DATA](docs/DATA.md) |
+| what Claude brings along | [CLAUDE.md](CLAUDE.md), [SKILLS](docs/SKILLS.md) |
+| sources and licences | [ASSETS](docs/ASSETS.md) |
 
-## Controls
-| action | mouse / keyboard | gamepad |
-|---|---|---|
-| move | WASD | left stick |
-| aim | mouse (click to capture, Esc to release) | right stick |
-| light attack | LMB | X |
-| heavy attack | RMB (hold = power attack, free) | Y |
-| guard | hold Ctrl | LB |
-| dodge | Shift + direction (after a launch: pursuit dash) | B |
-| jump | Space | A |
-| skills | Q Rising Blade · E Razor Spin · R Sonic Blade · F Blade Storm (tap / hold) | D-pad |
-
-Strings: L L L L · L R (launch) · L L R (sweep) · jump + L L L · jump + R (cross slash).
-Routes: L L Q, Shift, air L, E, R · L L Q, Shift, air L, E, F.
-F11 toggles fullscreen (set `OMF_WINDOWED=1` to start windowed).
-Practice: F1 hitboxes · F2 dummy behaviour (Stand, Guard, Walk, Dodge, Fight back, Escape) · F3 reset · F4 refill · F5 record / F6 replay the dummy · F7 combo trials · H hide help.
-Defence: guard just before a hit = parry · dodge just before a hit = perfect dodge · Ctrl while being comboed = break out · Shift as you land = tech roll.
-
-## Develop
-```
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-cargo fmt --all
-```
-Gameplay numbers are in `assets/robots/striker.ron` (edit and restart). See `docs/` and `CLAUDE.md`.
+Older documents, kept for reference: [the Bevy client](crates/game/README.md), [its models](docs/asset-contract.md), [measurements from recordings](docs/reference-notes.md), [Bevy 0.19 notes](docs/engine-reference/bevy-0.19.md), [first additions list](docs/MODERNIZATION.md), [handover before the 3D decision](handover/HANDOVER.md).

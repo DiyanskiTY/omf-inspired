@@ -6,6 +6,8 @@ MatchRules(
     // Practice: refill HP / armor whenever a fighter is idle (F4 toggles).
     // Stamina is never refilled: it regenerates at its normal pace.
     refill: true,
+    // Practice: skills are ready again at once (N toggles in the 3D game).
+    instant_cooldowns: false,
     revive_ticks: 120,
 
     // Stun gets 8% shorter for each extra hit in a combo, down to 40%.
