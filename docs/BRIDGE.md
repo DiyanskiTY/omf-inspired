@@ -17,7 +17,7 @@ var events = host.take_events()      # sparks, sounds, notes
 
 | call | does |
 |---|---|
-| `start(assets_dir, robots)` | loads the data and starts a match, one robot id per slot. Returns "" or what went wrong |
+| `start(assets_dir, robots, arena)` | loads the data and starts a match, one robot id per slot, in `assets/arenas/<arena>.ron` (`practice_bay` when left out). Returns "" or what went wrong |
 | `set_input(slot, direction, aim_yaw, buttons)` | input for the next tick only |
 | `tick()` | one step of the rules |
 | `fighters()` | everyone, in slot order |
@@ -25,20 +25,23 @@ var events = host.take_events()      # sparks, sounds, notes
 | `take_events()` | what happened since the last call, oldest first. Hits come before notes |
 | `set_dummy_mode(label)`, `next_dummy_mode()` | behaviour of all bots: Stand, Guard, Walk, Dodge, Fight back, Escape (burst / tech) |
 | `set_instant_cooldowns(on)` | practice: skills are ready again at once, for everyone. Survives `reset()`, not `start()` |
+| `set_combo_follow(slot, on)` | whether this fighter's attacks turn to the enemy they are comboing. Off at the start; survives `reset()`, not `start()` |
+| `set_bars_locked(slot, on)` | practice: hits land as always, but health and armor of this fighter stay full. Survives `reset()`, not `start()` |
+| `set_refill(on)` | practice: bars come back whenever a fighter is idle. On at the start; the 3D game switches it off. Survives `reset()`, not `start()` |
 | `reset()` | everyone back to the start with full bars |
 | `arena_half_extents()` | half the arena's size |
 | `move_list(robot)` | for the list on P: `name`, `pursuit` (has the leap after a launch) and `moves`, in the order of the data file. Empty for an unknown robot |
 
 **Input.** `direction` is in the arena (x, z), not on the screen: the camera script turns it. `aim_yaw` in radians, forward = (sin, cos). `buttons` adds up: light 1, heavy 2, jump 4, dodge 8, guard 16, Q 32, E 64, R 128, F 256. Send a button as held for as long as it is held.
 
-**Fighter:** `slot`, `team`, `robot`, `name` · `position`, `prev_position`, `velocity`, `facing`, `grounded` · `state`, `ticks`, `move`, `frame`, `startup`, `active`, `recovery` · `hit_at`, `hit_radius` (0 when it can't hit now) · `invulnerable`, `frozen` (hit stop) · `radius`, `height` · `health`, `armor`, `stamina` (0 to 1), `cooldowns` (ticks), `overdrive` (ticks it still lasts, 0 without) · `combo_hits`, `combo_damage` (the combo they are *taking*).
+**Fighter:** `slot`, `team`, `robot`, `name` · `position`, `prev_position`, `velocity`, `facing`, `grounded` · `state`, `ticks`, `move`, `frame`, `startup`, `active`, `recovery` · `hit_at`, `hit_radius` (0 when it can't hit now) · `invulnerable`, `frozen` (hit stop) · `radius`, `height` · `health`, `armor`, `stamina` (0 to 1), `locked` (health and armor stay full), `cooldowns` (ticks), `overdrive` (ticks it still lasts, 0 without) · `combo_hits`, `combo_damage` (the combo they are *taking*), `combo_target` (slot of the enemy their *own* combo is on, -1 = nobody).
 
 **Projectile:** `owner` (slot), `team`, `position`, `prev_position`, `velocity`, `radius`, `ticks_left`.
 
 **State:** free, guard, charging, attack, skill_charging, pursuit, dodge, block_stun, guard_broken, hit_stun, launched, knockdown, get_up, burst, knocked_out.
 
-**Hit event:** `kind` "hit", `attacker`, `defender`, `move`, `damage`, `position`, `blocked`, `heavy`, `counter`, `parried`, `combo_end`.
-**Note event:** `kind` "note", `slot`, `position`, `note`: Parry, Perfect dodge, Break out, Tech, Wall bounce, Floor bounce.
+**Hit event:** `kind` "hit", `attacker`, `defender`, `move`, `damage`, `position`, `blocked`, `heavy`, `counter`, `combo_end`, `guard_broken`, `knocked_out`.
+**Note event:** `kind` "note", `slot`, `position`, `note`: Perfect dodge, Break out, Tech, Wall bounce, Floor bounce. Break out also has `reach`, how far it pushes in metres.
 
 **Move in the move list:** `id`, `name`, `about` · `presses` (from the start of its string: light, heavy, power, skill1 to skill4), `skill`, `air`, `held`, `again` (only during overdrive) · `damage` (all hits together, with the archetype, before combo scaling), `cooldown` (ticks).
 
@@ -50,6 +53,6 @@ var events = host.take_events()      # sparks, sounds, notes
 
 ## Limits today
 - Slot 0 is the only fighter steered from Godot; all others are bots, all on team 1.
-- One arena, always practice rules (bars refill, knocked out fighters come back).
+- Always practice rules (knocked out fighters come back after 2 seconds).
 - A perfect cancel (PERFECT) is not passed on.
-- `set_dummy_mode`, `set_instant_cooldowns` and `reset` write into the rules directly. Fine on one computer, wrong for online play: they must become inputs or messages first.
+- `set_dummy_mode`, `set_instant_cooldowns`, `set_combo_follow`, `set_bars_locked`, `set_refill` and `reset` write into the rules directly. Fine on one computer, wrong for online play: they must become inputs or messages first.

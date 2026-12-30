@@ -5,16 +5,16 @@ The order of work, from [DECISIONS](DECISIONS.md) #53 and #55. What works today 
 ## Now: the 3D version
 | | step | done when | skills |
 |---|---|---|---|
-| 1 | **Owner plays the 3D test**: camera distance, tilt, mouse speed (shown on screen), aim help on or off, attacks from off screen, Striker's moves | the numbers they like are in `chase_camera.gd` | `game-feel` |
+| 1 | **Owner plays the 3D test**: camera distance, tilt, mouse speed (shown on screen), wider swings (#76), combos with your own aim or following the enemy (T, #78), attacks from off screen, Striker's moves | the numbers they like are in `chase_camera.gd` | `game-feel` |
 | 2 | **Vex in 3D**, in steps, and the owner plays each one before the next: body and basics, strings on the ground, strings in the air, skills with the Overdrive look, guard and being hit, then checks and speed. **All six steps are done**; what was drawn again and not played since is in [STATUS.md](STATUS.md). What each move should look like: [MOVES.md](MOVES.md). | `figure_test.gd` passes for her too, and the owner likes her | `omf-new-fighter` |
-| 3 | **Arena in 3D**: floor, walls, skyline | the wall behind the camera never blocks the view, ten fighters still run smoothly | `godot-3d-essentials`, `camera-systems` |
-| 4 | **Bars, arrows, effects**: health bars that push apart, sparks, Sonic Blade | hazards and floor are dimmer than attacks, a fight of ten stays readable in pictures | `particles-vfx`, `godot-shaders`, `auditing-game-screen-readability` |
+| 3 | **Arena in 3D**: floor, walls, skyline. **Built**: Orbit (#72), 60 x 60 m since the owner found it too small (#73) | the wall behind the camera never blocks the view, ten fighters still run smoothly | `godot-3d-essentials`, `camera-systems` |
+| 4 | **Bars, arrows, effects**: health bars that push apart, sparks, Sonic Blade. **Built** (#74), the owner has not played it yet; hazards don't exist yet | hazards and floor are dimmer than attacks, a fight of ten stays readable in pictures | `particles-vfx`, `godot-shaders`, `auditing-game-screen-readability` |
 | 5 | **Remove the 2D version** | 3D has everything it had; owner says yes | |
 
 ## Then: a real match
 | | step | done when | skills |
 |---|---|---|---|
-| 6 | **Teams and rounds**: choose teams (today everyone but slot 0 is on one team), ten starting places (the arena has four), rounds, knockout. **Owner** answers the questions in [GDD.md](GDD.md) first | a 1v1 and a 3v3 can be won and lost, tested in `crates/sim` | `tdd`, `game-ui-ux` |
+| 6 | **Teams and rounds**: choose teams (today everyone but slot 0 is on one team), rounds, knockout. **Owner** answers the questions in [GDD.md](GDD.md) first | a 1v1 and a 3v3 can be won and lost, tested in `crates/sim` | `tdd`, `game-ui-ux` |
 | 7 | **Hazards.** Which kinds: owner | each can be seen coming and is tested | |
 
 ## After that, order open

@@ -6,7 +6,7 @@ use crate::data::{AttackInput, Reaction};
 use crate::fighter::*;
 use crate::input::{Buttons, ControlInput, INPUT_BUFFER_TICKS};
 
-const SKILL_BUTTONS: [Buttons; 4] = [
+pub(crate) const SKILL_BUTTONS: [Buttons; 4] = [
     Buttons::SKILL1,
     Buttons::SKILL2,
     Buttons::SKILL3,
@@ -21,11 +21,121 @@ pub(crate) fn begin_tick(mut q: Query<&mut Body>) {
     }
 }
 
+type FocusData<'a> = (
+    &'a PlayerSlot,
+    &'a Team,
+    &'a Robot,
+    &'a Body,
+    &'a FighterState,
+    &'a ControlInput,
+    &'a LastHit,
+    &'a mut ComboFocus,
+);
+
+/// Finds out whom each fighter is comboing (see `ComboFocus`). It starts with
+/// a clean hit, lasts while that enemy can't act, and moves to somebody else
+/// only when the player clearly turns the aim to them. Switched off, it is
+/// simply whoever of the combo is closest to the aim.
+pub(crate) fn follow_combo(
+    mut q: Query<FocusData>,
+    everyone: Query<(&PlayerSlot, &Team, &Body, &FighterState, &ComboTaken)>,
+    rules: Res<MatchRules>,
+    tick: Res<SimTick>,
+) {
+    let mut seen: Vec<_> = everyone.iter().collect();
+    seen.sort_by_key(|s| *s.0);
+
+    for (me, team, robot, body, state, input, last_hit, mut focus) in &mut q {
+        focus.way = None;
+        let aim = input.current.aim();
+        // Degrees between the aim and somebody.
+        let off_aim = |at: Vec3| {
+            yaw_towards(body.position, at)
+                .map_or(0.0, |yaw| angle_diff(yaw, aim).abs().to_degrees())
+        };
+        // Enemies who can't act and have been hit by this fighter in this combo.
+        let comboed = |(_, _, _, s, combo): &(_, _, _, &FighterState, &ComboTaken)| {
+            matches!(
+                s,
+                FighterState::HitStun { .. }
+                    | FighterState::Launched { .. }
+                    | FighterState::GuardBroken { .. }
+            ) && combo.uses.iter().any(|u| u.count > 0 && u.slot == me.0)
+        };
+        let closest_to_aim = || {
+            seen.iter().filter(|s| comboed(s)).min_by(|a, b| {
+                off_aim(a.2.position)
+                    .total_cmp(&off_aim(b.2.position))
+                    .then(a.0.cmp(b.0))
+            })
+        };
+        if !focus.on {
+            focus.target = closest_to_aim().map(|t| *t.0);
+            continue;
+        }
+
+        let just_hit = last_hit.0.is_some_and(|(_, when)| when + 1 == tick.0);
+        if just_hit {
+            focus.aim_at_hit = aim;
+        }
+        let held = focus.target;
+        let swinging = state
+            .current_move(&robot.0)
+            .is_some_and(|(m, frame)| !m.in_recovery(frame));
+        // A swing on its way goes on to them even if they recover meanwhile,
+        // and a dash inside a string hands them on to the attack after it.
+        let on_the_way = swinging || state.current_move(&robot.0).is_some_and(|(m, _)| m.no_hit);
+        let mut target = seen.iter().find(|s| {
+            Some(*s.0) == held
+                && (comboed(s)
+                    || on_the_way
+                        && matches!(
+                            s.3,
+                            FighterState::Free
+                                | FighterState::Guard
+                                | FighterState::BlockStun { .. }
+                        ))
+        });
+        // Between attacks: has the player turned to somebody else?
+        let turned = angle_diff(aim, focus.aim_at_hit).abs().to_degrees();
+        if let Some(t) = target
+            && !swinging
+            && turned >= rules.combo_switch_turn
+            && seen.iter().any(|s| {
+                let off = off_aim(s.2.position);
+                s.1 != team
+                    && s.0 != t.0
+                    && !matches!(s.3, FighterState::KnockedOut { .. })
+                    && s.2.position.distance(body.position) <= rules.combo_switch_range
+                    && off <= rules.combo_switch_aim
+                    && off < off_aim(t.2.position)
+            })
+        {
+            target = None;
+        } else if target.is_none() && just_hit {
+            target = closest_to_aim();
+        }
+        focus.target = target.map(|t| *t.0);
+        focus.way = target.map(|t| {
+            let d = t.2.position - body.position;
+            let distance = Vec2::new(d.x, d.z).length();
+            // Right above or below them there is no way to turn.
+            let yaw = if distance < robot.0.radius * 0.5 {
+                body.facing
+            } else {
+                d.x.atan2(d.z)
+            };
+            (yaw, distance)
+        });
+    }
+}
+
 type ActData<'a> = (
     &'a PlayerSlot,
     &'a Team,
     &'a Robot,
     &'a LastHit,
+    &'a ComboFocus,
     &'a mut Meters,
     &'a mut Body,
     &'a mut FighterState,
@@ -50,7 +160,7 @@ pub(crate) fn act(
 ) {
     let mut seen: Vec<Seen> = q
         .iter()
-        .map(|(slot, _, _, _, _, body, state, ..)| Seen {
+        .map(|(slot, _, _, _, _, _, body, state, ..)| Seen {
             slot: *slot,
             position: body.position,
             state: *state,
@@ -66,6 +176,7 @@ pub(crate) fn act(
         team,
         robot,
         last_hit,
+        focus,
         mut meters,
         mut body,
         mut state,
@@ -84,11 +195,6 @@ pub(crate) fn act(
             continue;
         }
         tempo.counter_window = tempo.counter_window.saturating_sub(1);
-        tempo.guard_held = if input.held(Buttons::GUARD) {
-            tempo.guard_held.saturating_add(1)
-        } else {
-            0
-        };
         if !matches!(*state, FighterState::Dodge { .. }) {
             tempo.dodge_perfected = false;
         }
@@ -285,7 +391,6 @@ pub(crate) fn act(
 
         // 3. Decide what to do this tick.
         let buffered = input.buffered;
-        let aim = input.current.aim();
         let air = !body.grounded;
         let mut start: Option<usize> = None;
         let mut chained = false;
@@ -299,15 +404,21 @@ pub(crate) fn act(
             }
         );
 
-        // Aerial pursuit target, if a dash now would chase someone.
+        // Aerial pursuit target, if a dash now would chase someone: the enemy
+        // of the combo, or else the last one hit.
         let pursuit_target = robot.pursuit.and_then(|p| {
-            let (target, when) = last_hit.0?;
-            let t = find(target)?;
+            let (last, when) = last_hit.0?;
             let fresh = tick.0.saturating_sub(when) <= rules.pursuit_window as u64;
-            let launched = matches!(t.state, FighterState::Launched { .. }) && !t.grounded;
-            let near = t.position.distance(body.position) <= p.range;
             let affordable = meters.stamina >= p.stamina_cost as f32;
-            (fresh && launched && near && affordable).then_some((target, p))
+            let within_reach = |target: PlayerSlot| {
+                find(target).is_some_and(|t| {
+                    matches!(t.state, FighterState::Launched { .. })
+                        && !t.grounded
+                        && t.position.distance(body.position) <= p.range
+                })
+            };
+            let target = focus.target.filter(|t| within_reach(*t)).unwrap_or(last);
+            (fresh && affordable && within_reach(target)).then_some((target, p))
         });
         let pursue = buffered.contains(Buttons::DODGE) && pursuit_target.is_some();
 
@@ -517,7 +628,7 @@ pub(crate) fn act(
         if let Some(index) = start {
             let mv = &robot.moves[index];
             if mv.track_aim && !mv.dash {
-                body.facing = aim;
+                body.facing = focus.aim(&input.current, follow_reach(mv, &rules));
             }
             if mv.dash {
                 // Dash along the movement keys (or straight ahead).
@@ -582,6 +693,7 @@ pub(crate) fn act(
                 chained,
                 suspended,
                 hit_frame: 0,
+                struck: 0,
             };
         }
 
@@ -590,7 +702,7 @@ pub(crate) fn act(
 
     // Bursts push nearby enemies away and stun them.
     for (b_slot, b_team, b_pos) in bursts {
-        for (slot, team, robot, _, _, mut body, mut state, _, mut tempo, _) in &mut q {
+        for (slot, team, robot, _, _, _, mut body, mut state, _, mut tempo, _) in &mut q {
             if *slot == b_slot || *team == b_team || state.is_invulnerable(&robot.0) {
                 continue;
             }
@@ -608,6 +720,11 @@ pub(crate) fn act(
             };
         }
     }
+}
+
+/// How far away an attack still turns to the enemy of the combo.
+fn follow_reach(mv: &crate::MoveDef, rules: &MatchRules) -> f32 {
+    rules.combo_follow_range.max(mv.flight())
 }
 
 /// Being hit, knocked down or getting up: no attacks can be buffered.
@@ -681,6 +798,7 @@ type MoveData<'a> = (
     &'a mut ComboTaken,
     &'a mut Meters,
     &'a Tempo,
+    &'a ComboFocus,
     &'a mut Body,
     &'a mut FighterState,
 );
@@ -693,7 +811,8 @@ pub(crate) fn integrate(
     mut notes: MessageWriter<CombatNote>,
 ) {
     let (hx, hz) = arena.0.half_extents;
-    for (slot, robot, mut input, mut combo, mut meters, tempo, mut body, mut state) in &mut q {
+    for (slot, robot, mut input, mut combo, mut meters, tempo, focus, mut body, mut state) in &mut q
+    {
         let robot = &robot.0;
         if tempo.frozen {
             continue; // hit stop
@@ -707,7 +826,16 @@ pub(crate) fn integrate(
             });
         };
         let stick = input.current.direction();
-        let aim = input.current.aim();
+        // In a combo you face the enemy you are hitting; a guard goes where
+        // you really aim, to stop somebody else.
+        let reach = state
+            .current_move(robot)
+            .map_or(rules.combo_follow_range, |(mv, _)| follow_reach(mv, &rules));
+        let aim = if state.is_guarding() {
+            input.current.aim()
+        } else {
+            focus.aim(&input.current, reach)
+        };
         let mut flat = Vec2::new(body.velocity.x, body.velocity.z);
         let friction = robot.friction * DT;
         let turn = robot.turn_rate * DT;
@@ -1166,9 +1294,9 @@ pub(crate) fn resolve_hits(
 
     let mut pending = Vec::new();
     for (a_slot, a_e, a_team, a_robot, a_body, a_state, _) in &fighters {
-        let Some((center, radius)) = active_hitbox(a_body, a_state, a_robot) else {
+        if active_hitbox(a_body, a_state, a_robot).is_none() {
             continue;
-        };
+        }
         let FighterState::Attack {
             move_index,
             hit_mask,
@@ -1193,6 +1321,11 @@ pub(crate) fn resolve_hits(
             {
                 continue;
             }
+            // A wide swing comes round to each of them (`HitboxDef::arc`).
+            let Some((center, radius)) = hitbox_towards(a_body, a_state, a_robot, d_body.position)
+            else {
+                continue;
+            };
             let capsule = hurt_capsule(d_body, d_robot);
             // Ground attacks reach a bit higher against airborne targets.
             let ground_move = a_state.current_move(a_robot).is_some_and(|(m, _)| !m.air);
@@ -1336,13 +1469,17 @@ pub(crate) fn resolve_hits(
                     connected,
                     frame: f,
                     hit_frame,
+                    struck,
                     ..
                 } = &mut *state
                 {
-                    *hit_mask |= 1u16 << hit.defender_slot.0.min(15);
+                    let bit = 1u16 << hit.defender_slot.0.min(15);
+                    *hit_mask |= bit;
                     *connected = true;
                     frame = *f;
-                    new_use = *hit_frame == 0;
+                    // One use of the move for each fighter it hits.
+                    new_use = *struck & bit == 0;
+                    *struck |= bit;
                     if *hit_frame == 0 {
                         *hit_frame = *f;
                     }
@@ -1409,7 +1546,6 @@ pub(crate) fn resolve_hits(
         let mut armored = false;
         let mut dealt = 0;
         let mut combo_end = false;
-        let mut parried = false;
         // Counter hit: caught in their own attack's startup (or a reward).
         let counter = reward_counter
             || match *state {
@@ -1430,19 +1566,7 @@ pub(crate) fn resolve_hits(
             rules.hitstop_light
         });
 
-        if state.is_guarding()
-            && facing_attacker
-            && !mv.guard_break
-            && (1..=rules.parry_window).contains(&tempo.guard_held)
-        {
-            // Perfect guard: no cost, back to guard at once; the attacker
-            // staggers (projectiles just fizzle).
-            blocked = true;
-            parried = true;
-            *state = FighterState::Guard;
-            body.velocity = Vec3::ZERO;
-            hitstop = rules.hitstop_parry;
-        } else if state.is_guarding() && facing_attacker && !mv.guard_break {
+        if state.is_guarding() && facing_attacker && !mv.guard_break {
             hitstop = rules.hitstop_block;
             // Blocked: no damage, blockstun, stamina drain.
             blocked = true;
@@ -1512,8 +1636,10 @@ pub(crate) fn resolve_hits(
             // A floaty launch keeps floating for the rest of the juggle.
             let floaty = mv.floaty || matches!(*state, FighterState::Launched { floaty: true, .. });
             // Armor soaks damage before health.
-            let to_health = meters.absorb(dealt);
-            health.current = (health.current - to_health).max(0);
+            if !health.locked {
+                let to_health = meters.absorb(dealt);
+                health.current = (health.current - to_health).max(0);
+            }
 
             let scale = (1.0 - rules.hitstun_decay * (combo.hits.saturating_sub(1)) as f32)
                 .max(rules.min_hitstun_scale)
@@ -1603,25 +1729,10 @@ pub(crate) fn resolve_hits(
         let (combo_hits, combo_damage) = (combo.hits, combo.damage);
         // Hit stop: both freeze (a projectile's owner doesn't).
         tempo.hitstop = tempo.hitstop.max(hitstop);
-        let defender_pos = body.position;
         if hit.projectile.is_none()
-            && let Ok((_, _, _, a_robot, _, mut a_state, .., mut a_tempo)) = q.get_mut(hit.attacker)
+            && let Ok((.., mut a_tempo)) = q.get_mut(hit.attacker)
         {
             a_tempo.hitstop = a_tempo.hitstop.max(hitstop);
-            if parried {
-                *a_state = FighterState::GuardBroken {
-                    remaining: rules.parry_stagger,
-                };
-                let _ = a_robot;
-            }
-        }
-        if parried {
-            notes.write(CombatNote {
-                tick: tick.0,
-                slot: hit.defender_slot,
-                kind: NoteKind::Parry,
-                position: defender_pos,
-            });
         }
 
         hits_out.write(HitLanded {
@@ -1643,7 +1754,6 @@ pub(crate) fn resolve_hits(
             combo_end,
             knocked_out,
             counter: counter && !blocked,
-            parried,
         });
     }
 }
@@ -1667,6 +1777,7 @@ pub(crate) fn practice_rules(
         match *state {
             FighterState::KnockedOut { ticks } if ticks >= rules.revive_ticks => {
                 health.current = health.max;
+                meters.armor = meters.max_armor;
                 *state = FighterState::GetUp {
                     remaining: robot.0.getup_ticks,
                 };

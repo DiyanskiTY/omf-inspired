@@ -21,8 +21,8 @@ About 20 seconds when little changed, several minutes after a clean build. `-Onl
 | check | proves | does not prove |
 |---|---|---|
 | rules tests | frame data, combos, damage limits, no infinites, same seed = same fight | that Godot shows it |
-| godot 3D test | camera, aim help, keys and mouse by simulated events, combos through the real rules | how it feels by hand |
-| godot figure test | each drawn move has the length the rules give it, blade in front while it hits, feet on the floor | that it looks good |
+| godot 3D test | camera, the arena never in its way, combos that hold with the view turned away, keys and mouse by simulated events, combos through the real rules | how it feels by hand |
+| godot figure test | each drawn move has the length the rules give it, blade in front while it hits, whoever a blade passes through in front is hit, feet on the floor | that it looks good |
 | godot 2D test | the older 2D version still plays | anything in 3D |
 
 "bridge build" fails with "access denied" when the game or the Godot editor is open: ask the owner to close it. Never stop a program you did not start.
@@ -35,7 +35,7 @@ Tests alone once missed a sliding run, so anything visible gets looked at in rea
 godot --path godot --fixed-fps 60 -s res://tests/look.gd -- "lmb lmb q"
 ```
 
-Saves one sheet with a picture every 3 ticks to `target/look/`, and prints the tick, move and enemy state of each picture. Presses: `lmb rmb q e r f shift space ctrl`, `q*20` holds, a number waits. Options: `--robot=vex --enemy=vex --front --far --every=2`, `--go=w` (or a, s, d) to hold a direction, for runs and dashes, and to see someone get hit `--foe` (the enemy, from your camera) or `--hurt` (from behind the enemy, as if it happened to you), with `--bots=Guard` when they should block. `godot` here is `Godot_v4.8-stable_win64_console.exe` from the `GODOT` variable or the default in `godot/play.bat`.
+Saves one sheet with a picture every 3 ticks to `target/look/`, and prints the tick, move and enemy state of each picture. Presses: `lmb rmb q e r f shift space ctrl`, `q*20` holds, a number waits. Options: `--robot=vex --enemy=vex --front --far --every=2`, `--go=w` (or a, s, d) to hold a direction, for runs and dashes, and to see someone get hit `--foe` (the enemy, from your camera) or `--hurt` (from behind the enemy, as if it happened to you), with `--bots=Guard` when they should block. `--beside=60` puts the enemy to the side of your aim, `--off=90` looks away from them after the first hit, `--follow` switches on that combos follow the enemy (T), `--enemy=striker,vex` brings several. `godot` here is `Godot_v4.8-stable_win64_console.exe` from the `GODOT` variable or the default in `godot/play.bat`.
 
 Judge the sheet as a player would: can you tell what the move is from behind, does the blade leave the body's outline, does the wind-up show, does the enemy react the right way.
 

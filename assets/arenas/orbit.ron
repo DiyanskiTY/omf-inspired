@@ -1,0 +1,20 @@
+// "Orbit" (our own design), the arena of the 3D game. Square, flat, walled.
+// Another size: change half_extents, then paint the floor again (tools/arenas/orbit.py) and import.
+ArenaDef(
+    id: "orbit",
+    name: "Orbit",
+    half_extents: (30.0, 30.0), // TODO(tune)
+    spawns: [
+        (position: (0.0, 0.0, -4.0), yaw: 0.0),
+        (position: (0.0, 0.0, 4.0), yaw: 3.14159265),
+        (position: (-4.0, 0.0, 0.0), yaw: 1.5707963),
+        (position: (4.0, 0.0, 0.0), yaw: -1.5707963),
+        // Up to nine bots: two more rows, all of them looking at the first place.
+        (position: (-4.0, 0.0, 7.0), yaw: 2.7928),
+        (position: (4.0, 0.0, 7.0), yaw: -2.7928),
+        (position: (-8.0, 0.0, 3.0), yaw: 2.2896),
+        (position: (8.0, 0.0, 3.0), yaw: -2.2896),
+        (position: (-2.0, 0.0, 10.0), yaw: 2.9997),
+        (position: (2.0, 0.0, 10.0), yaw: -2.9997),
+    ],
+)

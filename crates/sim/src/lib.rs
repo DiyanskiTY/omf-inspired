@@ -123,16 +123,26 @@ pub struct MatchRules {
 
     /// Hit stop (both fighters freeze) in ticks: light hits, heavy hits
     /// (launch / knockdown / heavy button), each non-final hit of a multi-hit
-    /// move, blocked hits, parries. Counter hits add `hitstop_counter_bonus`.
+    /// move, blocked hits. Counter hits add `hitstop_counter_bonus`.
     pub hitstop_light: u16,
     pub hitstop_heavy: u16,
     pub hitstop_multi: u16,
     pub hitstop_block: u16,
-    pub hitstop_parry: u16,
     pub hitstop_counter_bonus: u16,
 
     /// Ground attacks also reach an airborne target this much higher (m).
     pub air_reach: f32,
+
+    /// In a combo your attacks turn to the enemy you are hitting while they
+    /// are within this many metres (a projectile: as far as it flies).
+    pub combo_follow_range: f32,
+    /// You pick another enemy by turning the aim this many degrees since your
+    /// last hit...
+    pub combo_switch_turn: f32,
+    /// ...to within this many degrees of one...
+    pub combo_switch_aim: f32,
+    /// ...at most this many metres away.
+    pub combo_switch_range: f32,
 
     /// Burst (press guard while being comboed): needs this many hits taken,
     /// costs stamina, once per combo. Invulnerable for `burst_ticks`; enemies
@@ -151,10 +161,6 @@ pub struct MatchRules {
     pub counter_damage: f32,
     pub counter_hitstun: f32,
 
-    /// Perfect guard (parry): guard raised within this many ticks before
-    /// the hit. The attacker staggers for `parry_stagger` ticks.
-    pub parry_window: u16,
-    pub parry_stagger: u16,
     /// Perfect dodge: an attack would have hit within the first this-many
     /// dodge frames. The attacker freezes, and your next attack within
     /// `perfect_dodge_window` ticks starts faster and counter-hits.
@@ -172,6 +178,41 @@ pub struct MatchRules {
     pub wall_bounce_keep: f32,
     /// Ground bounce lift (moves marked `ground_bounce`).
     pub ground_bounce_lift: f32,
+
+    /// How bots that fight back use their skills.
+    pub bots: BotRules,
+}
+
+/// How often a bot that fights back uses its skills. Chances in percent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct BotRules {
+    /// It thinks of opening with a skill every so many ticks (at the least
+    /// half as many)...
+    pub skill_every: u16,
+    /// ...and does it this often, if one is ready and reaches...
+    pub skill_chance: u32,
+    /// ...or this often, while the enemy is too far away for a string.
+    pub far_skill_chance: u32,
+    /// Holds the key, for the other version of the skill.
+    pub hold_chance: u32,
+    /// Ends a string that hits with a skill.
+    pub string_skill_chance: u32,
+    /// Goes from a skill that hits into another one, where the rules let it.
+    pub skill_to_skill_chance: u32,
+}
+
+impl Default for BotRules {
+    fn default() -> Self {
+        Self {
+            skill_every: 60,
+            skill_chance: 35,
+            far_skill_chance: 75,
+            hold_chance: 35,
+            string_skill_chance: 35,
+            skill_to_skill_chance: 50,
+        }
+    }
 }
 
 impl Default for MatchRules {
@@ -206,9 +247,12 @@ impl Default for MatchRules {
             hitstop_heavy: 3,
             hitstop_multi: 1,
             hitstop_block: 2,
-            hitstop_parry: 6,
             hitstop_counter_bonus: 2,
             air_reach: 0.7,
+            combo_follow_range: 5.0,
+            combo_switch_turn: 30.0,
+            combo_switch_aim: 20.0,
+            combo_switch_range: 4.0,
             burst_min_hits: 3,
             burst_stamina: 50.0,
             burst_ticks: 20,
@@ -218,8 +262,6 @@ impl Default for MatchRules {
             tech_stamina: 10.0,
             counter_damage: 1.15,
             counter_hitstun: 1.5,
-            parry_window: 6,
-            parry_stagger: 30,
             perfect_dodge_frames: 6,
             perfect_dodge_freeze: 12,
             perfect_dodge_window: 40,
@@ -228,6 +270,7 @@ impl Default for MatchRules {
             wall_bounce_lift: 5.0,
             wall_bounce_keep: 0.4,
             ground_bounce_lift: 6.0,
+            bots: BotRules::default(),
             archetypes: vec![
                 ArchetypeStats {
                     archetype: Archetype::Tank,
@@ -326,8 +369,6 @@ impl SimRng {
 /// Notable combat moments for presentation (HUD notes, effects).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoteKind {
-    /// Perfect guard.
-    Parry,
     PerfectDodge,
     Burst,
     Tech,
@@ -335,11 +376,11 @@ pub enum NoteKind {
     GroundBounce,
 }
 
-/// Sent for parries, perfect dodges, bursts, techs and bounces.
+/// Sent for perfect dodges, bursts, techs and bounces.
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct CombatNote {
     pub tick: u64,
-    /// The fighter it happened to (the parrier, dodger, burster, bouncer...).
+    /// The fighter it happened to (the dodger, burster, bouncer...).
     pub slot: PlayerSlot,
     pub kind: NoteKind,
     pub position: Vec3,
@@ -378,8 +419,6 @@ pub struct HitLanded {
     pub knocked_out: bool,
     /// Hit them during their attack's startup (or after a perfect dodge).
     pub counter: bool,
-    /// Perfect-guarded: no damage, the attacker staggers.
-    pub parried: bool,
 }
 
 pub struct SimPlugin;
@@ -407,7 +446,7 @@ impl Plugin for SimPlugin {
             .add_systems(SimSchedule, bot::drive_bots.in_set(SimSet::Input))
             .add_systems(
                 SimSchedule,
-                (systems::begin_tick, systems::act)
+                (systems::begin_tick, systems::follow_combo, systems::act)
                     .chain()
                     .in_set(SimSet::Act),
             )

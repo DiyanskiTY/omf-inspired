@@ -5,6 +5,8 @@
 // guard-break / dodge, stamina (SP) and armor. Units: metres, m/s, ticks at
 // 60 Hz. Damage is the neutral baseline; the archetype multiplier
 // (combat.ron) applies on top. Every number is PROVISIONAL: TODO(tune).
+// hitbox arc: how far a swing also hits to each side, in degrees, about as
+// wide as the sword is drawn; it never reaches further ahead for it.
 //
 // Combo routes it is built around (see docs/SPEC.md):
 //   1. L L Q, jump/pursue, air L, R                    ~ basic launcher route
@@ -59,7 +61,7 @@ RobotDef(
             startup: 7, active: 3, recovery: 16, chain_from: 18,
             damage: 140, reaction: Stun, hitstun: 26, blockstun: 14,
             knockback: (forward: 2.0, up: 0.0), lunge: 2.5,
-            hitbox: (forward: 1.3, up: 1.4, radius: 0.5),
+            hitbox: (forward: 1.3, up: 1.4, radius: 0.5, arc: 45),
             limb: RightArm, swing: Thrust, iaido: true,
         ),
         MoveDef(
@@ -68,7 +70,7 @@ RobotDef(
             startup: 7, active: 3, recovery: 18, chain_from: 18,
             damage: 140, reaction: Stun, hitstun: 26, blockstun: 14,
             knockback: (forward: 2.0, up: 0.0), lunge: 2.5,
-            hitbox: (forward: 1.3, up: 1.4, radius: 0.5),
+            hitbox: (forward: 1.3, up: 1.4, radius: 0.5, arc: 45),
             limb: LeftArm, swing: Thrust, iaido: true,
         ),
         MoveDef(
@@ -77,7 +79,7 @@ RobotDef(
             startup: 9, active: 4, recovery: 18, chain_from: 20,
             damage: 160, reaction: Stun, hitstun: 30, blockstun: 16,
             knockback: (forward: 3.0, up: 0.0), lunge: 3.0,
-            hitbox: (forward: 1.2, up: 1.3, radius: 0.7),
+            hitbox: (forward: 1.2, up: 1.3, radius: 0.7, arc: 45),
             limb: RightArm, swing: Sweep, iaido: true,
         ),
         MoveDef(
@@ -86,7 +88,7 @@ RobotDef(
             startup: 12, active: 4, recovery: 24,
             damage: 220, reaction: Knockdown, blockstun: 18,
             knockback: (forward: 7.0, up: 3.0), lunge: 3.5,
-            hitbox: (forward: 1.4, up: 1.3, radius: 0.6),
+            hitbox: (forward: 1.4, up: 1.3, radius: 0.6, arc: 30),
             limb: RightArm, swing: Slam,
         ),
         // ---- Heavy branches ----
@@ -96,7 +98,7 @@ RobotDef(
             startup: 14, active: 4, recovery: 22,
             damage: 220, reaction: Stun, hitstun: 30, blockstun: 18,
             knockback: (forward: 4.0, up: 0.0), lunge: 1.5,
-            hitbox: (forward: 1.5, up: 1.5, radius: 0.6),
+            hitbox: (forward: 1.5, up: 1.5, radius: 0.6, arc: 45),
             limb: RightArm, swing: Slam,
         ),
         MoveDef(
@@ -105,7 +107,7 @@ RobotDef(
             startup: 10, active: 4, recovery: 16,
             damage: 220, reaction: Launch, blockstun: 14,
             knockback: (forward: 1.0, up: 9.0), lunge: 1.5,
-            hitbox: (forward: 1.2, up: 1.2, radius: 0.55),
+            hitbox: (forward: 1.2, up: 1.2, radius: 0.55, arc: 30),
             limb: RightArm, swing: Rising, iaido: true,
         ),
         MoveDef(
@@ -114,7 +116,7 @@ RobotDef(
             startup: 12, active: 4, recovery: 22,
             damage: 230, reaction: Knockdown, blockstun: 16,
             knockback: (forward: 4.0, up: 3.0), lunge: 2.0,
-            hitbox: (forward: 1.3, up: 0.5, radius: 0.65),
+            hitbox: (forward: 1.3, up: 0.5, radius: 0.65, arc: 45),
             limb: LeftLeg, swing: Sweep,
         ),
         // Hold RMB: breaks guard, super armour.
@@ -125,7 +127,7 @@ RobotDef(
             damage: 300, reaction: Knockdown,
             knockback: (forward: 8.0, up: 4.0), lunge: 4.0,
             guard_break: true, armor: true,
-            hitbox: (forward: 1.5, up: 1.3, radius: 0.7),
+            hitbox: (forward: 1.5, up: 1.3, radius: 0.7, arc: 10),
             limb: RightArm, swing: Slam,
         ),
         // ---- Air: one string per jump (L L, or L R cross-slash). Air attacks
@@ -136,7 +138,7 @@ RobotDef(
             startup: 7, active: 4, recovery: 16, chain_from: 20,
             damage: 140, reaction: Stun, hitstun: 26, blockstun: 10,
             knockback: (forward: 1.0, up: 0.0), lunge: 1.0,
-            hitbox: (forward: 1.2, up: 1.1, radius: 0.6),
+            hitbox: (forward: 1.2, up: 1.1, radius: 0.6, arc: 45),
             limb: RightArm, swing: Thrust, iaido: true,
         ),
         MoveDef(
@@ -145,7 +147,7 @@ RobotDef(
             startup: 7, active: 4, recovery: 16, chain_from: 20,
             damage: 140, reaction: Stun, hitstun: 26, blockstun: 10,
             knockback: (forward: 1.0, up: 0.0), lunge: 1.0,
-            hitbox: (forward: 1.2, up: 1.1, radius: 0.6),
+            hitbox: (forward: 1.2, up: 1.1, radius: 0.6, arc: 45),
             limb: LeftArm, swing: Thrust, iaido: true,
         ),
         // Aerial cross-slash (air RMB): finisher that slams them down.
@@ -155,7 +157,7 @@ RobotDef(
             startup: 8, active: 5, recovery: 18,
             damage: 200, reaction: Knockdown, blockstun: 14,
             knockback: (forward: 1.2, up: -3.0), lunge: 2.0,
-            hitbox: (forward: 1.3, up: 1.0, radius: 0.75),
+            hitbox: (forward: 1.3, up: 1.0, radius: 0.75, arc: 45),
             limb: RightArm, swing: Slam,
         ),
         MoveDef(
@@ -164,7 +166,7 @@ RobotDef(
             startup: 8, active: 5, recovery: 18,
             damage: 200, reaction: Knockdown, blockstun: 14,
             knockback: (forward: 1.2, up: -3.0), lunge: 2.0,
-            hitbox: (forward: 1.3, up: 1.0, radius: 0.75),
+            hitbox: (forward: 1.3, up: 1.0, radius: 0.75, arc: 45),
             limb: RightArm, swing: Slam,
         ),
         // ---- Skills ----
@@ -176,7 +178,7 @@ RobotDef(
             damage: 240, reaction: Launch, blockstun: 10,
             knockback: (forward: 0.8, up: 8.0), lunge: 2.0,
             cooldown: 420,
-            hitbox: (forward: 1.1, up: 1.4, radius: 0.65),
+            hitbox: (forward: 1.1, up: 1.4, radius: 0.65, arc: 30),
             limb: RightArm, swing: Rising,
         ),
         // Q Rising Blade (hold): slower rising spin, 3 hits, carries them high.
@@ -189,7 +191,7 @@ RobotDef(
             hits: 3, carry: true,
             finisher: Some(FinisherDef(damage: 140, reaction: Knockdown, knockback: (forward: 5.0, up: 4.0))),
             cooldown: 420,
-            hitbox: (forward: 0.9, up: 1.6, radius: 0.8),
+            hitbox: (forward: 0.9, up: 1.6, radius: 0.8, arc: 30),
             limb: RightArm, swing: Spiral,
         ),
         // E Razor Spin (ground): spins forward with 4 slashes, steerable.
@@ -203,7 +205,7 @@ RobotDef(
             hits: 4, carry: true, steer: true, cancel_into_skills: true,
             finisher: Some(FinisherDef(damage: 150, reaction: Launch, knockback: (forward: 2.0, up: 5.0))),
             cooldown: 540,
-            hitbox: (forward: 1.0, up: 1.2, radius: 0.85),
+            hitbox: (forward: 1.0, up: 1.2, radius: 0.85, arc: 180),
             limb: RightArm, swing: Spiral,
         ),
         // E Razor Spin (air): diagonal spinning slash through the target.
@@ -216,7 +218,7 @@ RobotDef(
             hits: 3, carry: true, steer: true, cancel_into_skills: true, hang: 0.4, hang_always: true,
             finisher: Some(FinisherDef(damage: 150, reaction: Launch, knockback: (forward: 2.0, up: 4.0))),
             cooldown: 540,
-            hitbox: (forward: 1.0, up: 1.0, radius: 0.85),
+            hitbox: (forward: 1.0, up: 1.0, radius: 0.85, arc: 180),
             limb: RightArm, swing: Spiral,
         ),
         // R Sonic Blade (tap): fast straight shockwave, brief stagger.
@@ -266,7 +268,7 @@ RobotDef(
             hits: 8, carry: true,
             finisher: Some(FinisherDef(damage: 280, reaction: Knockdown, knockback: (forward: 8.0, up: 5.0))),
             cooldown: 2700,
-            hitbox: (forward: 1.0, up: 1.2, radius: 0.9),
+            hitbox: (forward: 1.0, up: 1.2, radius: 0.9, arc: 180),
             limb: RightArm, swing: Spiral,
         ),
     ],

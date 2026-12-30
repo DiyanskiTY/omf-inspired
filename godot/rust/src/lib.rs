@@ -16,9 +16,10 @@ use bevy::utils::default;
 use godot::prelude::*;
 use sim::bot::{Bot, BotMode};
 use sim::{
-    ArenaDef, AttackInput, Body, Buttons, CombatNote, ComboTaken, ControlInput, FighterState,
-    Health, HitLanded, MatchRules, Meters, NoteKind, PlayerInput, PlayerSlot, Projectile, Robot,
-    RobotDef, RosterDef, SimSchedule, SimSet, Team, Tempo, active_hitbox, fighter_bundle,
+    ArenaDef, AttackInput, Body, Buttons, CombatNote, ComboFocus, ComboTaken, ControlInput,
+    FighterState, Health, HitLanded, MatchRules, Meters, NoteKind, PlayerInput, PlayerSlot,
+    Projectile, Robot, RobotDef, RosterDef, SimSchedule, SimSet, Team, Tempo, active_hitbox,
+    fighter_bundle,
 };
 
 struct OmfExtension;
@@ -55,7 +56,7 @@ struct Content {
 }
 
 impl Content {
-    fn load(dir: &Path) -> Result<Self, String> {
+    fn load(dir: &Path, arena: &str) -> Result<Self, String> {
         let read = |rel: &str| {
             let p = dir.join(rel);
             std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))
@@ -69,8 +70,8 @@ impl Content {
                 .map_err(|e| format!("{}: {e}", entry.robot))?;
             roster.push(Arc::new(robot));
         }
-        let arena = ArenaDef::from_ron(&read("arenas/practice_bay.ron")?)
-            .map_err(|e| format!("arenas/practice_bay.ron: {e}"))?;
+        let arena = ArenaDef::from_ron(&read(&format!("arenas/{arena}.ron"))?)
+            .map_err(|e| format!("arenas/{arena}.ron: {e}"))?;
         Ok(Self {
             roster,
             arena,
@@ -176,11 +177,18 @@ struct SimHost {
 #[godot_api]
 impl SimHost {
     /// Load the data files and start a match. `robots` lists the robot id for
-    /// each slot; slot 0 is the local fighter. Returns "" or what went wrong.
+    /// each slot; slot 0 is the local fighter. `arena` is a file in
+    /// `assets/arenas`. Returns "" or what went wrong.
     #[func]
-    fn start(&mut self, assets_dir: GString, robots: PackedStringArray) -> GString {
+    fn start(
+        &mut self,
+        assets_dir: GString,
+        robots: PackedStringArray,
+        #[opt(default = "practice_bay")] arena: GString,
+    ) -> GString {
         let ids: Vec<String> = robots.as_slice().iter().map(|s| s.to_string()).collect();
-        let result = Content::load(Path::new(&assets_dir.to_string())).and_then(|content| {
+        let dir = assets_dir.to_string();
+        let result = Content::load(Path::new(&dir), &arena.to_string()).and_then(|content| {
             let app = build_match(&content, &ids)?;
             Ok((content, app))
         });
@@ -236,10 +244,11 @@ impl SimHost {
             &Meters,
             &ComboTaken,
             &Tempo,
+            &ComboFocus,
         )>();
         let mut rows: Vec<_> = query.iter(world).collect();
         rows.sort_by_key(|r| *r.0);
-        for (slot, team, robot, body, state, health, meters, combo, tempo) in rows {
+        for (slot, team, robot, body, state, health, meters, combo, tempo, focus) in rows {
             let robot = &robot.0;
             let mut d = VarDictionary::new();
             let current = state.current_move(robot);
@@ -273,12 +282,15 @@ impl SimHost {
                 health.current.max(0) as f32 / health.max.max(1) as f32,
             );
             d.set("armor", meters.armor / meters.max_armor.max(1.0));
+            d.set("locked", health.locked);
             d.set("stamina", meters.stamina / meters.max_stamina.max(1.0));
             d.set("overdrive", meters.overdrive as i64);
             let cooldowns: PackedInt32Array = meters.cooldowns.iter().map(|c| *c as i32).collect();
             d.set("cooldowns", &cooldowns);
             d.set("combo_hits", combo.hits as i64);
             d.set("combo_damage", combo.damage as i64);
+            // Who their own combo is on, -1 = nobody.
+            d.set("combo_target", focus.target.map_or(-1, |s| s.0 as i64));
             out.push(&d);
         }
         out
@@ -326,23 +338,27 @@ impl SimHost {
             d.set("blocked", h.blocked);
             d.set("heavy", h.heavy);
             d.set("counter", h.counter);
-            d.set("parried", h.parried);
             d.set("combo_end", h.combo_end);
+            d.set("guard_broken", h.guard_broken);
+            d.set("knocked_out", h.knocked_out);
             out.push(&d);
         }
         let notes: Vec<CombatNote> = world
             .resource_mut::<Messages<CombatNote>>()
             .drain()
             .collect();
+        let burst_radius = world.resource::<MatchRules>().burst_radius;
         for n in notes {
             let mut d = VarDictionary::new();
+            if n.kind == NoteKind::Burst {
+                d.set("reach", burst_radius);
+            }
             d.set("kind", "note");
             d.set("slot", n.slot.0 as i64);
             d.set("position", vec3(n.position));
             d.set(
                 "note",
                 match n.kind {
-                    NoteKind::Parry => "Parry",
                     NoteKind::PerfectDodge => "Perfect dodge",
                     NoteKind::Burst => "Break out",
                     NoteKind::Tech => "Tech",
@@ -404,6 +420,45 @@ impl SimHost {
         }
     }
 
+    /// Practice: hits land as always, but take nothing from this fighter.
+    /// Locking also fills health and armor.
+    #[func]
+    fn set_bars_locked(&mut self, slot: i64, on: bool) {
+        if let Some(app) = &mut self.app {
+            let world = app.world_mut();
+            let mut query = world.query::<(&PlayerSlot, &mut Health, &mut Meters)>();
+            for (s, mut health, mut meters) in query.iter_mut(world) {
+                if i64::from(s.0) == slot {
+                    health.lock(on, &mut meters);
+                }
+            }
+        }
+    }
+
+    /// Whether this fighter's attacks turn to the enemy they are comboing
+    /// (off at the start of a match).
+    #[func]
+    fn set_combo_follow(&mut self, slot: i64, on: bool) {
+        if let Some(app) = &mut self.app {
+            let world = app.world_mut();
+            let mut query = world.query::<(&PlayerSlot, &mut ComboFocus)>();
+            for (s, mut focus) in query.iter_mut(world) {
+                if s.0 as i64 == slot {
+                    focus.on = on;
+                }
+            }
+        }
+    }
+
+    /// Practice: health and armor come back whenever a fighter is idle (on at
+    /// the start). Off = what a hit takes stays gone until a knockout.
+    #[func]
+    fn set_refill(&mut self, on: bool) {
+        if let Some(app) = &mut self.app {
+            app.world_mut().resource_mut::<MatchRules>().refill = on;
+        }
+    }
+
     /// Put everyone back at their spawn point with full bars.
     #[func]
     fn reset(&mut self) {
@@ -411,20 +466,25 @@ impl SimHost {
             return;
         };
         let world = app.world_mut();
-        let mut query = world.query_filtered::<(Entity, &PlayerSlot, &Robot), With<Body>>();
+        let mut query = world
+            .query_filtered::<(Entity, &PlayerSlot, &Robot, &Health, &ComboFocus), With<Body>>();
         let rows: Vec<_> = query
             .iter(world)
-            .map(|(e, s, r)| (e, s.0, r.0.clone()))
+            .map(|(e, s, r, h, f)| (e, s.0, r.0.clone(), h.locked, f.on))
             .collect();
-        for (entity, slot, robot) in rows {
+        for (entity, slot, robot, locked, follow) in rows {
             let spawn = content.arena.spawn_for(slot as usize);
             world.entity_mut(entity).insert((
                 Body::at(spawn.position(), spawn.yaw),
                 FighterState::Free,
-                Health::full(robot.max_health),
+                Health {
+                    locked,
+                    ..Health::full(robot.max_health)
+                },
                 Meters::for_robot(&robot),
                 ControlInput::default(),
                 ComboTaken::default(),
+                ComboFocus::new(follow),
                 Tempo::default(),
             ));
         }

@@ -6,6 +6,7 @@
 | Practice Bay arena (primitive shapes, built in code) | own work | project |
 | `assets/robots/striker.ron`, `assets/arenas/practice_bay.ron` | own work | project |
 | 3D figure Striker (`godot/figures/`), made by `tools/figures` from our own drawings | own work | project |
+| Arena Orbit (`godot/arenas/`), made by `tools/arenas/orbit.py`, and `assets/arenas/orbit.ron` | own work | project |
 | 2D fighter sprites and arena (`godot/art/`), made by `tools/sprites` | own work | project |
 | Silkscreen font (`godot/fonts/`) by Jason Kottke | Google Fonts / Fontsource | SIL Open Font License 1.1 (text included) |
 | Skills for Claude (`.claude/skills/`, not part of the game) | five authors, see [SKILLS.md](SKILLS.md) | Apache 2.0 / MIT, texts in `.claude/licenses/` |

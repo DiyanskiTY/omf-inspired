@@ -128,6 +128,10 @@ pub struct HitboxDef {
     pub forward: f32,
     pub up: f32,
     pub radius: f32,
+    /// How wide the swing is: the ball also hits this many degrees to each
+    /// side of straight ahead (180 = all around). Never further away.
+    #[serde(default)]
+    pub arc: f32,
 }
 
 fn default_true() -> bool {
@@ -318,6 +322,30 @@ pub struct MoveDef {
 }
 
 impl MoveDef {
+    /// Metres a projectile of this move flies (0 = it has none).
+    pub fn flight(&self) -> f32 {
+        self.projectile
+            .map_or(0.0, |p| p.speed * p.lifetime as f32 * crate::DT)
+    }
+
+    /// Metres along the ground from where it starts to the furthest point it
+    /// hits (a dash without a hit: how far it goes). For bots, which have to
+    /// know when a skill makes sense.
+    pub fn reach(&self) -> f32 {
+        if let Some(p) = self.projectile {
+            return p.forward + self.flight() + p.radius;
+        }
+        // One that rises is over their head before the end of its way.
+        let active = if self.vertical.is_some() {
+            0
+        } else {
+            self.active
+        };
+        let way = self.lunge * self.startup as f32
+            + self.active_lunge.unwrap_or(self.lunge) * active as f32;
+        way * crate::DT + self.hitbox.forward + self.hitbox.radius
+    }
+
     pub fn total_ticks(&self) -> u16 {
         self.startup + self.active + self.recovery
     }
@@ -590,6 +618,9 @@ impl RobotDef {
                     "move '{}' has negative damage or empty hitbox",
                     m.id
                 ));
+            }
+            if !(0.0..=180.0).contains(&m.hitbox.arc) {
+                return err(format!("move '{}': hitbox arc must be 0..=180", m.id));
             }
             if m.hits == 0 || m.hits as u16 > m.active {
                 return err(format!("move '{}': hits must be 1..=active", m.id));

@@ -10,10 +10,10 @@ A 3D arena fighter for 1v1 up to 5v5, seen from a raised camera behind your figh
 ## What it should feel like
 Read from the owner's decisions so far. To be corrected by them, not by us.
 
-1. **You decide where you hit.** The fighter faces your aim. No lock-on, and getting hit never turns you (#23, #53). A small aim help keeps combos together and can be switched off (#54).
+1. **You decide where you hit.** The fighter faces your aim. No lock-on, and getting hit never turns you (#23, #53). A swing hits everyone it passes through in front of you, wide enough that a combo holds with an aim that is only roughly right, so it is about the buttons (#76, #78). Whoever wants more help can switch on that attacks stay on the enemy of the combo.
 2. **Quick and readable.** Attacks come out fast, but a string has a rhythm you can see and answer (#33). Hit stop is short (#30).
 3. **Everyone gets out.** No infinite combos, ever (tested). Mashing wins nothing, on either side (#30).
-4. **Skill pays.** Varied routes beat loops (#35), a parry or perfect dodge turns the fight, and good timing speeds up the next move (#24, #29).
+4. **Skill pays.** Varied routes beat loops (#35), a perfect dodge turns the fight, and good timing speeds up the next move (#24, #29).
 5. **Fights are short.** About three full combos beat even a tank (#22).
 6. **You see what comes at you.** Raised camera, arrows for enemies off screen, hazards dimmer than attacks (#53).
 
@@ -21,10 +21,10 @@ Read from the owner's decisions so far. To be corrected by them, not by us.
 A tournament between galaxies. Each galaxy is a faction with its own look and fighters: robots, humans, animal-like creatures, alien humanoids. All share the same rules and controls and differ in moves, stats and skills. Story, names of galaxies and hosts are open.
 
 ## A fight
-- **Moment to moment:** move and aim, open with a string or a skill, launch, follow with Shift, finish with a skill. Or wait, block, parry, dodge, and punish.
+- **Moment to moment:** move and aim, open with a string or a skill, launch, follow with Shift, finish with a skill. Or wait, block, dodge, and punish.
 - **Triangle:** guard beats normal attacks from the front but you can't walk while guarding or charging, the power attack beats guard, a timed dodge beats everything.
 - **Resources:** health, armor in front of it (does not come back), stamina for dodge and guard, a cooldown per skill. No ultimate meter (#25).
-- **Counterplay:** burst out of a combo, roll on landing, hit someone in their wind-up.
+- **Counterplay:** burst out of a combo, roll on landing, hit someone in their wind-up. No parry (#79).
 
 ## Fighters
 | fighter | who | class | plays like | state |
@@ -38,13 +38,13 @@ Classes set health, armor and damage: **Tank** (1950 / 1300, 0.9x), **Zoner** (1
 | mode | state |
 |---|---|
 | Practice: a dummy with six behaviours, bars refill | built |
-| You against three bots that fight back | built, as a test |
+| You against 0 to 9 bots that fight back with strings and skills; anybody's health can be locked | built, as a test |
 | 1v1, 3v3, 5v5 | wanted by the owner (#53); the rules already handle ten fighters, teams and match flow are missing |
 | Knockout (out for the round), deathmatch, capture the point | wanted by the owner, no rules yet |
 | Online, one player per screen | wanted, later; the rules are built for it (same input = same fight) |
 
 ## Arenas
-Bounded and flat, 30 x 30 m, walls that a launched fighter bounces off. One exists: Practice Bay. The owner wants arenas with hazards. Tall things inside block the camera, so floor and moving hazards fit best.
+Bounded and flat, with walls that a launched fighter bounces off. The 3D game is played in **Orbit**, 60 x 60 m (#73), the home of the aliens: glass and dark bronze in a ring of spectators, stars below, a planet beside it (#72). Drawn as drafts, not built: a rooftop at night (humans), a foundry (robots), a moon temple (animal-like creatures). The owner wants arenas with hazards. Tall things inside block the camera, so floor and moving hazards fit best.
 
 ## Look and sound
 Serious pixel art on real 3D figures, not cartoonish (#48, #53). See [ART.md](ART.md). There is no sound yet.

@@ -1,6 +1,6 @@
 extends Node3D
 ## 3D test (DECISIONS #53): one player against three bots, seen from the raised
-## camera. Robots without a 3D figure yet, and the arena, are grey stand-ins.
+## camera. Robots without a 3D figure yet are grey stand-ins.
 ##
 ## The rules run in Rust (`SimHost`, see rust/src/lib.rs). Each physics tick
 ## (60 Hz) this script hands over the local input, advances the match by one
@@ -8,7 +8,6 @@ extends Node3D
 
 const FigureFighter := preload("res://scripts/figure_fighter.gd")
 const GreyFighter := preload("res://scripts/grey_fighter.gd")
-const AimHelp := preload("res://scripts/aim_help.gd")
 const SurpriseCount := preload("res://scripts/surprise_count.gd")
 
 ## Bits of `sim::Buttons`.
@@ -21,20 +20,28 @@ const KEYS := {KEY_SPACE: JUMP, KEY_SHIFT: DODGE, KEY_CTRL: GUARD, KEY_C: GUARD,
 const MOUSE := {MOUSE_BUTTON_LEFT: LIGHT, MOUSE_BUTTON_RIGHT: HEAVY}
 
 const LOCAL_SLOT := 0
-const HELP := "WASD move   Mouse turn and aim   LMB light   RMB heavy (hold = power)   Space jump   Shift dodge   Ctrl guard   Q E R F skills\nF2 bots: %s   F3 reset   F8 change fighter   F11 fullscreen   P move list   Esc free the mouse   H hide help\nWheel distance   Up / Down tilt   - / + mouse speed   T aim help   N instant cooldowns   hold V see his face"
+const MOST_BOTS := 9 ## 5v5 is the largest match
+const ROSTER := ["striker", "vex"] ## bots take turns, so the first one is a Vex
+const HELP := "WASD move   Mouse turn and aim   LMB light   RMB heavy (hold = power)   Space jump   Shift dodge   Ctrl guard   Q E R F skills\nF2 bots: %s   1 to 9 how many (0 none)   L lock your health   B lock the bots' health\nF3 reset   F8 change fighter   P move list   N instant cooldowns   F11 fullscreen   Esc free the mouse   H hide help\nWheel distance   Up / Down tilt   - / + mouse speed   T combos follow the enemy   hold V see his face"
 
 @export_range(0.0, 0.5) var shake_metres := 0.08
 @export var robots: PackedStringArray = ["striker", "vex", "striker", "vex"]
 @export var bot_mode := "Fight back"
+## A file in assets/arenas; $Arena draws it.
+@export var arena := "orbit"
 ## Skills are ready again at once, for trying them out.
 @export var instant_cooldowns := false
+## Hits land as always, but health and armor stay full. Unlocked, what a hit takes stays gone until a knockout.
+@export var my_health_locked := false
+@export var bot_health_locked := false
+## Your attacks turn to the enemy you are comboing (a rule, see ComboFocus in crates/sim). Off: they go where you aim.
+@export var combo_follow := false
 
 ## Tests set this to play scripted input: func(tick) -> [direction, aim_yaw, buttons].
 var scripted_input: Callable
 
 var fighters: Array = []
 var ticks := 0
-var aim_help := AimHelp.new()
 var surprises := SurpriseCount.new()
 
 var _host: Node
@@ -69,15 +76,18 @@ func _ready() -> void:
 
 func start_match() -> void:
 	var assets := ProjectSettings.globalize_path("res://").path_join("../assets").simplify_path()
-	var problem: String = _host.start(assets, robots)
+	var problem: String = _host.start(assets, robots, arena)
 	if not problem.is_empty():
 		_stop(problem)
 		return
 	_host.set_dummy_mode(bot_mode)
 	_host.set_instant_cooldowns(instant_cooldowns)
+	_host.set_refill(false)
+	_host.set_combo_follow(LOCAL_SLOT, combo_follow)
 	_hud.dummy_mode = bot_mode
 	$Arena.setup(_host.arena_half_extents())
 	fighters = _host.fighters()
+	_lock_health()
 	for v in _views:
 		v.queue_free()
 	_views.clear()
@@ -99,6 +109,20 @@ func set_bot_mode(mode: String) -> void:
 		_hud.dummy_mode = mode
 
 
+## A new match with this many bots, 0 to 9. Who you play and all switches stay.
+func set_bot_count(count: int) -> void:
+	var had := robots.size()
+	robots.resize(clampi(count, 0, MOST_BOTS) + 1)
+	for slot in range(had, robots.size()):
+		robots[slot] = ROSTER[slot % ROSTER.size()]
+	start_match()
+
+
+func _lock_health() -> void:
+	for f: Dictionary in fighters:
+		_host.set_bars_locked(f.slot, my_health_locked if f.slot == LOCAL_SLOT else bot_health_locked)
+
+
 func _stop(problem: String) -> void:
 	push_error(problem)
 	_hud.problem = problem
@@ -108,7 +132,7 @@ func _stop(problem: String) -> void:
 
 func _begin() -> void:
 	fighters = _host.fighters()
-	aim_help.forget()
+	_effects.clear()
 	surprises = SurpriseCount.new()
 	camera.yaw = fighters[LOCAL_SLOT].facing
 	camera.jump_to(fighters[LOCAL_SLOT].position)
@@ -117,8 +141,7 @@ func _begin() -> void:
 func _physics_process(_delta: float) -> void:
 	var input: Array = scripted_input.call(ticks) if scripted_input.is_valid() else _read_devices()
 	_pressed = 0
-	var aim: float = input[1]
-	_host.set_input(LOCAL_SLOT, input[0], aim_help.apply(aim, LOCAL_SLOT, fighters), input[2])
+	_host.set_input(LOCAL_SLOT, input[0], input[1], input[2])
 	_host.tick()
 	ticks += 1
 	fighters = _host.fighters()
@@ -130,19 +153,24 @@ func _physics_process(_delta: float) -> void:
 		if event.kind == "hit":
 			hits.append(event)
 			_show_hit(event)
-	aim_help.note_hits(hits, LOCAL_SLOT, aim, fighters)
+		else:
+			_effects.add_note(event, _effects.BLOCK if fighters[event.slot].team == fighters[LOCAL_SLOT].team else _effects.ENEMY_WAVE)
+	_effects.on_tick(fighters)
 	surprises.tick(LOCAL_SLOT, fighters, hits, func(f: Dictionary) -> bool: return camera.from_front or camera.is_position_in_frustum(f.position + Vector3.UP))
 
 
 func _show_hit(event: Dictionary) -> void:
 	var attacker := _views[event.attacker]
 	var way: Vector3 = attacker.cut_way() if attacker is FigureFighter else Vector3.ZERO
+	var blunt: bool = attacker is FigureFighter and attacker.is_blunt()
+	var cut := way
 	if way.is_zero_approx(): # a fist or a flying blade: straight on
 		way = (fighters[event.defender].position - fighters[event.attacker].position).normalized()
-	_effects.add_hit(event, way)
-	if not event.parried and _views[event.defender] is FigureFighter:
+		cut = way if blunt else way.cross(Vector3.UP).normalized() # it flies flat and cuts from side to side
+	_effects.add_hit(event, cut, blunt, fighters[event.attacker], fighters[event.defender])
+	if _views[event.defender] is FigureFighter:
 		_views[event.defender].feel_blow(fighters[event.attacker], fighters[event.defender], way)
-	if not event.blocked and not event.parried:
+	if not event.blocked:
 		_views[event.defender].take_hit(fighters[event.attacker], fighters[event.defender])
 	if LOCAL_SLOT in [event.attacker, event.defender]:
 		_shake = minf(_shake + (0.25 if event.blocked else 0.9 if event.heavy else 0.45), 1.0)
@@ -152,16 +180,17 @@ func _process(delta: float) -> void:
 	var fraction := Engine.get_physics_interpolation_fraction()
 	for i in _views.size():
 		_views[i].show_state(fighters[i], fraction, delta)
-	_effects.show_projectiles(_host.projectiles(), fraction)
-	_effects.show_sparks(delta, camera.global_position)
 	_move_camera(delta)
+	_effects.show_projectiles(_host.projectiles(), fraction, fighters[LOCAL_SLOT].team)
+	_effects.show_pieces(delta, camera)
 	_aim_line.position = Vector3(_views[LOCAL_SLOT].position.x, 0.02, _views[LOCAL_SLOT].position.z)
 	_aim_line.rotation.y = camera.yaw
 	_hud.fraction = fraction
 	_hud.fighters = fighters
-	_hud.status = "Camera %.1f m, %d deg   Mouse %d%%   Aim help %s   Cooldowns %s\nCaught by %d attacks, %d from off screen" % [
-		camera.distance + camera.pulled_back, camera.tilt_degrees, roundi(camera.mouse_speed / 0.004 * 100.0),
-		"on" if aim_help.on else "off", "instant" if instant_cooldowns else "normal", surprises.caught, surprises.unseen]
+	_hud.status = "Bots %d   Your health %s   Theirs %s   Cooldowns %s   Combo follow %s\nCamera %.1f m, %d deg   Mouse %d%%   Caught by %d attacks, %d from off screen" % [
+		fighters.size() - 1, "locked" if my_health_locked else "unlocked", "locked" if bot_health_locked else "unlocked",
+		"instant" if instant_cooldowns else "normal", "on" if combo_follow else "off",
+		camera.distance + camera.pulled_back, camera.tilt_degrees, roundi(camera.mouse_speed / 0.004 * 100.0), surprises.caught, surprises.unseen]
 
 
 func _move_camera(delta: float) -> void:
@@ -216,6 +245,8 @@ func _mouse_button(event: InputEventMouseButton) -> void:
 
 
 func _hotkey(key: Key) -> void:
+	if key >= KEY_0 and key <= KEY_9:
+		set_bot_count(key - KEY_0)
 	match key:
 		KEY_ESCAPE: _free_mouse()
 		KEY_F2:
@@ -232,10 +263,18 @@ func _hotkey(key: Key) -> void:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
 		KEY_H: _hud.show_help = not _hud.show_help
 		KEY_P: _open_move_list()
-		KEY_T: aim_help.on = not aim_help.on
+		KEY_T:
+			combo_follow = not combo_follow
+			_host.set_combo_follow(LOCAL_SLOT, combo_follow)
 		KEY_N:
 			instant_cooldowns = not instant_cooldowns
 			_host.set_instant_cooldowns(instant_cooldowns)
+		KEY_L:
+			my_health_locked = not my_health_locked
+			_lock_health()
+		KEY_B:
+			bot_health_locked = not bot_health_locked
+			_lock_health()
 
 
 ## Shows the moves of your own fighter; the list closes itself.

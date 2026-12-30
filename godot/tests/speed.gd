@@ -79,6 +79,8 @@ func _game(mix: Array) -> void:
 		robots.append(mix[i % 2])
 	main.robots = robots
 	main.instant_cooldowns = true
+	main.my_health_locked = true # nobody lies on the floor knocked out while it measures
+	main.bot_health_locked = true
 	main.scripted_input = func(tick: int) -> Array:
 		return [Vector2.ZERO, tick * 0.02, PRESSES[(tick / 24) % PRESSES.size()] if tick % 24 < 2 else 0]
 	root.add_child(main)

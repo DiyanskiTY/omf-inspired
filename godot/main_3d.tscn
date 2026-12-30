@@ -2,17 +2,17 @@
 
 [ext_resource type="Script" path="res://scripts/main_3d.gd" id="1"]
 [ext_resource type="Script" path="res://scripts/chase_camera.gd" id="2"]
-[ext_resource type="Script" path="res://scripts/grey_arena.gd" id="3"]
-[ext_resource type="Script" path="res://scripts/grey_effects.gd" id="4"]
+[ext_resource type="Script" path="res://scripts/orbit_arena.gd" id="3"]
+[ext_resource type="Script" path="res://scripts/fight_effects.gd" id="4"]
 [ext_resource type="Script" path="res://scripts/hud.gd" id="5"]
 [ext_resource type="Script" path="res://scripts/move_list.gd" id="6"]
 
 [sub_resource type="Environment" id="sky"]
 background_mode = 1
-background_color = Color(0.075, 0.085, 0.11, 1)
+background_color = Color(0.028, 0.026, 0.055, 1)
 ambient_light_source = 2
-ambient_light_color = Color(0.55, 0.62, 0.75, 1)
-ambient_light_energy = 0.7
+ambient_light_color = Color(0.525, 0.51, 0.557, 1)
+ambient_light_energy = 0.62
 
 [sub_resource type="BoxMesh" id="line"]
 size = Vector3(0.07, 0.01, 13)
@@ -29,8 +29,8 @@ script = ExtResource("1")
 environment = SubResource("sky")
 
 [node name="Sun" type="DirectionalLight3D" parent="."]
-rotation_degrees = Vector3(-62, 35, 0)
-light_energy = 1.1
+rotation_degrees = Vector3(-55, 38, 0)
+light_color = Color(0.957, 0.933, 0.894, 1)
 shadow_enabled = true
 directional_shadow_max_distance = 45.0
 

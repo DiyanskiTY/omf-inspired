@@ -75,10 +75,18 @@ MatchRules(
     hitstop_heavy: 3,          // launches, knockdowns, heavy button
     hitstop_multi: 1,          // each non-final hit of a multi-hit skill
     hitstop_block: 2,
-    hitstop_parry: 6,
     hitstop_counter_bonus: 2,
     // Ground attacks reach an airborne target 0.7 m higher.
     air_reach: 0.7,
+    // With combo follow switched on (T, off at the start) your attacks turn to
+    // the enemy you are hitting, wherever you aim, while they are this close (a flying blade: as far as it flies).
+    // TODO(tune)
+    combo_follow_range: 5.0,
+    // You pick somebody else by turning the aim 30 degrees since your last
+    // hit, to within 20 degrees of an enemy at most 4 m away. TODO(tune)
+    combo_switch_turn: 30.0,
+    combo_switch_aim: 20.0,
+    combo_switch_range: 4.0,
 
     // ---- Defence ----
     // Burst: press guard while being comboed (3+ hits taken), 50 stamina,
@@ -95,10 +103,6 @@ MatchRules(
     // Counter hit: hitting an attack's startup: +15% damage, +50% stun.
     counter_damage: 1.15,
     counter_hitstun: 1.5,
-    // Perfect guard: raise guard within 6 ticks before the hit; the attacker
-    // staggers 30 ticks.
-    parry_window: 6,
-    parry_stagger: 30,
     // Perfect dodge: an attack would have hit in dodge frames 1-6. The
     // attacker freezes 12 ticks; your next attack within 40 ticks starts
     // faster and counter-hits.
@@ -115,4 +119,16 @@ MatchRules(
     wall_bounce_keep: 0.4,
     // Floor bounce after a spike (moves marked `ground_bounce`).
     ground_bounce_lift: 6.0,
+
+    // ---- Bots that fight back: how they use their skills (chances in %) ----
+    bots: BotRules(
+        // They think of opening with a skill every 30 to 60 ticks, and do it
+        // this often if one is ready and reaches.
+        skill_every: 60,
+        skill_chance: 35,
+        far_skill_chance: 75,      // the same, while you are too far away for a string
+        hold_chance: 35,           // holding the key, where that is another version
+        string_skill_chance: 35,   // a skill at the end of a string that hits
+        skill_to_skill_chance: 50, // Razor Spin or Arm Blade hits: straight into another skill
+    ),
 )

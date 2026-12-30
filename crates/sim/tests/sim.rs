@@ -8,6 +8,7 @@ use sim::*;
 
 const ROBOT: &str = include_str!("../../../assets/robots/striker.ron");
 const ARENA: &str = include_str!("../../../assets/arenas/practice_bay.ron");
+const ORBIT: &str = include_str!("../../../assets/arenas/orbit.ron");
 const RULES: &str = include_str!("../../../assets/rules/combat.ron");
 
 /// No combo may take more than this share of a fighter's total durability
@@ -119,6 +120,32 @@ fn content_files_are_valid() {
     );
     let a = ArenaDef::from_ron(ARENA).unwrap();
     assert!(a.spawns.len() >= 2);
+}
+
+#[test]
+fn arenas_all_load_and_stop_you_at_their_own_walls() {
+    let folder = format!("{}/../../assets/arenas", env!("CARGO_MANIFEST_DIR"));
+    let mut sizes = Vec::new();
+    for file in std::fs::read_dir(folder).unwrap() {
+        let path = file.unwrap().path();
+        let arena = ArenaDef::from_ron(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(path.file_stem().unwrap().to_str().unwrap(), arena.id);
+        let (hx, hz) = arena.half_extents;
+        for s in &arena.spawns {
+            let p = s.position();
+            assert!(p.x.abs() < hx - 1.0 && p.z.abs() < hz - 1.0, "{}", arena.id);
+        }
+        sizes.push((arena.id.clone(), hx * 2.0));
+        let mut app = headless_app(arena);
+        let e = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+        input(&mut app, e, Vec2::Y, 0.0, Buttons::NONE);
+        run(&mut app, (hz / robot().walk_speed * 60.0) as u32 + 60);
+        let limit = hz - robot().radius;
+        assert!((body(&app, e).position.z - limit).abs() < 1e-3);
+    }
+    sizes.sort_by(|a, b| a.0.cmp(&b.0));
+    let expected = [("orbit".into(), 60.0), ("practice_bay".into(), 30.0)];
+    assert_eq!(sizes, expected);
 }
 
 #[test]
@@ -606,6 +633,47 @@ fn practice_refills_after_a_combo() {
 }
 
 #[test]
+fn locked_bars_stay_full_while_hits_land_as_always() {
+    let mut app = app();
+    let a = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+    let d = spawn_robot(&mut app, 1, 1, Vec3::new(0.0, 0.0, 1.5), PI, robot());
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::NONE);
+    let lock = |app: &mut App, on: bool| {
+        let mut both = app
+            .world_mut()
+            .query::<(&PlayerSlot, &mut Health, &mut Meters)>();
+        for (slot, mut health, mut meters) in both.iter_mut(app.world_mut()) {
+            if slot.0 == 1 {
+                health.lock(on, &mut meters);
+            }
+        }
+    };
+    let slash = |app: &mut App| {
+        tap(app, a, 0.0, Buttons::LIGHT);
+        run(app, 60);
+        drain_hits(app)
+    };
+    let full = meters(&app, d).max_armor;
+    assert_eq!(slash(&mut app).len(), 1);
+    assert!(meters(&app, d).armor < full, "unlocked: it stays lost");
+
+    lock(&mut app, true);
+    assert_eq!(meters(&app, d).armor, full, "locking fills the bars");
+    let hits = slash(&mut app);
+    assert_eq!(hits[0].damage, dealt(mv("slash1").damage, 1));
+    assert_eq!(meters(&app, d).armor, full);
+    // Not even the last bit of health can go.
+    app.world_mut().get_mut::<Health>(d).unwrap().current = 1;
+    app.world_mut().get_mut::<Meters>(d).unwrap().armor = 0.0;
+    assert!(!slash(&mut app)[0].knocked_out);
+    assert_eq!(health(&app, d), 1);
+
+    lock(&mut app, false);
+    slash(&mut app);
+    assert!(meters(&app, d).armor < full);
+}
+
+#[test]
 fn knockout_then_revive_in_practice() {
     let (mut app, a, d) = duel(1);
     app.world_mut().get_mut::<Health>(d).unwrap().current = 10;
@@ -619,7 +687,38 @@ fn knockout_then_revive_in_practice() {
     assert_eq!(health(&app, d), robot().max_health);
 }
 
-fn run_bot_fight(seed: u64, ticks: u32) -> Vec<(Vec3, i32)> {
+#[test]
+fn whoever_comes_back_has_armor_again_too() {
+    let (mut app, a, d) = duel(1);
+    app.world_mut().get_mut::<Health>(d).unwrap().current = 10;
+    app.world_mut().get_mut::<Meters>(d).unwrap().max_armor = 900.0;
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 400);
+    assert_eq!(state(&app, d), FighterState::Free);
+    assert_eq!(meters(&app, d).armor, 900.0);
+}
+
+/// Where everybody starts in the arena of the 3D game.
+#[test]
+fn orbit_has_a_good_starting_place_for_ten() {
+    let arena = ArenaDef::from_ron(ORBIT).unwrap();
+    assert!(arena.spawns.len() >= 10);
+    let me = arena.spawns[0].position();
+    for (i, s) in arena.spawns.iter().enumerate().skip(1) {
+        let at = s.position();
+        assert!(at.distance(me) > 5.0, "{i} starts next to the first");
+        assert!(at.z > me.z, "{i} starts behind the first");
+        let to_me = yaw_towards(at, me).unwrap();
+        let limit = if i < 4 { 1.0 } else { 0.01 };
+        assert!(angle_diff(s.yaw, to_me).abs() < limit, "{i} looks away");
+        for other in &arena.spawns[..i] {
+            assert!(at.distance(other.position()) > 3.0, "{i} is too close");
+        }
+    }
+}
+
+/// Where everybody ends up, and how often somebody was hit.
+fn run_bot_fight(seed: u64, ticks: u32) -> (Vec<(Vec3, i32)>, usize) {
     let mut app = app();
     app.insert_resource(SimRng::new(seed));
     let mut ids = Vec::new();
@@ -637,10 +736,16 @@ fn run_bot_fight(seed: u64, ticks: u32) -> Vec<(Vec3, i32)> {
         });
         ids.push(e);
     }
-    run(&mut app, ticks);
-    ids.iter()
+    let mut hits = 0;
+    for _ in 0..ticks {
+        step(&mut app);
+        hits += drain_hits(&mut app).len();
+    }
+    let end = ids
+        .iter()
         .map(|e| (body(&app, *e).position, health(&app, *e)))
-        .collect()
+        .collect();
+    (end, hits)
 }
 
 #[test]
@@ -648,7 +753,219 @@ fn seeded_bot_fights_reproduce_exactly() {
     let a = run_bot_fight(42, 3000);
     let b = run_bot_fight(42, 3000);
     assert_eq!(a, b);
-    assert!(a.iter().any(|(_, h)| *h < 1000), "the bots fought: {a:?}");
+    // Counted over the whole fight: whoever is knocked out comes back full.
+    assert!(a.1 > 100, "the bots fought: {} hits", a.1);
+}
+
+/// Ground skills a bot can use, without the dash that hits nothing.
+fn striking_skills(r: &RobotDef) -> Vec<&MoveDef> {
+    r.moves
+        .iter()
+        .filter(|m| m.input.skill_index().is_some() && !m.air && !m.no_hit)
+        .collect()
+}
+
+#[test]
+fn a_skill_hits_as_far_away_as_bots_think() {
+    for r in [robot(), vex()] {
+        for m in striking_skills(&r) {
+            let hits_at = |gap: f32| {
+                let mut app = app();
+                let from = Vec3::Z * -8.0;
+                let a = spawn_robot(&mut app, 0, 0, from, 0.0, r.clone());
+                let at = from + Vec3::Z * (gap + robot().radius);
+                spawn(&mut app, 1, 1, at, PI);
+                if m.overdrive_finisher {
+                    app.world_mut().get_mut::<Meters>(a).unwrap().overdrive = 100;
+                }
+                let key = [
+                    Buttons::SKILL1,
+                    Buttons::SKILL2,
+                    Buttons::SKILL3,
+                    Buttons::SKILL4,
+                ][m.input.skill_index().unwrap()];
+                input(&mut app, a, Vec2::ZERO, 0.0, key);
+                run(&mut app, if m.held { 20 } else { 1 });
+                input(&mut app, a, Vec2::ZERO, 0.0, Buttons::NONE);
+                run(&mut app, 120);
+                let hits = drain_hits(&mut app);
+                assert!(hits.iter().all(|h| h.move_id == m.id), "{hits:?}");
+                !hits.is_empty()
+            };
+            // A flying blade is gone before the last step of its way.
+            let less = if m.projectile.is_some() { 0.5 } else { 0.1 };
+            assert!(hits_at(m.reach() - less), "{} is shorter", m.id);
+            // One that rises can hit a bit further on its way up.
+            let more = if m.vertical.is_some() { 1.0 } else { 0.15 };
+            assert!(!hits_at(m.reach() + more), "{} is longer", m.id);
+        }
+    }
+}
+
+/// Lets one bot fight a Striker who does `foe`. Per move id: how often it was
+/// used, and how many of these hit.
+fn bot_uses(
+    r: Arc<RobotDef>,
+    bots: BotRules,
+    foe: BotMode,
+    minutes: u32,
+) -> std::collections::BTreeMap<String, (u32, u32)> {
+    let mut app = app();
+    app.world_mut().resource_mut::<MatchRules>().refill = true;
+    app.world_mut().resource_mut::<MatchRules>().bots = bots;
+    let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, r.clone());
+    let d = spawn(&mut app, 1, 1, Vec3::Z * 6.0, PI);
+    for (e, mode) in [(a, BotMode::Fight), (d, foe)] {
+        app.world_mut()
+            .entity_mut(e)
+            .insert(Bot { mode, ..default() });
+    }
+    let mut uses = std::collections::BTreeMap::<String, (u32, u32)>::new();
+    let mut hit = false;
+    for _ in 0..minutes * 3600 {
+        step(&mut app);
+        if let FighterState::Attack {
+            move_index,
+            frame,
+            connected,
+            ..
+        } = state(&app, a)
+        {
+            let count = uses
+                .entry(r.moves[move_index as usize].id.clone())
+                .or_default();
+            if frame == 1 {
+                count.0 += 1;
+                hit = false;
+            }
+            if connected && !hit {
+                count.1 += 1;
+                hit = true;
+            }
+        }
+    }
+    uses
+}
+
+#[test]
+fn bots_that_fight_back_use_every_skill_and_seldom_miss() {
+    for r in [robot(), vex()] {
+        // Against somebody who fights, too. (The flying blade: next test.)
+        let uses = bot_uses(r.clone(), rules().bots, BotMode::Fight, 6);
+        for m in r.moves.iter().filter(|m| m.input.skill_index().is_some()) {
+            if m.projectile.is_none() || m.air {
+                // They never jump, so they never use the versions for the air.
+                assert_eq!(uses.contains_key(&m.id), !m.air, "{}: {uses:?}", m.id);
+            }
+        }
+        // Somebody who stands still gets hit nearly every time.
+        let uses = bot_uses(r.clone(), rules().bots, BotMode::Stand, 6);
+        for m in striking_skills(&r) {
+            // The flying blade hits by itself, not as part of the attack.
+            if m.projectile.is_none() {
+                let (n, hits) = uses[&m.id];
+                assert!(hits * 10 >= n * 8, "{} missed: {hits} of {n}", m.id);
+            }
+        }
+    }
+}
+
+#[test]
+fn bots_throw_the_flying_blade_at_whoever_keeps_away() {
+    let mut app = app();
+    app.world_mut().resource_mut::<MatchRules>().refill = true;
+    let a = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+    let d = spawn(&mut app, 1, 1, Vec3::Z * 8.0, PI);
+    app.world_mut().entity_mut(a).insert(Bot {
+        mode: BotMode::Fight,
+        ..default()
+    });
+    let mut thrown = std::collections::BTreeMap::<bool, u32>::new();
+    let (mut hits, mut close) = (0, 0);
+    for t in 0..6 * 3600 {
+        // Runs round and round the arena.
+        let way = Vec2::from_angle(t as f32 * 0.012);
+        input(&mut app, d, way, 0.0, Buttons::NONE);
+        step(&mut app);
+        if let FighterState::Attack {
+            move_index,
+            frame: 1,
+            ..
+        } = state(&app, a)
+        {
+            let m = &robot().moves[move_index as usize];
+            if m.projectile.is_some() {
+                let gap = body(&app, a).position.distance(body(&app, d).position);
+                close += (gap < 1.5) as u32;
+                *thrown.entry(m.held).or_default() += 1;
+            }
+        }
+        let blades = ["sonic_blade", "sonic_blade_charged"];
+        hits += drain_hits(&mut app)
+            .iter()
+            .filter(|h| blades.contains(&h.move_id.as_str()))
+            .count();
+    }
+    // Both versions, seldom close up (at the end of a combo, or he runs into
+    // it), and somebody who runs on gets hit now and then.
+    assert!(
+        thrown.len() == 2 && thrown.values().sum::<u32>() >= 12,
+        "{thrown:?}"
+    );
+    assert!(hits >= 3, "{hits} hits of {thrown:?}");
+    assert!(close * 4 <= thrown.values().sum(), "{close} of {thrown:?}");
+}
+
+#[test]
+fn a_vex_bot_slips_past_attacks_with_her_dash() {
+    let mut app = app();
+    let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, vex());
+    let d = spawn(&mut app, 1, 1, Vec3::Z * 1.5, PI);
+    app.world_mut().entity_mut(a).insert(Bot {
+        mode: BotMode::Fight,
+        cooldown: 60_000, // she attacks nobody by herself
+        ..default()
+    });
+    let (mut dashes, mut caught) = (0, 0);
+    for _ in 0..40 {
+        for (e, at, yaw) in [(a, Vec3::ZERO, 0.0), (d, Vec3::Z * 1.5, PI)] {
+            app.world_mut().entity_mut(e).insert((
+                Body::at(at, yaw),
+                FighterState::Free,
+                Meters::for_robot(&vex()),
+            ));
+            let mut bot = app.world_mut().get_mut::<Bot>(a).unwrap();
+            (bot.cooldown, bot.guard_ticks, bot.string_left) = (60_000, 0, 0);
+        }
+        drain_hits(&mut app);
+        tap(&mut app, d, PI, Buttons::LIGHT);
+        let mut dashed = false;
+        for _ in 0..20 {
+            step(&mut app);
+            dashed |= matches!(state(&app, a), FighterState::Attack { .. });
+        }
+        dashes += dashed as u32;
+        caught += (dashed && !drain_hits(&mut app).is_empty()) as u32;
+        run(&mut app, 60);
+    }
+    assert!(dashes >= 8, "dashed {dashes} times of 40");
+    assert_eq!(caught, 0, "of {dashes} dashes");
+}
+
+#[test]
+fn how_often_bots_use_skills_is_in_the_rules_file() {
+    let never = BotRules {
+        skill_chance: 0,
+        far_skill_chance: 0,
+        string_skill_chance: 0,
+        ..rules().bots
+    };
+    let r = robot();
+    let uses = bot_uses(r.clone(), never, BotMode::Fight, 1);
+    assert!(uses.values().map(|u| u.0).sum::<u32>() > 20, "still fights");
+    for m in striking_skills(&r) {
+        assert!(!uses.contains_key(&m.id), "used {}", m.id);
+    }
 }
 
 #[test]
@@ -773,6 +1090,7 @@ fn rules_file_matches_code_defaults() {
     assert_eq!(file.max_air_hits, code.max_air_hits);
     assert_eq!(file.damage_scaling, code.damage_scaling);
     assert_eq!(file.juggle_lift, code.juggle_lift);
+    assert_eq!(file.bots, code.bots);
 }
 
 fn jump_apex() -> f32 {
@@ -1190,11 +1508,64 @@ fn run_route_slow(steps: &[(Buttons, u32)], reaction: u32) -> Vec<HitLanded> {
 
 /// `run_route_slow` with any robot as the attacker (the dummy is a Striker).
 fn run_route_with(r: Arc<RobotDef>, steps: &[(Buttons, u32)], reaction: u32) -> Vec<HitLanded> {
+    let hands = Hands {
+        reaction,
+        ..Hands::default()
+    };
+    run_route_by(r, steps, hands)
+}
+
+/// Where the player's mouse points, in degrees to the left of the enemy.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Mouse {
+    /// It goes with the enemy, always this far off.
+    Off(f32),
+    /// On them for the first hit, then turned this far away and left there.
+    Leaves(f32),
+}
+
+/// The player who plays a route against a dummy that only stands there.
+#[derive(Clone)]
+struct Hands {
+    /// Ticks from when a press could come to when it does.
+    reaction: u32,
+    mouse: Mouse,
+    /// The mouse goes to where the enemy was this many ticks ago.
+    late: usize,
+    /// Walks after the enemy.
+    walks: bool,
+    /// Combos follow the enemy (T).
+    follow: bool,
+    metres: f32,
+    enemy: Arc<RobotDef>,
+}
+
+impl Default for Hands {
+    fn default() -> Self {
+        Self {
+            reaction: 0,
+            mouse: Mouse::Off(0.0),
+            late: 0,
+            walks: true,
+            follow: false,
+            metres: 1.5,
+            enemy: robot(),
+        }
+    }
+}
+
+fn run_route_by(r: Arc<RobotDef>, steps: &[(Buttons, u32)], hands: Hands) -> Vec<HitLanded> {
+    let mut still = None;
+    let mut seen = Vec::new();
     let mut app = app();
     let mut no_armor = (*r).clone();
     no_armor.max_armor = 0;
     let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, Arc::new(no_armor));
-    let d = spawn(&mut app, 1, 1, Vec3::new(0.0, 0.0, 1.5), PI);
+    app.world_mut()
+        .entity_mut(a)
+        .insert(ComboFocus::new(hands.follow));
+    let at = Vec3::Z * hands.metres;
+    let d = spawn_robot(&mut app, 1, 1, at, PI, hands.enemy);
     input(&mut app, d, Vec2::ZERO, PI, Buttons::NONE);
     let mut ready_for = 0;
     let mut hits: Vec<HitLanded> = Vec::new();
@@ -1206,6 +1577,12 @@ fn run_route_with(r: Arc<RobotDef>, steps: &[(Buttons, u32)], reaction: u32) -> 
     for _ in 0..600u32 {
         let (pa, pd) = (body(&app, a).position, body(&app, d).position);
         let yaw = yaw_towards(pa, pd).unwrap_or(0.0);
+        if let Mouse::Leaves(off) = hands.mouse
+            && still.is_none()
+            && !hits.is_empty()
+        {
+            still = Some(yaw + off.to_radians());
+        }
         let mut pressed = Buttons::NONE;
         if holding > 0 {
             holding -= 1;
@@ -1231,7 +1608,7 @@ fn run_route_with(r: Arc<RobotDef>, steps: &[(Buttons, u32)], reaction: u32) -> 
                 (hits.len() > hits_at_press || no_hit) && ready
             };
             ready_for = if prev_done { ready_for + 1 } else { 0 };
-            if prev_done && ready_for > reaction {
+            if prev_done && ready_for > hands.reaction {
                 ready_for = 0;
                 pressed = steps[i].0;
                 holding = steps[i].1.saturating_sub(1);
@@ -1242,12 +1619,17 @@ fn run_route_with(r: Arc<RobotDef>, steps: &[(Buttons, u32)], reaction: u32) -> 
         }
         wait = wait.saturating_sub(1);
         let flat = Vec2::new(pd.x - pa.x, pd.z - pa.z);
-        let dir = if flat.length() > 1.4 && body(&app, a).grounded {
+        let dir = if hands.walks && flat.length() > 1.4 && body(&app, a).grounded {
             flat.normalize()
         } else {
             Vec2::ZERO
         };
-        input(&mut app, a, dir, yaw, pressed);
+        seen.push(yaw);
+        let aim = match hands.mouse {
+            Mouse::Off(off) => seen[(seen.len() - 1).saturating_sub(hands.late)] + off.to_radians(),
+            Mouse::Leaves(_) => still.unwrap_or(yaw),
+        };
+        input(&mut app, a, dir, aim, pressed);
         step(&mut app);
         hits.extend(
             drain_hits(&mut app)
@@ -1746,32 +2128,38 @@ fn hitting_an_attack_in_its_startup_is_a_counter_hit() {
 }
 
 #[test]
-fn guarding_just_before_a_hit_parries_it() {
-    let (mut app, a, d) = duel(1);
-    tap(&mut app, a, 0.0, Buttons::LIGHT);
-    // slash1 is active on frames 6-8: raise guard on frame 3.
-    run(&mut app, 2);
-    input(&mut app, d, Vec2::ZERO, PI, Buttons::GUARD);
-    run(&mut app, 8);
-    let hits = drain_hits(&mut app);
-    assert!(hits[0].parried && hits[0].damage == 0, "{hits:?}");
-    assert!(notes(&mut app).iter().any(|n| n.kind == NoteKind::Parry));
-    run(&mut app, rules().hitstop_parry as u32);
-    assert!(
-        matches!(state(&app, a), FighterState::GuardBroken { .. }),
-        "attacker staggers"
-    );
-}
-
-#[test]
-fn guard_held_for_a_while_just_blocks() {
-    let (mut app, a, d) = duel(1);
-    input(&mut app, d, Vec2::ZERO, PI, Buttons::GUARD);
-    run(&mut app, 20);
-    tap(&mut app, a, 0.0, Buttons::LIGHT);
-    run(&mut app, 10);
-    let hits = drain_hits(&mut app);
-    assert!(hits[0].blocked && !hits[0].parried);
+fn a_guard_blocks_the_same_however_late_it_goes_up() {
+    // There is no parry (#79): good timing neither saves stamina nor stuns
+    // the attacker, so tapping guard is never better than holding it.
+    for ticks_before in 1..=20u32 {
+        let (mut app, a, d) = duel(1);
+        let cut = mv("slash1");
+        let lands_on = 20 + cut.startup as u32;
+        for t in 0..=lands_on {
+            let up = t + ticks_before > lands_on;
+            let guard = if up { Buttons::GUARD } else { Buttons::NONE };
+            input(&mut app, d, Vec2::ZERO, PI, guard);
+            let press = if t == 20 {
+                Buttons::LIGHT
+            } else {
+                Buttons::NONE
+            };
+            input(&mut app, a, Vec2::ZERO, 0.0, press);
+            step(&mut app);
+        }
+        let hits = drain_hits(&mut app);
+        assert_eq!(hits.len(), 1, "{ticks_before} ticks before: {hits:?}");
+        assert!(hits[0].blocked && hits[0].damage == 0, "{hits:?}");
+        let m = app.world().get::<Meters>(d).unwrap();
+        let cost = cut.damage as f32 * robot().guard.stamina_per_damage;
+        let spent = m.max_stamina - m.stamina;
+        assert!((spent - cost).abs() < 0.01, "{ticks_before}: {spent}");
+        assert!(matches!(state(&app, d), FighterState::BlockStun { .. }));
+        assert!(
+            matches!(state(&app, a), FighterState::Attack { .. }),
+            "{ticks_before} ticks before: the attacker goes on with the cut"
+        );
+    }
 }
 
 #[test]
@@ -2675,4 +3063,519 @@ fn vex_overdrive_speeds_recovery_cheapens_dodges_and_unlocks_the_finisher() {
     // And a third F does nothing until the cooldown is over.
     tap(&mut app, a, 0.0, Buttons::SKILL4);
     assert!(state(&app, a).current_move(&r).is_none());
+}
+
+// ---- Combos that stay on the enemy, hits as wide as they look (#76) ----
+
+/// `degrees` to the side of +Z as seen from the origin, `metres` away.
+fn around(degrees: f32, metres: f32) -> Vec3 {
+    forward(degrees.to_radians()) * metres
+}
+
+/// Attacker at the origin aiming +Z whose combos follow the enemy (T), one
+/// enemy at each (degrees, metres).
+fn surrounded(at: &[(f32, f32)]) -> (App, Entity, Vec<Entity>) {
+    let mut app = app();
+    let a = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+    app.world_mut().entity_mut(a).insert(ComboFocus::new(true));
+    let mut foes = Vec::new();
+    for (i, (degrees, metres)) in at.iter().enumerate() {
+        let back = degrees.to_radians() + PI;
+        let d = spawn(&mut app, i as u8 + 1, 1, around(*degrees, *metres), back);
+        input(&mut app, d, Vec2::ZERO, back, Buttons::NONE);
+        foes.push(d);
+    }
+    (app, a, foes)
+}
+
+/// Put `e` where it stands `degrees` and `metres` from `from`, and hold it
+/// in this state.
+fn place(app: &mut App, from: Entity, e: Entity, degrees: f32, metres: f32, s: FighterState) {
+    let origin = body(app, from).position;
+    let mut b = app.world_mut().get_mut::<Body>(e).unwrap();
+    b.position = origin + around(degrees, metres);
+    b.velocity = Vec3::ZERO;
+    *app.world_mut().get_mut::<FighterState>(e).unwrap() = s;
+}
+
+const REELING: FighterState = FighterState::HitStun { remaining: 60 };
+
+fn degrees_off(app: &App, e: Entity, want: f32) -> f32 {
+    angle_diff(body(app, e).facing, want.to_radians())
+        .abs()
+        .to_degrees()
+}
+
+/// L lands on whoever stands straight ahead; afterwards the attacker is free.
+fn opened(at: &[(f32, f32)]) -> (App, Entity, Vec<Entity>) {
+    let (mut app, a, foes) = surrounded(at);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    while attack_frame(&app, a).is_some() {
+        step(&mut app);
+    }
+    assert!(!drain_hits(&mut app).is_empty(), "the first hit landed");
+    (app, a, foes)
+}
+
+type Route = (&'static str, Arc<RobotDef>, Vec<(Buttons, u32)>);
+
+/// The hits are wide enough to combo with your own aim (T off, as at the
+/// start): the mouse goes with the enemy a quarter of a second late and points
+/// past them on top of that, to either side.
+#[test]
+fn combos_hold_with_your_own_aim() {
+    let jump = (Buttons::JUMP, 1);
+    let (s, v) = (robot(), vex());
+    // On the ground first, then in the air. The number: degrees past them.
+    let routes: [(Route, f32); 19] = [
+        (("Striker L L L L", s.clone(), vec![L, L, L, L]), 40.0),
+        (("Striker L L R", s.clone(), vec![L, L, R]), 40.0),
+        (
+            (
+                "Striker L L L E L L L L",
+                s.clone(),
+                vec![L, L, L, E, L, L, L, L],
+            ),
+            40.0,
+        ),
+        (("Vex L L L", v.clone(), vec![L, L, L]), 40.0),
+        (("Vex L L L R", v.clone(), vec![L, L, L, R]), 40.0),
+        (("Vex L R E R", v.clone(), vec![L, R, E, R]), 40.0),
+        (("Vex L L E L L L", v.clone(), vec![L, L, E, L, L, L]), 40.0),
+        (("Vex R R", v.clone(), vec![R, R]), 30.0),
+        (("Striker L R", s.clone(), vec![L, R]), 40.0),
+        (
+            ("Striker L R jump L L", s.clone(), vec![L, R, jump, L, L]),
+            40.0,
+        ),
+        (
+            (
+                "Striker L R E L L L L",
+                s.clone(),
+                vec![L, R, E, L, L, L, L],
+            ),
+            40.0,
+        ),
+        (
+            (
+                "Striker L L Q L L L L",
+                s.clone(),
+                vec![L, L, Q, L, L, L, L],
+            ),
+            40.0,
+        ),
+        (
+            (
+                "Striker L L Q Shift L E R",
+                s.clone(),
+                vec![L, L, Q, SHIFT, L, E, R],
+            ),
+            40.0,
+        ),
+        (("Vex L L R R(skill)", v.clone(), vec![L, L, R, RS]), 40.0),
+        (("Vex L L R E", v.clone(), vec![L, L, R, E]), 40.0),
+        (
+            ("Vex L L R jump L L", v.clone(), vec![L, L, R, jump, L, L]),
+            40.0,
+        ),
+        // Three that carry you past the enemy when you aim past them, so the
+        // next hit comes from too far or with them behind you. Wider hits
+        // don't change that.
+        (
+            (
+                "Striker L L Q Shift L E F",
+                s.clone(),
+                vec![L, L, Q, SHIFT, L, E, F],
+            ),
+            15.0,
+        ),
+        (("Vex L L Q R", v.clone(), vec![L, L, Q, R]), 10.0),
+        (
+            ("Vex L L R R(skill) F", v.clone(), vec![L, L, R, RS, F]),
+            5.0,
+        ),
+    ];
+    let mut dropped = Vec::new();
+    for ((name, r, steps), most) in routes {
+        for (metres, reaction) in [(1.3, 0), (1.3, 5), (1.7, 0), (1.7, 5)] {
+            let play = |off: f32, late: usize| {
+                let hands = Hands {
+                    reaction,
+                    mouse: Mouse::Off(off),
+                    late,
+                    metres,
+                    ..Hands::default()
+                };
+                run_route_by(r.clone(), &steps, hands)
+            };
+            let combo = |hits: &[HitLanded]| hits.iter().map(|h| h.combo_hits).max();
+            let want = play(0.0, 0);
+            for off in [-1.0, -0.5, 0.0, 0.5, 1.0].map(|part| part * most) {
+                let got = play(off, 15);
+                if ids(&got) != ids(&want) || combo(&got) != combo(&want) {
+                    dropped.push(format!(
+                        "{name}, {metres} m, {off} past them: {:?}",
+                        ids(&got)
+                    ));
+                }
+            }
+        }
+    }
+    assert!(dropped.is_empty(), "{dropped:#?}");
+}
+
+#[test]
+fn combos_stay_on_the_enemy_wherever_you_look() {
+    let routes: [Route; 9] = [
+        ("Striker L L L L", robot(), vec![L, L, L, L]),
+        (
+            "Striker L L Q Shift L R",
+            robot(),
+            vec![L, L, Q, SHIFT, L, R],
+        ),
+        (
+            "Striker L L Q Shift L E R",
+            robot(),
+            vec![L, L, Q, SHIFT, L, E, R],
+        ),
+        (
+            "Striker L L Q Shift L E F",
+            robot(),
+            vec![L, L, Q, SHIFT, L, E, F],
+        ),
+        ("Striker L R E L L L L", robot(), vec![L, R, E, L, L, L, L]),
+        ("Vex L L L", vex(), vec![L, L, L]),
+        ("Vex L L R R(skill)", vex(), vec![L, L, R, RS]),
+        ("Vex L L Q R", vex(), vec![L, L, Q, R]),
+        ("Vex L L R R(skill) F", vex(), vec![L, L, R, RS, F]),
+    ];
+    let mut dropped = Vec::new();
+    for (name, r, steps) in routes {
+        let want = run_route_with(r.clone(), &steps, 0);
+        let combo = |hits: &[HitLanded]| hits.iter().map(|h| h.combo_hits).max().unwrap_or(0);
+        let mut line = format!("{name:28} {} hits;", want.len());
+        for off in [-180.0, -90.0, -45.0, 0.0, 45.0, 90.0] {
+            let hands = Hands {
+                mouse: Mouse::Leaves(off),
+                follow: true,
+                ..Hands::default()
+            };
+            let got = run_route_by(r.clone(), &steps, hands);
+            line += &format!(" {off}: {}", got.len());
+            if ids(&got) != ids(&want) || combo(&got) != combo(&want) {
+                dropped.push(format!("{name}, view {off} off: {:?}", ids(&got)));
+            }
+        }
+        // Distance is the player's own job; this only shows what it costs.
+        let stands = Hands {
+            mouse: Mouse::Leaves(45.0),
+            follow: true,
+            walks: false,
+            ..Hands::default()
+        };
+        let stands = run_route_by(r.clone(), &steps, stands);
+        println!("{line}; 45 off and never walking: {}", stands.len());
+    }
+    assert!(dropped.is_empty(), "{dropped:#?}");
+}
+
+#[test]
+fn an_enemy_walking_into_the_aim_does_not_take_over_the_combo() {
+    let (mut app, a, foes) = opened(&[(0.0, 1.5), (180.0, 3.0)]);
+    // They drifted 50 degrees aside and somebody else stands in the aim now.
+    place(&mut app, a, foes[0], 50.0, 1.6, REELING);
+    place(&mut app, a, foes[1], 0.0, 1.6, FighterState::Free);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    assert!(
+        degrees_off(&app, a, 50.0) < 2.0,
+        "{}",
+        body(&app, a).facing.to_degrees()
+    );
+}
+
+#[test]
+fn turning_the_mouse_to_another_enemy_takes_the_combo_there() {
+    let (mut app, a, foes) = opened(&[(0.0, 1.5), (180.0, 3.0)]);
+    place(&mut app, a, foes[0], 50.0, 1.6, REELING);
+    place(&mut app, a, foes[1], -60.0, 1.8, FighterState::Free);
+    let at_them = -50f32.to_radians();
+    tap(&mut app, a, at_them, Buttons::LIGHT);
+    assert!(degrees_off(&app, a, -50.0) < 2.0, "strikes where you aim");
+    // In the middle of the swing it stays so, whatever the mouse does.
+    place(&mut app, a, foes[0], 50.0, 1.6, REELING);
+    input(&mut app, a, Vec2::ZERO, at_them, Buttons::NONE);
+    run(&mut app, 3);
+    assert!(
+        degrees_off(&app, a, -50.0) < 2.0,
+        "and goes through with it"
+    );
+}
+
+#[test]
+fn a_mouse_turned_to_nobody_leaves_the_combo_where_it_is() {
+    let (mut app, a, foes) = opened(&[(0.0, 1.5), (180.0, 8.0)]);
+    place(&mut app, a, foes[0], 50.0, 1.6, REELING);
+    // Somebody is there, but far out of the fight.
+    place(&mut app, a, foes[1], -60.0, 8.0, FighterState::Free);
+    tap(&mut app, a, -60f32.to_radians(), Buttons::LIGHT);
+    assert!(degrees_off(&app, a, 50.0) < 2.0);
+}
+
+#[test]
+fn guarding_in_a_combo_faces_where_you_really_aim() {
+    let (mut app, a, foes) = opened(&[(0.0, 1.5)]);
+    for _ in 0..15 {
+        place(&mut app, a, foes[0], 0.0, 1.6, REELING);
+        input(&mut app, a, Vec2::ZERO, PI / 2.0, Buttons::GUARD);
+        step(&mut app);
+    }
+    assert!(state(&app, a).is_guarding());
+    assert!(degrees_off(&app, a, 90.0) < 2.0);
+}
+
+#[test]
+fn no_combo_help_on_the_floor_far_away_or_after_a_blocked_hit() {
+    let down = FighterState::Knockdown { remaining: 60 };
+    for (what, metres, s) in [
+        ("recovered", 1.6, FighterState::Free),
+        ("on the floor", 1.6, down),
+        ("far away", 7.0, REELING),
+    ] {
+        let (mut app, a, foes) = opened(&[(0.0, 1.5)]);
+        place(&mut app, a, foes[0], 60.0, metres, s);
+        tap(&mut app, a, 0.0, Buttons::LIGHT);
+        assert!(degrees_off(&app, a, 0.0) < 2.0, "{what}");
+    }
+    let (mut app, a, foes) = surrounded(&[(0.0, 1.5)]);
+    input(&mut app, foes[0], Vec2::ZERO, PI, Buttons::GUARD);
+    run(&mut app, 20);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 12);
+    assert!(drain_hits(&mut app)[0].blocked);
+    let mut b = app.world_mut().get_mut::<Body>(foes[0]).unwrap();
+    b.position = around(60.0, 1.6);
+    while attack_frame(&app, a).is_some() {
+        step(&mut app);
+    }
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    assert!(degrees_off(&app, a, 0.0) < 2.0, "a blocked hit");
+}
+
+#[test]
+fn switched_off_every_attack_goes_where_you_aim() {
+    let (mut app, a, foes) = opened(&[(0.0, 1.5)]);
+    *app.world_mut().get_mut::<ComboFocus>(a).unwrap() = ComboFocus::new(false);
+    place(&mut app, a, foes[0], 60.0, 1.6, REELING);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    assert!(degrees_off(&app, a, 0.0) < 2.0);
+}
+
+#[test]
+fn only_a_swing_on_its_way_follows_an_enemy_who_recovers() {
+    for (what, s, follows) in [
+        ("standing again", FighterState::Free, true),
+        ("guarding", FighterState::Guard, true),
+        (
+            "dodging",
+            FighterState::Dodge {
+                frame: 1,
+                direction: Vec2::Y,
+            },
+            false,
+        ),
+    ] {
+        let (mut app, a, foes) = opened(&[(0.0, 1.5)]);
+        place(&mut app, a, foes[0], 60.0, 1.6, REELING);
+        tap(&mut app, a, 0.0, Buttons::LIGHT);
+        // They get away in the middle of it.
+        run(&mut app, 2);
+        for _ in 0..3 {
+            place(&mut app, a, foes[0], 60.0, 1.6, s);
+            step(&mut app);
+        }
+        let off = degrees_off(&app, a, 60.0);
+        assert_eq!(off < 2.0, follows, "{what}: {off} degrees off");
+        // The next one is up to the player again.
+        while attack_frame(&app, a).is_some() {
+            place(&mut app, a, foes[0], 60.0, 5.5, FighterState::Free);
+            step(&mut app);
+        }
+        place(&mut app, a, foes[0], 60.0, 1.6, FighterState::Free);
+        tap(&mut app, a, 0.0, Buttons::LIGHT);
+        assert!(degrees_off(&app, a, 0.0) < 2.0, "{what}: the next attack");
+    }
+}
+
+#[test]
+fn a_flying_blade_goes_to_a_comboed_enemy_far_away() {
+    let (mut app, a, foes) = opened(&[(0.0, 1.5)]);
+    place(&mut app, a, foes[0], 40.0, 9.0, REELING);
+    tap(&mut app, a, 0.0, Buttons::SKILL3);
+    for _ in 0..45 {
+        step(&mut app);
+        if matches!(state(&app, foes[0]), FighterState::HitStun { .. }) {
+            app.world_mut().get_mut::<Body>(foes[0]).unwrap().velocity = Vec3::ZERO;
+        }
+    }
+    assert_eq!(ids(&drain_hits(&mut app)), ["sonic_blade"]);
+}
+
+#[test]
+fn pursuit_goes_to_the_enemy_of_the_combo() {
+    // Q throws both up; the one straight ahead is the combo, although the
+    // other one (higher slot) was hit last. Without the follow (T) you can
+    // still pick the other one with the mouse.
+    let other = 55f32.to_radians();
+    for (follow, aim, slot) in [(true, 0.0, 1), (false, 0.0, 1), (false, other, 2)] {
+        let (mut app, a, _) = surrounded(&[(0.0, 1.4), (55.0, 1.4)]);
+        *app.world_mut().get_mut::<ComboFocus>(a).unwrap() = ComboFocus::new(follow);
+        tap(&mut app, a, 0.0, Buttons::SKILL1);
+        run(&mut app, 12);
+        assert_eq!(drain_hits(&mut app).len(), 2, "both hit");
+        tap(&mut app, a, aim, Buttons::DODGE);
+        let mut went = None;
+        for _ in 0..20 {
+            if let FighterState::Pursuit { target, .. } = state(&app, a) {
+                went = went.or(Some(target));
+            }
+            step(&mut app);
+        }
+        assert_eq!(went, Some(PlayerSlot(slot)), "follow {follow}, aim {aim}");
+    }
+}
+
+/// Does this opener hit somebody standing there?
+fn hits_at(r: &Arc<RobotDef>, button: Buttons, degrees: f32, metres: f32) -> bool {
+    let mut app = app();
+    let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, r.clone());
+    spawn(&mut app, 1, 1, around(degrees, metres), PI);
+    tap(&mut app, a, 0.0, button);
+    run(&mut app, 45);
+    !drain_hits(&mut app).is_empty()
+}
+
+#[test]
+fn a_swing_hits_to_the_side_but_not_further_ahead() {
+    for (r, button, wide, not) in [
+        (robot(), Buttons::LIGHT, 70.0, 150.0),
+        // Seen from where she starts: she steps past people beside her.
+        (vex(), Buttons::SKILL3, 45.0, 150.0),
+        (vex(), Buttons::LIGHT, 45.0, 90.0),
+    ] {
+        for side in [-1.0, 1.0] {
+            assert!(hits_at(&r, button, wide * side, 1.6), "{} {wide}", r.id);
+            assert!(!hits_at(&r, button, not * side, 1.6), "{} {not}", r.id);
+        }
+        // Straight ahead it reaches exactly as far as a swing with no width.
+        let mut thin = (*r).clone();
+        for m in &mut thin.moves {
+            m.hitbox.arc = 0.0;
+        }
+        let thin = Arc::new(thin);
+        let reach = |r: &Arc<RobotDef>| {
+            (0..100)
+                .map(|i| 1.3 + i as f32 * 0.02)
+                .take_while(|d| hits_at(r, button, 0.0, *d))
+                .last()
+                .unwrap()
+        };
+        assert_eq!(reach(&r), reach(&thin), "{}", r.id);
+    }
+    assert!(
+        hits_at(&robot(), Buttons::SKILL2, 180.0, 1.4),
+        "E goes round"
+    );
+}
+
+#[test]
+fn a_swing_hits_everyone_in_front_and_counts_for_each() {
+    let at = [(-60.0, 1.5), (0.0, 1.5), (60.0, 1.5)];
+    let (mut app, a, foes) = surrounded(&at);
+    let base = mv("slash1").damage;
+    for use_count in 1..=2u8 {
+        for (e, (degrees, metres)) in foes.iter().zip(at) {
+            let s = if use_count == 1 {
+                FighterState::Free
+            } else {
+                REELING
+            };
+            place(&mut app, a, *e, degrees, metres, s);
+        }
+        tap(&mut app, a, 0.0, Buttons::LIGHT);
+        while attack_frame(&app, a).is_some() {
+            for e in &foes {
+                if state(&app, *e).is_reeling() {
+                    *app.world_mut().get_mut::<FighterState>(*e).unwrap() = REELING;
+                }
+            }
+            step(&mut app);
+        }
+        let hits = drain_hits(&mut app);
+        let mut who: Vec<_> = hits.iter().map(|h| h.defender.0).collect();
+        who.sort();
+        assert_eq!(who, [1, 2, 3], "use {use_count}");
+        let (cut, _) = rules().repeat_scale(use_count);
+        for h in &hits {
+            assert_eq!(h.combo_hits, use_count as u16);
+            let want = (dealt(base, use_count as u16) as f32 * cut).round() as i32;
+            assert!((h.damage - want).abs() <= 1, "use {use_count}: {h:?}");
+        }
+    }
+}
+
+#[test]
+fn mashing_against_three_locks_none_of_them() {
+    for pattern in [
+        [Buttons::LIGHT, Buttons::LIGHT],
+        [Buttons::HEAVY, Buttons::HEAVY],
+        [Buttons::LIGHT, Buttons::HEAVY],
+    ] {
+        for (every, follow) in [1, 3, 5, 8]
+            .into_iter()
+            .flat_map(|e| [(e, true), (e, false)])
+        {
+            let (mut app, a, foes) = surrounded(&[(-50.0, 1.6), (0.0, 1.6), (50.0, 1.6)]);
+            *app.world_mut().get_mut::<ComboFocus>(a).unwrap() = ComboFocus::new(follow);
+            let mut gaps = [(0, 0); 3];
+            let mut worst_combo = 0;
+            for t in 0..600u32 {
+                let b = if t % every == 0 {
+                    pattern[(t / every % 2) as usize]
+                } else {
+                    Buttons::NONE
+                };
+                // Stay close to the one in the middle.
+                let (pa, pd) = (body(&app, a).position, body(&app, foes[1]).position);
+                let way = Vec2::new(pd.x - pa.x, pd.z - pa.z);
+                let dir = if way.length() > 1.6 {
+                    way.normalize()
+                } else {
+                    Vec2::ZERO
+                };
+                input(&mut app, a, dir, way.x.atan2(way.y), b);
+                step(&mut app);
+                for h in drain_hits(&mut app) {
+                    worst_combo = worst_combo.max(h.combo_damage);
+                }
+                for (e, (now, worst)) in foes.iter().zip(&mut gaps) {
+                    let free = matches!(
+                        state(&app, *e),
+                        FighterState::Free | FighterState::GetUp { .. }
+                    );
+                    *now = if free { 0 } else { *now + 1 };
+                    *worst = (*worst).max(*now);
+                }
+            }
+            for (_, worst) in gaps {
+                assert!(
+                    worst < 240,
+                    "locked {worst} ticks, {pattern:?} every {every}"
+                );
+            }
+            assert!(
+                worst_combo <= ceiling(),
+                "{worst_combo}, {pattern:?} every {every}"
+            );
+        }
+    }
 }

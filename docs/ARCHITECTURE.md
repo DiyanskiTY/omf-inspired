@@ -10,13 +10,15 @@
 ## Godot client
 - `main_3d.tscn` / `scripts/main_3d.gd` — the 3D game: devices in, one tick, results to the views.
 - `chase_camera.gd` — the raised camera; also turns stick directions into arena directions and arena points into screen points.
-- `aim_help.gd` — adjusts the aim before it is sent (an input producer's job, so the rules never know).
 - `surprise_count.gd` — counts attacks that came from off screen, to judge the camera.
 - `figure_fighter.gd` + `figures/` — a fighter as a 3D figure: `<robot>.glb` (skeleton, one clip per state and move, timed in ticks), `<robot>.json` (colours, streaks, rings of light, ticks on which the lights burn, the arms that light up, when the glow of Overdrive goes out) and the shaders for the pixel look. It also blends from clip to clip, draws the blade's arcs and lets cloth and long hair swing (`SpringBoneSimulator3D`). Made by `tools/figures/export.py` from the shapes and poses in `tools/sprites`; run `godot --headless --path godot --import` after exporting.
 - `feet.gd` — the last step for a figure: a foot that stands stays on its spot of the arena while the body moves on, then steps after it, whatever the clip is and in every direction. Looks only.
 - `ghosts.gd` — the fading copies a spin or dash leaves behind. Decoration only.
-- `grey_fighter.gd`, `grey_arena.gd`, `grey_effects.gd` — stand-ins for robots without a figure yet, the arena and the effects.
+- `orbit_arena.gd` + `arenas/` — the arena "Orbit": floor and wall painted by `tools/arenas/orbit.py`, shaders for sky, planet and glass, everything around it built from flat-coloured boxes when the match starts. Looks only; the size comes from the rules (`assets/arenas/orbit.ron`), which the painter reads too. Each wall hides while the camera is outside it. Its light is in `main_3d.tscn`.
+- `fight_effects.gd` — cuts, stars, shields, sparks, splinters, dust, marks on the floor and the flying blades. Drawn from the events of `SimHost` and from the fighters before and after a tick; decides nothing.
+- `grey_fighter.gd` — stand-in for robots without a figure yet.
 - `hud.gd` — shared with the 2D version; `to_screen` tells it where an arena point is drawn.
+- `bars.gd` — how the HUD draws a health bar, what stays pale during a combo, and how bars, words and arrows make room for each other (`make_room` pushes apart, `clear_of` moves one thing straight up or down).
 - `move_list.gd` — the move list on P. Built from `SimHost.move_list` each time it opens; it pauses the scene tree, so no tick runs until it closes.
 - `main.tscn`, `main.gd`, `view.gd`, `fighter_view.gd`, `sprite_set.gd`, `marks.gd`, `effects.gd`, `art/` — the 2D version, to be removed once the 3D one has caught up.
 
@@ -25,14 +27,15 @@ The sim advances once per run of `SimSchedule`. The Godot client calls `SimHost.
 
 Inside a tick, sets run in this order (`SimSet`):
 1. **Input** — producers write `ControlInput::current`: `SimHost.set_input` (local devices, through Godot), `sim::bot` (bots). Later: network, replay.
-2. **Act** — snapshot previous positions, advance state timers, start actions from buffered presses (evade > jump > limb attacks).
+2. **Act** — snapshot previous positions, advance state timers, choose the enemy each combo is on (`ComboFocus`), start actions from buffered presses (evade > jump > limb attacks).
 3. **Move** — velocities, gravity, landing, arena bounds, body-vs-body push.
-4. **Combat** — active hit spheres vs hurt capsules, damage, hitstun/launch, `HitLanded` messages.
+4. **Combat** — active hit spheres (a wide swing brings its own round to each enemy) vs hurt capsules, damage, hitstun/launch, `HitLanded` messages.
 5. **Rules** — practice refill and revive, tick counter.
 
 ## Data
 - `Body` holds sim position/velocity/facing plus `prev_*` for render interpolation. The renderer never writes it.
 - `FighterState` is the in-match state machine (Free, Attack, Evade, HitStun, Launched, Knockdown, GetUp, KnockedOut).
+- `ComboFocus` is the enemy a fighter is comboing: the leap after a launch goes to them. Only when it is switched on (`on`, off at the start, #78) do attacks turn to them instead of the aim (#76). It works the same for every control source.
 - `Robot(Arc<RobotDef>)` is the content; moves are frame data in `assets/robots/*.ron`.
 - `Arena(ArenaDef)` from `assets/arenas/*.ron`.
 - Every field of the data files: [DATA.md](DATA.md).

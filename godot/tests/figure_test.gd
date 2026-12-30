@@ -41,6 +41,13 @@ const KNEE_SNAP := 0.20 # metres a knee may move in a tick on top of what its fo
 const COAT_LAGS := {"leg": 0.04, "sheath": 0.03}
 const HER_DETOUR := 0.35 # metres a limb may go on top of the straight way back into her stance
 
+## The moves that cut with a blade; what R of Striker sends off flies on its own.
+const FLYING := ["sonic_blade", "sonic_blade_charged", "sonic_blade_air"]
+const HER_BLADE := ["v_blade", "v_blade_air"]
+const NEXT_TO := 1.5 # metres to an enemy in reach
+const SIDES := 75 # degrees to each side the owner looks at: further round only the spins have to hit
+const CHEST := 0.35 # metres round the middle of an enemy that are clearly body
+
 var failures := 0
 var _timing := {} # move -> [startup, active, whole length, hits] in the rules
 
@@ -97,6 +104,7 @@ func _run() -> void:
 			_swipes_across(robot, v, f)
 			await _overdrive_shows(robot, v, f)
 			_hair_glows_after_a_skill(robot, v, f)
+		_swords_hit_what_they_cross(robot, v, f)
 		_takes_hits(robot, v, f)
 		_reacts_to_the_blow(robot, v, f)
 		_feet_grip_the_floor(robot, v, f, 1.0)
@@ -289,6 +297,39 @@ func _sword_goes_the_short_way(robot: String, v: FigureFighter, f: Dictionary) -
 		most = maxf(most, detour)
 		highest = maxf(highest, climb)
 	check("%s: after the last cut the sword goes the short way into his stance (at most %.0f degrees extra, tip up %.2f m) %s" % [robot, most, highest, wandering], wandering.is_empty())
+
+
+## Whoever the drawn arc of a blade passes through is hit by the rules too, also to the side.
+func _swords_hit_what_they_cross(robot: String, v: FigureFighter, _f: Dictionary) -> void:
+	var enemy := _rules("striker")
+	var tall := float(enemy.get_slice("height:", 1))
+	var wide := float(enemy.get_slice("radius:", 1))
+	var missed: Array[String] = []
+	var crossed := 0
+	var swings := _timing.keys().filter(func(id: String) -> bool: return id in HER_BLADE if robot == "vex" else id not in FLYING)
+	for id: String in swings:
+		var part := _rules(robot).get_slice("id: \"%s\"" % id, 1).get_slice("MoveDef(", 0)
+		var ball := RegEx.create_from_string("hitbox: \\(forward: ([\\d.]+), up: ([\\d.]+), radius: ([\\d.]+), arc: ([\\d.]+)").search(part)
+		var arc := float(ball.get_string(4)) if ball else 0.0
+		for degrees in range(-180, 180, 5):
+			if absi(degrees) > SIDES and arc < 180.0:
+				continue
+			var way := Vector3(sin(deg_to_rad(degrees)), 0, cos(deg_to_rad(degrees)))
+			var through := false
+			for cut: Dictionary in v._info.trails["move_" + id].cuts:
+				for p: Array in cut.points:
+					for i in 11: # from the tip in
+						var spot := Vector3(p[1], p[2], p[3]).lerp(Vector3(p[4], p[5], p[6]), i / 10.0)
+						through = through or (spot.y < tall and Vector2(spot.x - way.x * NEXT_TO, spot.z - way.z * NEXT_TO).length() < CHEST)
+			if not through:
+				continue
+			crossed += 1
+			var turn := deg_to_rad(clampf(degrees, -arc, arc))
+			var at: Vector3 = Vector3(sin(turn), 0, cos(turn)) * float(ball.get_string(1)) + Vector3.UP * float(ball.get_string(2)) if ball else Vector3.ZERO
+			var body := way * NEXT_TO + Vector3.UP * clampf(at.y, wide, tall - wide)
+			if ball == null or at.distance_to(body) > float(ball.get_string(3)) + wide:
+				missed.append("%s at %d" % [id, degrees])
+	check("%s: whoever the blade passes through is hit, in all %d swings and up to %d degrees to the side (%d places, missed: %s)" % [robot, swings.size(), SIDES, crossed, missed], crossed > swings.size() * 5 and missed.is_empty())
 
 
 ## L L R: once he is down the blade never comes up again. Hold R: a thrust from a standing back foot, no kick.

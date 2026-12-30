@@ -87,7 +87,7 @@ JUMP          Space
 GUARD         Ctrl (hold)  blocks from the front, costs stamina
 DODGE         Shift        roll; after a launch: dash up after them (pursuit)
 TIMING        press the next attack right as a hit lands = PERFECT (faster follow-up)
-DEFENCE       guard right before a hit = PARRY   dodge right before a hit = PERFECT DODGE
+DEFENCE       dodge right before a hit = PERFECT DODGE
               Ctrl while being comboed (3+ hits, 50 stamina) = BREAK OUT
               Shift as you hit the floor after a launch = TECH ROLL
 OFFENCE       hit their startup = COUNTER   Shift after a hit lands = dodge-cancel
@@ -489,9 +489,7 @@ fn track_combo(
             combo.hits = hit.combo_hits;
             combo.damage = hit.combo_damage;
             combo.last_damage = hit.damage;
-            combo.last_note = if hit.parried {
-                "PARRIED"
-            } else if hit.counter {
+            combo.last_note = if hit.counter {
                 "COUNTER"
             } else if hit.combo_end {
                 "COMBO END"
@@ -514,7 +512,6 @@ fn track_combo(
     for n in notes.read() {
         let mine = n.slot == local.0;
         let text = match (n.kind, mine) {
-            (NoteKind::Parry, true) => "PARRY!",
             (NoteKind::PerfectDodge, true) => "PERFECT DODGE",
             (NoteKind::Burst, true) => "BREAK OUT!",
             (NoteKind::Burst, false) => "THEY BROKE OUT",

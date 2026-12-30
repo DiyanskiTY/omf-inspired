@@ -38,12 +38,43 @@ How the game is drawn and what every new picture, figure and effect has to follo
 ## Reading the fight
 - Fighters and attacks are the brightest things on screen, the arena is dark and calm, hazards sit in between: brighter than the floor, dimmer than attacks.
 - Your side is blue, the enemy red. Never colour alone: rings, arrows or shapes say it too.
-- Hits today: sparks fly the way the blade was going, with a few short rays. Yellow = hit, blue = blocked or parried, more of them = heavy or counter hit. Nothing round that covers the enemy.
+- Each kind of hit has its own shape, so colour is never the only sign. They are drawn over the fighters, or your own back would hide them, and are thin or have a hole, so they never cover who is hit.
+
+| you see | it means |
+|---|---|
+| a line of light along the cut, yellow | a blade hit; a second line across it: heavy; longer and orange-red: counter hit; very long: knocked out |
+| a star with a hole, yellow | a fist, elbow, knee or foot hit |
+| a blue hexagon | blocked |
+| blue splinters | guard broken |
+| steel splinters | the armour took it; many at once: the armour is gone |
+| cracks and dust on the floor | knocked down, or bounced off the floor |
+| a ring on the floor, blue or orange | somebody breaks out; it is as wide as it pushes |
+| a crescent with light on the floor below it | a flying blade; yours is blue, the enemy's orange. A charged one stands upright |
+
+- Whether a move counts as fist or blade comes from its drawing: `export.py` writes `blunt` next to the streaks.
+- **Bars:** yours are the large ones bottom left, and there is none above your head, because it covered the enemy in front of you. The enemy you fight has a large one top right. Small bars above the others push apart, and a thin line leads back to the owner; enemies' have red pointed ends, the one you fight a pale frame. What a combo takes stays as a thin pale line until it is over: only what is left fills the whole height. Below a quarter your own health blinks.
+- **Words and numbers:** what you have to catch in a fight (COUNTER, hits, damage, seconds until a skill is ready) is at least 16 points high, 8 is for things you read in peace. Words stand above an enemy's bar, yours below your feet. Bars, words, arrows and the combo counter never cover each other, never leave the screen and never get under the panels in the corners. Text over the arena gets a dark panel.
 - The blade leaves a bright streak and behind it a wide, faint arc that fades over 12 ticks.
 - Vex's streaks start at whatever strikes: fist, elbow, knee, foot or the blade out of her arm. Straight blows leave a thin line (`bare` starts it behind the fist, so the fist itself shows), turning ones a wide arc, both palms a ring that opens in 12 ticks. While she holds R, gold light creeps up her right arm from the palm to the shoulder (`LIGHTS_UP` in `export.py`, `charge` in the shaders). While super armour holds, her lights and the line round her armour burn; cloth and hair keep their dark line. In F the light runs up both arms (`arms`). All through Overdrive the lights burn at 60%, and the lower half of her hair glows in four steps towards the tips (`power` in `figure.gdshader`, `STRAND` in `rig.py`). Every other skill lights the hair too, for 4 seconds (`kindles`), but not the lights: those mean armour or Overdrive.
 - Spins, dashes, Q and F, and everything Vex does in Overdrive, leave see-through copies of the fighter in the team colour: up to three behind your own, one faint one behind the others. They are never drawn over a fighter.
 - Flashing: no large flash more than three times a second. Shake stays small and gets a switch when there is a settings menu.
 - HUD font: Silkscreen (free licence, see [ASSETS.md](ASSETS.md)).
+
+## Arenas
+Orbit (#72) is the first; what goes for it goes for the next ones.
+- From our camera four fifths of the picture is floor, and over the far wall only a strip just below the horizon shows. So the floor gets most of the work, what is outside lies low or is very big, and holding V shows the sky.
+- Flat tones like the fighters, six per material. The floor stays dark: about 39 of 255 on average, nothing on it brighter than 60%. Light blue, red and orange belong to the teams and the attacks; Orbit has dark bronze and a dim violet, its planet is green.
+- Nothing stands inside, and nothing outside may come between the camera and the fight. The camera gets as far as 16 m behind a wall.
+- What glows is one plain colour, without a halo.
+
+```
+tools/arenas/orbit.py          paints the floor, its lights and the wall into godot/arenas
+godot/arenas/*.gdshader        sky, planet, glass
+godot/scripts/orbit_arena.gd   builds the rest
+```
+The painter takes half a minute and reads the size from `assets/arenas/orbit.ron`. Another size: change it there, paint, then run the import as for a figure. The 3D test fails when the floor was painted for another size.
+
+The floor has about 68 pixels a metre, one for each pixel on the screen where your fighter stands. It is packed for the graphics card and smoothed in the distance: with hard pixels the far floor flickered half as much again while you walk.
 
 ## How a figure is made
 ```
@@ -60,4 +91,4 @@ One drawing, no hand-made models. The same input gives the same files. The same 
 Look at the result in the real game: `godot/tests/look.gd`, see [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Temporary
-Grey fighters, the grey arena and all models in `assets/models/` (old client only) are placeholders and no reference for anything.
+Grey fighters and all models in `assets/models/` (old client only) are placeholders and no reference for anything.

@@ -18,7 +18,6 @@ const DEFENCE := [
 	["Shift", "Dodge", "Nothing can hit you at its start. Costs stamina."],
 	["Shift", "Perfect dodge", "Just before a hit lands: freezes the attacker."],
 	["hold Ctrl", "Guard", "Blocks from the front. You can't walk, and it costs stamina."],
-	["Ctrl", "Parry", "Just before a hit lands: stuns the attacker."],
 	["Ctrl", "Break out", "While you are being comboed. Costs a lot of stamina."],
 	["Shift", "Tech roll", "Just before you land after a launch: no knockdown."],
 	["Space", "Jump cancel", "After a ground attack that hit: jump out of it."],

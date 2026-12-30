@@ -1,14 +1,14 @@
 # Godot client
 
-**3D test (current work):** double-click `play_3d.bat`. You against three bots, raised camera behind the fighter. Tests: `godot --headless --fixed-fps 60 --path godot -s res://tests/camera_test.gd`. What each file does: `docs/ARCHITECTURE.md`.
+**3D test (current work):** double-click `play_3d.bat`. You against bots (three at the start), raised camera behind the fighter. Tests: `godot --headless --fixed-fps 60 --path godot -s res://tests/camera_test.gd`. What each file does: `docs/ARCHITECTURE.md`.
 
-Striker and Vex are real 3D figures in `figures/`, made by `tools/figures` (test: `godot --headless --path godot -s res://tests/figure_test.gd`). The arena is still grey.
+Striker and Vex are real 3D figures in `figures/`, made by `tools/figures` (test: `godot --headless --path godot -s res://tests/figure_test.gd`). The arena is called Orbit.
 
 See a move in pictures: `godot --path godot --fixed-fps 60 -s res://tests/look.gd -- "lmb lmb q"`. All checks at once: `tools/check.ps1`. More: [docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md).
 
 Colours of a grey fighter: yellow = winding up, orange ball = the attack hits here, blue = can't be hit, blue plate = guarding. The ring shows where a fighter in the air is; the line on the floor is your aim.
 
-Extra keys: P move list of your fighter (the fight waits; P or Esc closes it), mouse wheel distance, Up / Down tilt, - / + mouse speed, T aim help, N instant cooldowns (skills without waiting), hold V to see your fighter from the front, Esc frees the mouse, F2 bot behaviour, F8 change your fighter.
+Extra keys: P move list of your fighter (the fight waits; P or Esc closes it), mouse wheel distance, Up / Down tilt, - / + mouse speed, T combos follow the enemy (off at the start), N instant cooldowns (skills without waiting), hold V to see your fighter from the front, Esc frees the mouse, F2 bot behaviour, 0 to 9 how many bots (starts again), L lock your health, B lock the bots' health (hits land, bars stay full), F8 change your fighter.
 
 Everything below is about the 2D version, which stays until the 3D one has caught up.
 

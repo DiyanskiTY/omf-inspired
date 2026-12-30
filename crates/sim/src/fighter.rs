@@ -6,7 +6,7 @@ use std::sync::Arc;
 use bevy::prelude::*;
 
 use crate::data::{MoveDef, RobotDef};
-use crate::input::ControlInput;
+use crate::input::{ControlInput, PlayerInput};
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PlayerSlot(pub u8);
@@ -84,11 +84,26 @@ pub fn angle_diff(a: f32, b: f32) -> f32 {
 pub struct Health {
     pub current: i32,
     pub max: i32,
+    /// Practice: hits land as always, but health and armor stay full.
+    pub locked: bool,
 }
 
 impl Health {
     pub fn full(max: i32) -> Self {
-        Self { current: max, max }
+        Self {
+            current: max,
+            max,
+            locked: false,
+        }
+    }
+
+    /// Lock (which also fills both bars) or unlock.
+    pub fn lock(&mut self, on: bool, meters: &mut Meters) {
+        self.locked = on;
+        if on {
+            self.current = self.max;
+            meters.armor = meters.max_armor;
+        }
     }
 }
 
@@ -169,6 +184,9 @@ pub enum FighterState {
         suspended: bool,
         /// Frame on which this move first connected (0 = not yet).
         hit_frame: u16,
+        /// Like `hit_mask`, but kept through all hits of the move: each
+        /// defender counts one use of it (repeat penalty).
+        struck: u16,
     },
     /// Holding a skill key: released early = tap variant, held = hold variant.
     SkillCharging {
@@ -275,6 +293,25 @@ pub fn active_hitbox(body: &Body, state: &FighterState, robot: &RobotDef) -> Opt
     })
 }
 
+/// The live hit volume for somebody at `target`: a wide swing
+/// (`HitboxDef::arc`) comes round to them, but no further out than ahead.
+pub fn hitbox_towards(
+    body: &Body,
+    state: &FighterState,
+    robot: &RobotDef,
+    target: Vec3,
+) -> Option<(Vec3, f32)> {
+    let (mv, _) = state.current_move(robot)?;
+    let arc = mv.hitbox.arc.to_radians();
+    let turn = yaw_towards(body.position, target)
+        .map_or(0.0, |yaw| angle_diff(yaw, body.facing).clamp(-arc, arc));
+    let turned = Body {
+        facing: body.facing + turn,
+        ..*body
+    };
+    active_hitbox(&turned, state, robot)
+}
+
 /// Hurt capsule as (bottom centre, top centre, radius).
 pub fn hurt_capsule(body: &Body, robot: &RobotDef) -> (Vec3, Vec3, f32) {
     let r = robot.radius;
@@ -296,6 +333,42 @@ pub fn sphere_hits_capsule(center: Vec3, radius: f32, capsule: (Vec3, Vec3, f32)
 /// The last fighter this one hit, and when (for aerial pursuit).
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LastHit(pub Option<(PlayerSlot, u64)>);
+
+/// The enemy this fighter is comboing: Shift after a launch goes to them. If
+/// it is switched on, attacks turn to them by themselves too, wherever the
+/// player aims (DECISIONS #76, off at the start since #78).
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct ComboFocus {
+    /// Off = every attack goes where the player aims, and the target is
+    /// whoever of the combo is closest to that aim.
+    pub on: bool,
+    pub target: Option<PlayerSlot>,
+    /// Where the player aimed when their last hit landed. Turning away from
+    /// it is how they pick somebody else.
+    pub(crate) aim_at_hit: f32,
+    /// Direction and distance of the target this tick.
+    pub(crate) way: Option<(f32, f32)>,
+}
+
+impl ComboFocus {
+    pub fn new(on: bool) -> Self {
+        Self {
+            on,
+            target: None,
+            aim_at_hit: 0.0,
+            way: None,
+        }
+    }
+
+    /// Where an attack that carries this far goes: to the target, or where
+    /// the player aims.
+    pub(crate) fn aim(&self, input: &PlayerInput, reach: f32) -> f32 {
+        match self.way {
+            Some((yaw, distance)) if distance <= reach => yaw,
+            _ => input.aim(),
+        }
+    }
+}
 
 /// A projectile in flight. Its move data comes from the owner's robot.
 #[derive(Component, Clone, Debug)]
@@ -363,16 +436,13 @@ impl ComboTaken {
     }
 }
 
-/// Short-lived timing state: hit stop, guard timing, rewards.
+/// Short-lived timing state: hit stop, rewards.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tempo {
     /// Hit stop: frozen for this many more ticks (no timers, no movement).
     pub hitstop: u16,
     /// Frozen this tick (set by `act`, read by movement).
     pub frozen: bool,
-    /// Ticks the guard button has been held (0 = not held). Perfect guard
-    /// (parry) when a hit lands early in the hold.
-    pub guard_held: u16,
     /// After a perfect dodge: ticks in which the next attack starts faster
     /// and lands as a counter hit.
     pub counter_window: u16,
@@ -400,6 +470,7 @@ pub fn fighter_bundle(
         ControlInput::default(),
         ComboTaken::default(),
         LastHit::default(),
+        ComboFocus::new(false),
         Tempo::default(),
     )
 }

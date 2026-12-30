@@ -5,9 +5,18 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
+use crate::data::{MoveDef, RobotDef};
 use crate::fighter::*;
 use crate::input::{Buttons, ControlInput, PlayerInput};
-use crate::{SimRng, SimTick};
+use crate::systems::SKILL_BUTTONS;
+use crate::{BotRules, MatchRules, SimRng, SimTick};
+
+/// A bot that fights walks up to this distance (m) and starts a string.
+const STRING_RANGE: f32 = 2.0;
+/// A skill counts as reaching the enemy up to this part of its way: they move.
+const SURE_REACH: f32 = 0.9;
+/// Skills are kept for enemies less than this far (m) above or below.
+const SKILL_HEIGHT: f32 = 1.5;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BotMode {
@@ -20,7 +29,8 @@ pub enum BotMode {
     Walk,
     /// Dodges sideways when an enemy close by starts an attack.
     Dodge,
-    /// Walks up to the nearest enemy, attacks with strings, sometimes guards.
+    /// Walks up to the nearest enemy, attacks with strings and skills,
+    /// sometimes guards.
     Fight,
     /// Stands, but breaks out of combos (burst) and tech-rolls on landing.
     Escape,
@@ -101,6 +111,15 @@ pub struct Bot {
     pub string_left: u8,
     /// Use heavy to finish the current string.
     pub finish_heavy: bool,
+    /// Use a skill to finish the current string if it hits.
+    pub finish_skill: bool,
+    /// Ticks towards the next thought of opening with a skill.
+    pub skill_clock: u16,
+    /// Go from the skill it is using into another one if it hits.
+    pub skill_to_skill: bool,
+    /// A skill key it holds down, and for how many more ticks.
+    pub hold: Buttons,
+    pub hold_ticks: u16,
     /// Ticks left holding guard.
     pub guard_ticks: u16,
     /// Recorded inputs for Replay mode, and the playback position.
@@ -117,33 +136,46 @@ struct Seen {
     state: FighterState,
     alive: bool,
     combo_hits: u16,
+    grounded: bool,
+    robot: Arc<RobotDef>,
+    meters: Meters,
 }
 
+type SeenData<'a> = (
+    &'a PlayerSlot,
+    &'a Team,
+    &'a Body,
+    &'a FighterState,
+    &'a Health,
+    &'a ComboTaken,
+    &'a Robot,
+    &'a Meters,
+);
+
 pub(crate) fn drive_bots(
-    fighters: Query<(
-        &PlayerSlot,
-        &Team,
-        &Body,
-        &FighterState,
-        &Health,
-        &ComboTaken,
-    )>,
+    fighters: Query<SeenData>,
     mut bots: Query<(&PlayerSlot, &mut Bot, &mut ControlInput)>,
+    rules: Res<MatchRules>,
     tick: Res<SimTick>,
     mut rng: ResMut<SimRng>,
 ) {
     let mut seen: Vec<Seen> = fighters
         .iter()
-        .map(|(slot, team, body, state, health, combo)| Seen {
-            slot: *slot,
-            team: *team,
-            position: body.position,
-            velocity: body.velocity,
-            facing: body.facing,
-            state: *state,
-            alive: health.current > 0,
-            combo_hits: combo.hits,
-        })
+        .map(
+            |(slot, team, body, state, health, combo, robot, meters)| Seen {
+                slot: *slot,
+                team: *team,
+                position: body.position,
+                velocity: body.velocity,
+                facing: body.facing,
+                state: *state,
+                alive: health.current > 0,
+                combo_hits: combo.hits,
+                grounded: body.grounded,
+                robot: robot.0.clone(),
+                meters: *meters,
+            },
+        )
         .collect();
     seen.sort_by_key(|s| s.slot);
 
@@ -193,7 +225,7 @@ pub(crate) fn drive_bots(
                     _ => PlayerInput::new(Vec2::ZERO, aim, Buttons::NONE),
                 }
             }
-            BotMode::Fight => fight(&mut bot, me, enemy, aim, &mut rng),
+            BotMode::Fight => fight(&mut bot, me, enemy, aim, &rules.bots, &mut rng),
             BotMode::Escape => {
                 // Burst after a few hits; dodge as the landing approaches.
                 let landing = matches!(me.state, FighterState::Launched { .. })
@@ -233,6 +265,7 @@ fn fight(
     me: &Seen,
     enemy: Option<&Seen>,
     aim: f32,
+    rules: &BotRules,
     rng: &mut SimRng,
 ) -> PlayerInput {
     let Some(e) = enemy else {
@@ -241,6 +274,11 @@ fn fight(
     let to = e.position - me.position;
     let flat = Vec2::new(to.x, to.z);
     let dist = flat.length();
+
+    if bot.hold_ticks > 0 {
+        bot.hold_ticks -= 1;
+        return PlayerInput::new(Vec2::ZERO, aim, bot.hold);
+    }
 
     // Guard against an incoming attack sometimes.
     let threatened = dist < 3.0 && matches!(e.state, FighterState::Attack { frame: 1..=4, .. });
@@ -253,8 +291,59 @@ fn fight(
         bot.string_left = 0;
         return PlayerInput::new(Vec2::ZERO, aim, Buttons::GUARD);
     }
+    // Or slip past it, if a skill can (Phase Step), and strike from the side.
+    if threatened
+        && me.state == FighterState::Free
+        && let Some(i) = (0..SKILL_BUTTONS.len()).find(|i| {
+            skill_move(me, (*i, false)).is_some_and(|m| m.dash && m.invuln > 0 && ready(me, m, *i))
+        })
+        && rng.below(100) < rules.skill_chance
+    {
+        let side = if rng.below(2) == 0 {
+            flat.perp()
+        } else {
+            -flat.perp()
+        };
+        return use_skill(bot, me, (i, false), flat + side, aim, rules, rng);
+    }
 
-    if dist > 2.0 && bot.string_left == 0 {
+    // From a skill that hits into the next one.
+    if bot.skill_to_skill
+        && let FighterState::Attack {
+            move_index,
+            connected: true,
+            ..
+        } = me.state
+        && me.robot.moves[move_index as usize].cancel_into_skills
+    {
+        bot.skill_to_skill = false;
+        if let Some(skill) = pick_skill(me, e, dist, None, rng) {
+            return use_skill(bot, me, skill, flat, aim, rules, rng);
+        }
+    }
+
+    // Now and then it opens with a skill, also from further away.
+    bot.skill_clock = bot.skill_clock.saturating_add(1);
+    if bot.skill_clock >= rules.skill_every
+        && bot.cooldown == 0
+        && bot.string_left == 0
+        && me.state == FighterState::Free
+    {
+        bot.skill_clock = rng.below(rules.skill_every as u32 / 2 + 1) as u16;
+        let chance = if dist > STRING_RANGE {
+            rules.far_skill_chance
+        } else {
+            rules.skill_chance
+        };
+        if rng.below(100) < chance {
+            let hold = rng.below(100) < rules.hold_chance;
+            if let Some(skill) = pick_skill(me, e, dist, Some(hold), rng) {
+                return use_skill(bot, me, skill, flat, aim, rules, rng);
+            }
+        }
+    }
+
+    if dist > STRING_RANGE && bot.string_left == 0 {
         return PlayerInput::new(flat.normalize_or_zero(), aim, Buttons::NONE);
     }
     if bot.cooldown > 0 {
@@ -264,8 +353,7 @@ fn fight(
         if me.state != FighterState::Free {
             return PlayerInput::new(Vec2::ZERO, aim, Buttons::NONE);
         }
-        bot.string_left = 1 + rng.below(3) as u8;
-        bot.finish_heavy = rng.below(100) < 40;
+        begin_string(bot, rules, rng);
     }
     // Press once every few ticks; presses are buffered, so this chains.
     bot.string_left -= 1;
@@ -274,10 +362,119 @@ fn fight(
     } else {
         8
     };
+    let hit = matches!(
+        me.state,
+        FighterState::Attack {
+            connected: true,
+            ..
+        }
+    );
+    if bot.string_left == 0
+        && bot.finish_skill
+        && hit
+        && let Some(skill) = pick_skill(me, e, dist, None, rng)
+    {
+        return use_skill(bot, me, skill, flat, aim, rules, rng);
+    }
     let button = if bot.string_left == 0 && bot.finish_heavy {
         Buttons::HEAVY
     } else {
         Buttons::LIGHT
     };
+    PlayerInput::new(Vec2::ZERO, aim, button)
+}
+
+fn begin_string(bot: &mut Bot, rules: &BotRules, rng: &mut SimRng) {
+    bot.string_left = 1 + rng.below(3) as u8;
+    bot.finish_heavy = rng.below(100) < 40;
+    bot.finish_skill = rng.below(100) < rules.string_skill_chance;
+}
+
+/// A skill to use: its key (0..4) and whether to hold it.
+type Skill = (usize, bool);
+
+/// One of the skills that are ready and reach the enemy, any of them as
+/// likely as the others. `opening`: it is not part of a combo, so there is
+/// time to hold the key (true) where that is a version that reaches, unless
+/// the enemy is just falling, and one that flies is kept for enemies further
+/// away.
+fn pick_skill(
+    me: &Seen,
+    enemy: &Seen,
+    dist: f32,
+    opening: Option<bool>,
+    rng: &mut SimRng,
+) -> Option<Skill> {
+    let off_level = (enemy.position.y - me.position.y).abs() > SKILL_HEIGHT;
+    if off_level || enemy.state.is_invulnerable(&enemy.robot) {
+        return None;
+    }
+    let mut usable: Vec<Skill> = Vec::new();
+    for i in 0..SKILL_BUTTONS.len() {
+        for held in [true, false] {
+            let good = skill_move(me, (i, held)).is_some_and(|m| {
+                let wasted = opening.is_some() && m.projectile.is_some() && dist <= STRING_RANGE;
+                !wasted && ready(me, m, i) && reaches(m, dist - enemy.robot.radius)
+            });
+            if good && (!held || opening == Some(true) && enemy.grounded) {
+                usable.push((i, held));
+                break;
+            }
+        }
+    }
+    (!usable.is_empty()).then(|| usable[rng.below(usable.len() as u32) as usize])
+}
+
+fn skill_move(me: &Seen, (i, held): Skill) -> Option<&MoveDef> {
+    let found = me
+        .robot
+        .find_skill_in(i, !me.grounded, held, me.meters.overdrive > 0);
+    found.map(|m| &me.robot.moves[m])
+}
+
+fn ready(me: &Seen, mv: &MoveDef, i: usize) -> bool {
+    let waited = if mv.overdrive_finisher {
+        // It ends the overdrive, so the first half is for enjoying it.
+        let whole = me.robot.moves.iter().map(|m| m.overdrive).max();
+        me.meters.overdrive * 2 <= whole.unwrap_or(0)
+    } else {
+        me.meters.cooldowns[i] == 0
+    };
+    waited && me.meters.stamina >= mv.stamina_cost
+}
+
+/// `gap`: metres to the nearest side of the enemy.
+fn reaches(mv: &MoveDef, gap: f32) -> bool {
+    if mv.no_hit {
+        // A dash: worth it if a string can start where it ends.
+        gap > STRING_RANGE && gap - mv.reach() <= STRING_RANGE
+    } else {
+        gap <= mv.reach() * SURE_REACH
+    }
+}
+
+fn use_skill(
+    bot: &mut Bot,
+    me: &Seen,
+    skill: Skill,
+    way: Vec2,
+    aim: f32,
+    rules: &BotRules,
+    rng: &mut SimRng,
+) -> PlayerInput {
+    let button = SKILL_BUTTONS[skill.0];
+    bot.string_left = 0;
+    bot.cooldown = 30 + rng.below(40) as u16;
+    bot.skill_to_skill = rng.below(100) < rules.skill_to_skill_chance;
+    if skill.1 {
+        bot.hold = button;
+        bot.hold_ticks = me.robot.skill_hold_ticks;
+    }
+    if let Some(dash) = skill_move(me, skill).filter(|m| m.no_hit) {
+        // It goes this way, and a string starts at the end of it.
+        begin_string(bot, rules, rng);
+        bot.cooldown = dash.startup + dash.active;
+        return PlayerInput::new(way.normalize_or_zero(), aim, button);
+    }
     PlayerInput::new(Vec2::ZERO, aim, button)
 }

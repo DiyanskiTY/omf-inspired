@@ -93,7 +93,7 @@ def _hits():
     return M
 
 
-# ---- guard broken (or parried): both arms are knocked apart, she staggers and drops to one knee, one palm on the floor
+# ---- guard broken: both arms are knocked apart, she staggers and drops to one knee, one palm on the floor
 def _broken():
     def kneel(cp, hp, **k):
         """Sunk down on her back heel, the other hand on her knee."""

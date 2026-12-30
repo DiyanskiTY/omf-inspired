@@ -122,10 +122,6 @@ _Avoid_: dead, killed
 
 ### Defending and answering
 
-**Parry**:
-Raising the guard just before the hit.
-_Avoid_: perfect block
-
 **Perfect dodge**:
 Dodging just before the hit.
 _Avoid_: witch time
@@ -146,6 +142,10 @@ _Avoid_: punish
 The dash after an enemy you just launched.
 _Avoid_: chase, homing dash
 
-**Aim help**:
-The small turn towards the enemy you are already comboing.
-_Avoid_: lock-on, magnetism (removed)
+**Combo follow**:
+An option (T, off at the start): in a combo your attacks turn to the enemy you are hitting, wherever you look.
+_Avoid_: aim help (the old, smaller one), lock-on, magnetism (removed)
+
+**Arc**:
+How far a swing also hits to each side, in degrees.
+_Avoid_: cone

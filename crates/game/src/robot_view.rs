@@ -1077,6 +1077,7 @@ mod tests {
                         chained: false,
                         suspended: false,
                         hit_frame: 0,
+                        struck: 0,
                     };
                     let (pose, _) =
                         target_pose(&Body::at(Vec3::ZERO, 0.0), &state, robot, 0.0, 0.0);

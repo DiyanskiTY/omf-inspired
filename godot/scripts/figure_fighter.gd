@@ -454,6 +454,11 @@ func cut_way() -> Vector3:
 	return Vector3.ZERO
 
 
+## Strikes with a fist, an elbow, a knee or a foot, not with a blade.
+func is_blunt() -> bool:
+	return _info.trails.get(clip, {}).get("blunt", false)
+
+
 ## The streak the blade leaves over its last few ticks, and the wide faint arc that stays behind it.
 func _draw_trail() -> void:
 	_trail.clear_surfaces()

@@ -98,7 +98,7 @@ def _hits():
     return M
 
 
-# ---- guard broken (or parried): the blade is knocked wide, he staggers and sinks to one knee, held up by his sword
+# ---- guard broken: the blade is knocked wide, he staggers and sinks to one knee, held up by his sword
 _KNEEL = dict(RF=tiptoe(0.22, -0.60, -62), LF=(-0.17, 0.27, 0), Rt=-20, Lt=6, Rp=-62, Lp=0, RK=(0.10, 0.45, -1), face=(0, 1, -0.2))
 
 

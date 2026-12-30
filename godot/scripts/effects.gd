@@ -15,7 +15,7 @@ func add_hit(event: Dictionary) -> void:
 	_bursts.append({
 		"at": View.point(event.position), "age": 0.0, "life": 0.17 if big else 0.13,
 		"size": 34.0 if big else 22.0, "rays": 14 if big else 9,
-		"colors": BLOCK if event.blocked or event.parried else HIT, "seed": randi(),
+		"colors": BLOCK if event.blocked else HIT, "seed": randi(),
 	})
 
 

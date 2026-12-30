@@ -1,0 +1,401 @@
+extends Node3D
+## What a fight throws into the air: cuts, stars, shields, sparks, splinters, dust, marks on the floor and
+## the blades that fly. Decoration only, it shows what the rules say happened.
+##
+## Flat colours in steps, nothing fades softly. What tells you about a hit is drawn over the fighters, or your
+## own back would hide it; it is thin or has a hole, so it never covers the one who is hit. Shapes differ, not
+## only colours: a blade leaves a line, a fist a star, a guard a hexagon, armour splinters.
+
+enum Kind { CUT, RAY, SPARK, SHIELD, SPLINTER, DUST, RING, CRACK }
+
+## Bright, middle, dark.
+const HIT: Array[Color] = [Color("fffbe8"), Color("ffd27a"), Color("a85a1e")]
+const COUNTER: Array[Color] = [Color("ffffff"), Color("ff9a4a"), Color("b02a1c")]
+const BLOCK: Array[Color] = [Color("f4fdff"), Color("8fd0e0"), Color("2b5f7a")]
+const STEEL: Array[Color] = [Color("e6ecf0"), Color("86a9c0"), Color("3d5263")]
+const DUST: Array[Color] = [Color("b3abc0"), Color("8a8299"), Color("5e576c")]
+const CRACKS: Array[Color] = [Color("a99fc4"), Color("6d6388"), Color("463f5a")]
+## The flying blade of the other side. Yours is as blue as a guard.
+const ENEMY_WAVE: Array[Color] = [Color("fff1e0"), Color("ff9a5a"), Color("9a2f1c")]
+
+const FLOOR := 0.03 ## metres above it, or the two flicker
+const FALLS := 14.0 ## metres a second, each second
+const MOST := 400 ## pieces at once; the oldest go first
+## Moving faster than this along the floor kicks up dust, in metres a second. Nobody runs that fast.
+const SKIDS_FROM := 9.0
+## A wave wider than this was charged: it flies upright, as tall as a fighter.
+const BIG_WAVE := 0.8
+const WAVE_TILT := PI / 3.0
+
+
+class Piece:
+	var kind: Kind
+	var at: Vector3
+	## What flies: metres a second. What stands: from its middle or root to its tip.
+	var way: Vector3
+	var wide: float
+	var lives: float
+	var tones: Array[Color]
+	var age := 0.0
+	var turn := Vector3.UP
+
+
+var _pieces: Array[Piece] = []
+var _over := ImmediateMesh.new() ## drawn over the fighters
+var _among := ImmediateMesh.new() ## behind whoever stands before it
+var _waves: Array[MeshInstance3D] = []
+var _lights: Array[MeshInstance3D] = [] ## on the floor below them
+var _wave_meshes: Array[ImmediateMesh] = [] ## yours, theirs
+var _light_meshes: Array[ImmediateMesh] = []
+var _before: Array = []
+var _ticks := 0
+var _chance := RandomNumberGenerator.new() # looks only; the rules have their own
+
+
+func _ready() -> void:
+	_show(_among, _paint())
+	var on_top := _paint()
+	on_top.no_depth_test = true
+	on_top.render_priority = 2 # after the streaks of the blades
+	_show(_over, on_top)
+	_wave_meshes = [_wave(BLOCK), _wave(ENEMY_WAVE)]
+	_light_meshes = [_wave_light(BLOCK), _wave_light(ENEMY_WAVE)]
+
+
+## `way` is where the blade or the limb was going, `blunt` a fist, elbow, knee or foot.
+func add_hit(event: Dictionary, way: Vector3, blunt: bool, from: Dictionary, to: Dictionary) -> void:
+	var at: Vector3 = event.position
+	var back: Vector3 = ((from.position - to.position) * Vector3(1, 0, 1)).normalized()
+	if event.blocked:
+		_shield(at + back * 0.25, back, 0.55, BLOCK)
+		_sparks(at, back * 3.5, 2.6, 8, BLOCK)
+		return
+	var tones := COUNTER if event.counter else HIT
+	var size := clampf(0.7 + event.damage / 450.0, 0.75, 1.3) * (1.2 if event.counter else 1.0)
+	if blunt:
+		_star(at, back, 0.85 * size, 7 if event.heavy else 6, tones)
+	else:
+		_add(Kind.CUT, at, way * size, 0.065 * size, 0.15, tones)
+		if event.heavy or event.counter:
+			_add(Kind.CUT, at, way.rotated(back, 0.6) * size * 0.7, 0.035, 0.12, tones)
+	_sparks(at, way * (3.5 if blunt else 6.5), 2.2, 16 if event.heavy or event.counter else 9, tones)
+	if event.guard_broken:
+		_splinters(at + back * 0.25, back * 3.0, 9, 0.17, BLOCK)
+	elif not _before.is_empty() and _before[event.defender].armor > 0.0:
+		var gone: bool = to.armor <= 0.0
+		_splinters(at, way * 2.5, 14 if gone else 3, 0.15 if gone else 0.09, STEEL)
+	if event.heavy and to.position.y < 0.3:
+		_dust(to.position, 6, 2.2)
+	if event.knocked_out:
+		_add(Kind.CUT, at, way * 2.2, 0.09, 0.3, tones)
+		_splinters(at, way * 4.0, 16, 0.14, STEEL)
+
+
+func add_note(event: Dictionary, tones: Array[Color]) -> void:
+	var at: Vector3 = event.position
+	match event.note:
+		"Break out": # as wide as it pushes
+			_add(Kind.RING, at, Vector3(0.4, event.reach, 0), 0.30, 0.30, [tones[1], tones[1], tones[2]])
+			_dust(at, 14, 6.0)
+		"Perfect dodge":
+			_add(Kind.RING, at, Vector3(1.7, 0.8, 0), 0.10, 0.25, BLOCK)
+		"Floor bounce":
+			_crack(at)
+			_dust(at, 10, 3.0)
+		"Wall bounce":
+			_star(at + Vector3.UP, Vector3(at.x, 0, at.z).normalized(), 1.1, 9, [BLOCK[0], CRACKS[0], CRACKS[2]])
+			_dust(at + Vector3.UP, 8, 2.5)
+
+
+## Once per tick, after the hits: what the fighters do to the floor.
+func on_tick(fighters: Array) -> void:
+	_ticks += 1
+	for i in fighters.size() if _before.size() == fighters.size() else 0:
+		var f: Dictionary = fighters[i]
+		var was: Dictionary = _before[i]
+		var flat: Vector3 = f.velocity * Vector3(1, 0, 1)
+		if f.grounded and not was.grounded:
+			_dust(f.position, clampi(roundi(-was.velocity.y * 0.9), 2, 9), 1.8)
+		if f.state == "knockdown" and was.state != "knockdown":
+			_crack(f.position)
+			_dust(f.position, 8, 2.6)
+		if f.grounded and flat.length() > SKIDS_FROM and not f.frozen and _ticks % 3 == 0:
+			_dust(f.position, 2 if f.state != was.state else 1, 0.8)
+		elif f.state == "dodge" and was.state != "dodge" or was.grounded and f.velocity.y > 2.0 and not f.grounded:
+			_dust(f.position, 4, 1.6)
+	_before = fighters
+
+
+## Nothing left over from the last match.
+func clear() -> void:
+	_pieces.clear()
+	_before = []
+
+
+## Every drawn frame.
+func show_pieces(delta: float, camera: Camera3D) -> void:
+	_over.clear_surfaces()
+	_among.clear_surfaces()
+	for p in _pieces:
+		p.age += delta
+		match p.kind:
+			Kind.SPARK, Kind.SPLINTER: _fly(p, delta)
+			Kind.DUST:
+				p.way *= exp(-6.0 * delta)
+				p.at += p.way * delta
+	_pieces = _pieces.filter(func(p: Piece) -> bool: return p.age < p.lives)
+	_draw(_over, _pieces.filter(func(p: Piece) -> bool: return p.kind <= Kind.SHIELD), camera)
+	_draw(_among, _pieces.filter(func(p: Piece) -> bool: return p.kind > Kind.SHIELD), camera)
+
+
+## How many pieces of a kind are in the air (for the tests).
+func count(kind: Kind) -> int:
+	return _pieces.filter(func(p: Piece) -> bool: return p.kind == kind).size()
+
+
+# ---- what flies and what stands
+
+func _add(kind: Kind, at: Vector3, way: Vector3, wide: float, lives: float, tones: Array[Color]) -> Piece:
+	var p := Piece.new()
+	p.kind = kind
+	p.at = at
+	p.way = way
+	p.wide = wide
+	p.lives = lives
+	p.tones = tones
+	_pieces.append(p)
+	if _pieces.size() > MOST:
+		_pieces.pop_front()
+	return p
+
+
+func _any_way() -> Vector3:
+	return Vector3(_chance.randfn(), _chance.randfn(), _chance.randfn())
+
+
+func _sparks(at: Vector3, way: Vector3, spread: float, number: int, tones: Array[Color]) -> void:
+	for i in number:
+		var speed := (way + _any_way() * spread + Vector3.UP) * _chance.randf_range(0.5, 1.3)
+		_add(Kind.SPARK, at, speed, _chance.randf_range(0.022, 0.042), _chance.randf_range(0.14, 0.34), tones)
+
+
+## Uneven rays round a hole, across the way you look at them.
+func _star(at: Vector3, facing: Vector3, size: float, rays: int, tones: Array[Color]) -> void:
+	var first := _chance.randf() * TAU
+	for i in rays:
+		var angle := first + (i + _chance.randf_range(-0.25, 0.25)) * TAU / rays
+		var ray := Vector3.UP.rotated(facing if facing else Vector3.BACK, angle)
+		_add(Kind.RAY, at, ray * size * (1.0 if i % 2 else 0.65), 0.07 * size, 0.13, tones)
+
+
+func _shield(at: Vector3, facing: Vector3, size: float, tones: Array[Color]) -> void:
+	_add(Kind.SHIELD, at, facing, size, 0.2, tones)
+
+
+func _splinters(at: Vector3, way: Vector3, number: int, size: float, tones: Array[Color]) -> void:
+	for i in number:
+		var p := _add(Kind.SPLINTER, at + _any_way() * 0.12, way * _chance.randf_range(0.3, 1.2) + _any_way() * 1.7 + Vector3.UP * 2.4,
+			size * _chance.randf_range(0.6, 1.2), _chance.randf_range(0.4, 0.75), tones)
+		p.turn = _any_way() * 9.0
+
+
+func _dust(at: Vector3, number: int, speed: float) -> void:
+	for i in number:
+		var out := Vector3(speed, 0, 0).rotated(Vector3.UP, (i + _chance.randf()) * TAU / number) * _chance.randf_range(0.6, 1.2)
+		_add(Kind.DUST, at + out * 0.08 + Vector3.UP * 0.08, out + Vector3.UP * 0.5, _chance.randf_range(0.10, 0.19), _chance.randf_range(0.25, 0.45), DUST)
+
+
+## Where somebody hits the floor hard: seven crooked lines that close again.
+func _crack(at: Vector3) -> void:
+	var first := _chance.randf() * TAU
+	for i in 7:
+		var out := Vector3.RIGHT.rotated(Vector3.UP, first + (i + _chance.randf_range(-0.3, 0.3)) * TAU / 7.0)
+		_add(Kind.CRACK, Vector3(at.x, FLOOR, at.z) + out * 0.25, out * _chance.randf_range(0.7, 1.4), 0.06, 0.7, CRACKS).turn.x = _chance.randf_range(-0.5, 0.5)
+
+
+func _fly(p: Piece, delta: float) -> void:
+	p.way.y -= FALLS * delta
+	p.at += p.way * delta
+	if p.at.y < FLOOR and p.way.y < 0.0:
+		p.at.y = FLOOR
+		p.way *= Vector3(0.5, -0.4, 0.5)
+
+
+# ---- drawing: triangles, the dark ones first
+
+func _draw(mesh: ImmediateMesh, pieces: Array[Piece], camera: Camera3D) -> void:
+	if pieces.is_empty():
+		return
+	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	for p in pieces:
+		var t := p.age / p.lives
+		match p.kind:
+			Kind.CUT: _draw_cut(mesh, p, t, camera.global_position)
+			Kind.RAY: _draw_ray(mesh, p, t, camera.global_position)
+			Kind.SPARK:
+				var side := (p.at - camera.global_position).cross(p.way).normalized() * p.wide * (1.0 - t)
+				_triangle(mesh, p.at + side, p.at - side, p.at - p.way * (0.05 - 0.03 * t), p.tones[0 if t < 0.4 else 1])
+			Kind.SHIELD: _draw_shield(mesh, p, t)
+			Kind.SPLINTER:
+				var turned := Basis(p.turn.normalized(), p.turn.length() * p.age)
+				var a := turned.x * p.wide * (1.0 - t * t)
+				var b := turned.y * p.wide * 0.55 * (1.0 - t * t)
+				var shine := absf(turned.z.dot(camera.global_basis.z))
+				_quad(mesh, p.at - a - b, p.at + a - b, p.at + a * 0.6 + b, p.at - a * 0.6 + b, p.tones[0 if shine > 0.75 else 1 if shine > 0.35 else 2])
+			Kind.DUST: _draw_dust(mesh, p, t, camera.global_basis)
+			Kind.RING:
+				var out := 1.0 - (1.0 - t) * (1.0 - t)
+				_draw_ring(mesh, p, lerpf(p.way.x, p.way.y, out), p.wide * (1.0 - t * 0.85), p.tones[0 if t < 0.3 else 1 if t < 0.75 else 2])
+			Kind.CRACK:
+				var thin := p.way.cross(Vector3.UP).normalized() * p.wide * minf((1.0 - t) * 2.0, 1.0)
+				var bend := p.at + p.way * 0.45 + p.way.cross(Vector3.UP) * p.turn.x * 0.4
+				var tone := p.tones[0 if t < 0.12 else 1 if t < 0.6 else 2]
+				_quad(mesh, p.at - thin, p.at + thin, bend + thin * 0.7, bend - thin * 0.7, tone)
+				_triangle(mesh, bend - thin * 0.7, bend + thin * 0.7, p.at + p.way, tone)
+	mesh.surface_end()
+
+
+## A long thin sliver that runs through the one who is hit, the way the blade went.
+func _draw_cut(mesh: ImmediateMesh, p: Piece, t: float, eye: Vector3) -> void:
+	var head := p.at + p.way * lerpf(-0.2, 1.0, minf(t * 4.0, 1.0))
+	var tail := p.at + p.way * lerpf(-1.0, 0.9, clampf((t - 0.25) / 0.75, 0.0, 1.0))
+	var middle := head.lerp(tail, 0.4)
+	var side := (middle - eye).cross(p.way).normalized() * p.wide * (1.0 - t * 0.6)
+	for layer: Array in [[1.7, p.tones[2]], [1.0, p.tones[1]], [0.5, p.tones[0]]]:
+		_triangle(mesh, head, middle + side * layer[0], middle - side * layer[0], layer[1])
+		_triangle(mesh, tail, middle - side * layer[0], middle + side * layer[0], layer[1])
+
+
+func _draw_ray(mesh: ImmediateMesh, p: Piece, t: float, eye: Vector3) -> void:
+	var root := p.at + p.way * lerpf(0.34, 0.95, t * t)
+	var tip := p.at + p.way * lerpf(0.6, 1.0, minf(t * 4.0, 1.0))
+	var side := (p.at - eye).cross(p.way).normalized() * p.wide * (1.0 - t * 0.7)
+	for layer: Array in [[1.6, p.tones[2]], [1.0, p.tones[1]], [0.5, p.tones[0]]]:
+		_triangle(mesh, root + side * layer[0], root - side * layer[0], tip, layer[1])
+
+
+## A hexagon with nothing in it, facing the attacker; its sides shrink until it is gone.
+func _draw_shield(mesh: ImmediateMesh, p: Piece, t: float) -> void:
+	var up := Vector3.UP * p.wide * (1.0 + 0.25 * t)
+	for i in 6:
+		var a := up.rotated(p.way, i * TAU / 6.0)
+		var b := up.rotated(p.way, (i + 1) * TAU / 6.0)
+		var gap := 0.04 + 0.42 * t * t
+		var from := a.lerp(b, gap)
+		var to := a.lerp(b, 1.0 - gap)
+		_quad(mesh, p.at + from * 1.06, p.at + to * 1.06, p.at + to * 0.8, p.at + from * 0.8, p.tones[2])
+		_quad(mesh, p.at + from, p.at + to, p.at + to * 0.86, p.at + from * 0.86, p.tones[0 if t < 0.3 else 1])
+
+
+## A small cloud with its light side up and to the left, as on the fighters.
+func _draw_dust(mesh: ImmediateMesh, p: Piece, t: float, view: Basis) -> void:
+	var size := p.wide * (0.5 + 2.0 * t if t < 0.3 else 1.1 * (1.0 - t) / 0.7)
+	for layer: Array in [[Vector3.ZERO, 1.0, p.tones[2 if t > 0.5 else 1]], [(view.y - view.x) * size * 0.25, 0.6, p.tones[1 if t > 0.5 else 0]]]:
+		var at: Vector3 = p.at + layer[0]
+		var a := view.x * size * float(layer[1])
+		var b := view.y * size * float(layer[1])
+		_quad(mesh, at - a - b * 0.5, at - a + b * 0.5, at + a + b * 0.5, at + a - b * 0.5, layer[2])
+		_quad(mesh, at - a * 0.5 - b, at - a * 0.5 + b, at + a * 0.5 + b, at + a * 0.5 - b, layer[2])
+
+
+func _draw_ring(mesh: ImmediateMesh, p: Piece, radius: float, thick: float, tone: Color) -> void:
+	var at := Vector3(p.at.x, FLOOR, p.at.z)
+	for i in 40:
+		var a := Vector3.RIGHT.rotated(Vector3.UP, i * TAU / 40.0)
+		var b := Vector3.RIGHT.rotated(Vector3.UP, (i + 1) * TAU / 40.0)
+		_quad(mesh, at + a * radius, at + b * radius, at + b * maxf(radius - thick, 0.0), at + a * maxf(radius - thick, 0.0), tone)
+
+
+func _triangle(mesh: ImmediateMesh, a: Vector3, b: Vector3, c: Vector3, tone: Color) -> void:
+	mesh.surface_set_color(tone)
+	mesh.surface_add_vertex(a)
+	mesh.surface_add_vertex(b)
+	mesh.surface_add_vertex(c)
+
+
+func _quad(mesh: ImmediateMesh, a: Vector3, b: Vector3, c: Vector3, d: Vector3, tone: Color) -> void:
+	_triangle(mesh, a, b, c, tone)
+	_triangle(mesh, a, c, d, tone)
+
+
+# ---- the blade that flies
+
+func show_projectiles(projectiles: Array, fraction: float, my_team: int) -> void:
+	while _waves.size() < projectiles.size():
+		_waves.append(_show(_wave_meshes[0], _paint()))
+		_lights.append(_show(_light_meshes[0], _paint()))
+	for i in _waves.size():
+		_waves[i].visible = i < projectiles.size()
+		_lights[i].visible = _waves[i].visible
+		if not _waves[i].visible:
+			continue
+		var p: Dictionary = projectiles[i]
+		var side := 0 if p.team == my_team else 1
+		var way: Vector3 = p.velocity
+		_waves[i].mesh = _wave_meshes[side]
+		_waves[i].position = p.prev_position.lerp(p.position, fraction)
+		_waves[i].basis = Basis.looking_at(way, Vector3.UP, true)
+		if p.radius > BIG_WAVE:
+			_waves[i].rotate_object_local(Vector3.BACK, WAVE_TILT)
+		_waves[i].scale_object_local(Vector3.ONE * p.radius)
+		_lights[i].mesh = _light_meshes[side]
+		_lights[i].position = Vector3(_waves[i].position.x, FLOOR, _waves[i].position.z)
+		_lights[i].basis = Basis.looking_at(way * Vector3(1, 0, 1), Vector3.UP, true).scaled(Vector3.ONE * p.radius * 0.8)
+
+
+## A crescent of light, one metre in radius, flying towards +Z, with streaks behind it. It has a body: a
+## flat one is only a thin line from our camera, and this is something you have to dodge.
+func _wave(tones: Array[Color]) -> ImmediateMesh:
+	var mesh := ImmediateMesh.new()
+	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rib := func(i: int) -> Array[Vector3]: # front, back, and the ridge above and below, thin at the tips
+		var angle := lerpf(-1.35, 1.35, i / 16.0)
+		var full := cos(angle * 1.16)
+		var front := Vector3(sin(angle) * 1.25, 0, cos(angle) * 1.1 - 0.7)
+		var ridge := front - Vector3(0, 0, 0.16 * full)
+		return [front, front - Vector3(0, 0, 0.62 * full), ridge + Vector3(0, 0.28 * full, 0), ridge - Vector3(0, 0.28 * full, 0)]
+	for i in 16:
+		var a: Array[Vector3] = rib.call(i)
+		var b: Array[Vector3] = rib.call(i + 1)
+		for ridge: int in [2, 3]:
+			# From in front: a bright edge, the colour, a dark rim. From behind: a bright rim, the colour, dark.
+			for band: Array in [[0, ridge, 0.0, 0.3, 0], [0, ridge, 0.3, 0.8, 1], [0, ridge, 0.8, 1.0, 2], [ridge, 1, 0.0, 0.3, 0], [ridge, 1, 0.3, 0.72, 1], [ridge, 1, 0.72, 1.0, 2]]:
+				_quad(mesh, a[band[0]].lerp(a[band[1]], band[2]), b[band[0]].lerp(b[band[1]], band[2]),
+					b[band[0]].lerp(b[band[1]], band[3]), a[band[0]].lerp(a[band[1]], band[3]), tones[band[4]])
+	for streak: Array in [[-1.15, -0.5, 2.0], [1.15, -0.5, 2.0], [-0.6, -0.35, 1.4], [0.6, -0.35, 1.4], [0.0, -0.2, 1.8]]:
+		var root := Vector3(streak[0], 0, streak[1])
+		for side: Vector3 in [Vector3(0.08, 0, 0), Vector3(0, 0.08, 0)]:
+			_triangle(mesh, root + side, root - side, root - Vector3(0, 0, streak[2]), tones[1])
+	mesh.surface_end()
+	return mesh
+
+
+## Its light on the floor below it: that is where it is.
+func _wave_light(tones: Array[Color]) -> ImmediateMesh:
+	var mesh := ImmediateMesh.new()
+	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	for layer: Array in [[1.0, 0.0, tones[2]], [0.62, 0.004, tones[1]]]:
+		for i in 12:
+			var a := Vector3(sin(i * TAU / 12.0) * 1.1, 0, cos(i * TAU / 12.0) * 0.45) * float(layer[0]) + Vector3(0, layer[1], 0)
+			var b := Vector3(sin((i + 1) * TAU / 12.0) * 1.1, 0, cos((i + 1) * TAU / 12.0) * 0.45) * float(layer[0]) + Vector3(0, layer[1], 0)
+			_triangle(mesh, a, b, Vector3(0, layer[1], 0), layer[2])
+	mesh.surface_end()
+	return mesh
+
+
+func _paint() -> StandardMaterial3D:
+	var paint := StandardMaterial3D.new()
+	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	paint.vertex_color_use_as_albedo = true
+	paint.vertex_color_is_srgb = true
+	return paint
+
+
+func _show(mesh: Mesh, paint: Material) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = paint
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
+	return node

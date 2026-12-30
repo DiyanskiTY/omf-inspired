@@ -213,7 +213,7 @@ fn track_trials(mut trials: ResMut<Trials>, mut hits: MessageReader<HitLanded>) 
     };
     let steps = trials.list[i].steps.clone();
     for hit in hits.read() {
-        if hit.attacker != PLAYER || hit.blocked || hit.parried {
+        if hit.attacker != PLAYER || hit.blocked {
             continue;
         }
         let (done, cleared) = advance_trial(

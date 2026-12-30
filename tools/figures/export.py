@@ -310,7 +310,7 @@ def trails(kind):
     Also where a ring of light opens (`rings`, a number behind the place makes it larger or smaller), the ticks in which the lights
     burn (`burns`), until when the arm that was charged stays lit (`arm`), from when to when light runs up both arms and until
     when it stays (`arms`), the ticks in which the glow of Overdrive goes out (`fades`), and
-    from which tick on her hair glows (`kindles`)."""
+    from which tick on her hair glows (`kindles`). `blunt`: a limb strikes, not a blade."""
     out = {}
     for name, m in MVS[kind].items():
         if kind != "striker" and not m.get("trail") and not m.get("strikes"):
@@ -331,6 +331,8 @@ def trails(kind):
             if not thin:
                 cuts.append({"points": rows, "stays": stays[0] if stays else 0.0})
         out["move_" + name] = {"span": span, "cuts": cuts}
+        if kind != "striker" and at(m, found[0][0] if found else 0.0).get("blade", 0) < 0.5:
+            out["move_" + name]["blunt"] = True
         if "rings" in m:
             out["move_" + name]["rings"] = [[tick, *(round(float(x), 3) for x in TO_GLTF @ v(*place)), *size] for tick, place, *size in m["rings"]]
         if "burns" in m:

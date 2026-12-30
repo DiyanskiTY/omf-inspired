@@ -6,7 +6,10 @@ extends SceneTree
 ## Without a wait, the next press comes 12 ticks later (the rules keep it until the move allows it).
 ## After the presses:
 ##   --robot=vex      who plays (default striker)
-##   --enemy=vex      who gets hit (default striker)
+##   --enemy=vex      who gets hit (default striker); several: --enemy=striker,vex
+##   --beside=60      the enemy stands this many degrees to the left of where you aim (minus = right)
+##   --off=90         after the first hit you look this many degrees past the enemy
+##   --follow         combos follow the enemy, as after T
 ##   --front          seen from the front, as with the V key
 ##   --far            nobody in reach, to see a move that misses
 ##   --foe            pictures of the enemy you hit, as you see him
@@ -43,13 +46,14 @@ func _initialize() -> void:
 		quit(2)
 		return
 	if not options.has("out"):
-		var file := words.strip_edges().replace("*", "x").replace(" ", "_") + ("_front" if options.has("front") else "") + ("_foe" if options.has("foe") else "") + ("_hurt" if options.has("hurt") else "")
+		var file: String = words.strip_edges().replace("*", "x").replace(" ", "_") + ("_front" if options.has("front") else "") + ("_foe" if options.has("foe") else "") + ("_hurt" if options.has("hurt") else "") + ("_beside" + options.beside if options.has("beside") else "") + ("_off" + options.off if options.has("off") else "")
 		options.out = ProjectSettings.globalize_path("res://").path_join("../target/look/%s_%s.png" % [options.robot, file]).simplify_path()
 	root.position = Vector2i(-6000, -6000)
 	main = load("res://main_3d.tscn").instantiate()
-	main.robots = PackedStringArray([options.robot, options.get("enemy", "striker")])
+	main.robots = PackedStringArray([options.robot]) + options.get("enemy", "striker").split(",")
 	main.bot_mode = options.get("bots", "Stand")
 	main.scripted_input = _input_for
+	main.combo_follow = options.has("follow")
 	root.add_child(main)
 	_run.call_deferred(options)
 
@@ -105,7 +109,11 @@ func _run(options: Dictionary) -> void:
 	for i in 30:
 		_towards_foe()
 		await physics_frame
+	if options.has("beside"):
+		main.camera.yaw -= deg_to_rad(float(options.beside))
+		await create_timer(0.3).timeout
 
+	var looks_away := options.has("off")
 	if options.has("go"):
 		_stick = {"w": Vector2(0, -1), "a": Vector2(-1, 0), "s": Vector2(0, 1), "d": Vector2(1, 0)}[options.go]
 	var shown := 1 if options.has("foe") or options.has("hurt") else 0
@@ -127,6 +135,10 @@ func _run(options: Dictionary) -> void:
 			eyes.follow(main.fighters[1].position, [] as Array[Vector3], 1.0 / 60.0)
 		await RenderingServer.frame_post_draw
 		var me: Dictionary = main.fighters[0]
+		if looks_away and main.fighters[1].combo_hits > 0:
+			looks_away = false
+			_towards_foe()
+			main.camera.yaw += deg_to_rad(float(options.off))
 		var resting := func(f: Dictionary) -> bool: return f.state in ["free", "guard"] and f.grounded
 		idle = idle + 1 if resting.call(me) and resting.call(main.fighters[shown]) and _clock > _presses[-1].z else 0
 		if main.ticks % every:

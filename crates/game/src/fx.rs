@@ -89,7 +89,7 @@ fn projectile_transform(p: &Projectile) -> Transform {
     t
 }
 
-/// A coloured shock sphere for parries, perfect dodges, bursts and bounces.
+/// A coloured shock sphere for perfect dodges, bursts and bounces.
 fn note_flashes(
     mut commands: Commands,
     mut notes: MessageReader<CombatNote>,
@@ -98,7 +98,6 @@ fn note_flashes(
 ) {
     for n in notes.read() {
         let (color, grow, life) = match n.kind {
-            NoteKind::Parry => (LinearRgba::rgb(10.0, 12.0, 16.0), 6.0, 0.25),
             NoteKind::PerfectDodge => (LinearRgba::rgb(3.0, 10.0, 16.0), 9.0, 0.4),
             NoteKind::Burst => (LinearRgba::rgb(16.0, 12.0, 3.0), 18.0, 0.35),
             NoteKind::Tech => (LinearRgba::rgb(4.0, 4.0, 6.0), 4.0, 0.2),

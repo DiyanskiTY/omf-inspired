@@ -1,12 +1,13 @@
 extends SceneTree
-## Checks the 3D test: camera, aim help and the count of unseen attacks.
+## Checks the 3D test: camera, arena, combos that follow the enemy and the count of unseen attacks.
 ##   godot --headless --fixed-fps 60 --path godot -s res://tests/camera_test.gd
 ## (--fixed-fps runs the ticks as fast as the computer can.)
 ## Add  -- --shots=<folder>  (without --headless) to save pictures as it goes.
 
-const AimHelp := preload("res://scripts/aim_help.gd")
 const SurpriseCount := preload("res://scripts/surprise_count.gd")
 const Hud := preload("res://scripts/hud.gd")
+const Bars := preload("res://scripts/bars.gd")
+const Effects := preload("res://scripts/fight_effects.gd")
 
 const LIGHT := 1
 const HEAVY := 1 << 1
@@ -90,12 +91,17 @@ func _run() -> void:
 	await shot("1_start")
 	await _device_checks()
 	await _camera_checks()
-	_aim_help_rules()
+	await _arena_checks()
 	_surprise_rules()
 	await _combo_counter()
+	await _hud_everywhere()
+	_bar_rules()
+	_rival_rules()
+	await _effect_checks()
 	await _juggle_checks()
 	await _overdrive_checks()
 	await _fight()
+	await _crowd_checks()
 	print("%d failures" % failures)
 	quit(1 if failures else 0)
 
@@ -132,13 +138,13 @@ func _device_checks() -> void:
 	_key(KEY_UP, true)
 	_key(KEY_T, true)
 	await wait(2)
-	check("wheel, Up and T change distance, tilt and aim help", main.camera.distance == 8.5 and main.camera.tilt_degrees == 31.0 and not main.aim_help.on)
+	check("wheel, Up and T change distance, tilt and combo follow", main.camera.distance == 8.5 and main.camera.tilt_degrees == 31.0 and main.combo_follow)
 	_click(MOUSE_BUTTON_WHEEL_UP, true)
 	_key(KEY_DOWN, true)
 	_key(KEY_T, false)
 	_key(KEY_T, true)
 	await wait(90)
-	check("and back", main.camera.distance == 8.0 and main.camera.tilt_degrees == 30.0 and main.aim_help.on)
+	check("and back", main.camera.distance == 8.0 and main.camera.tilt_degrees == 30.0 and not main.combo_follow)
 	check("skills start with a normal cooldown", me().cooldowns[0] > 0)
 	_key(KEY_N, true)
 	_key(KEY_N, false)
@@ -175,6 +181,7 @@ func _device_checks() -> void:
 	await wait(5)
 	check("letting go of V goes back behind him", ahead.call() < -5.0)
 	await _move_list_checks()
+	await _practice_checks()
 	# Without a window there is no mouse to capture. With one, keep your hands off
 	# the real mouse while this runs: a click of yours counts too.
 	if DisplayServer.get_name() != "headless":
@@ -198,6 +205,76 @@ func _device_checks() -> void:
 	main._host.reset()
 	main._begin()
 	await wait(20)
+
+
+## The keys for the number of bots and for locking the bars.
+func _practice_checks() -> void:
+	main.my_health_locked = false # whatever the scene starts with
+	main.bot_health_locked = false
+	var usual: PackedStringArray = main.robots.duplicate()
+	for count: int in [9, 1, 0, 3]:
+		await _tap(KEY_0 + count as Key)
+		var others: Array = main.fighters.slice(1)
+		check("key %d: %d bots against you, a Vex first, then by turns" % [count, others.size()],
+			others.size() == count and main._views.size() == count + 1 and main._hud.fighters.size() == count + 1
+			and range(count).all(func(i: int) -> bool: return others[i].robot == ["vex", "striker"][i % 2] and others[i].team != me().team))
+		await wait(20) # nothing may trip over somebody missing
+		var room := root.get_visible_rect()
+		var panels: Array[Rect2] = [main._hud._help_box(), main._hud._status_box()]
+		var bars: Array[Rect2] = [Rect2(0, room.size.y - 54.0, 220, 54), Rect2(room.size.x - 156.0, room.size.y - 52.0, 156, 52), Rect2(room.size.x - 220.0, 0, 220, 48)]
+		if count == 9:
+			check("help %s and status %s fit on the screen, beside the large bars" % panels,
+				panels.all(func(p: Rect2) -> bool: return room.encloses(p) and not bars.any(func(b: Rect2) -> bool: return b.intersects(p))))
+	check("the same bots as before are back", main.robots == usual)
+
+	# Unlocked, what a hit takes stays gone. Locked, hits land but take nothing.
+	main.set_bot_mode("Stand")
+	main.scripted_input = _input_for
+	var slash := func() -> int:
+		await walk_up_to_foe(1.7)
+		_press = LIGHT
+		var damage := 0
+		for i in 60:
+			await physics_frame
+			damage = maxi(damage, foe().combo_damage)
+		return damage
+	var damage: int = await slash.call()
+	check("unlocked, the bot's armor stays down after a hit (%.2f)" % foe().armor, damage > 0 and foe().armor < 1.0 and not foe().locked)
+	await _tap(KEY_B)
+	check("B fills their bars", main.fighters.slice(1).all(func(f: Dictionary) -> bool: return f.armor == 1.0 and f.health == 1.0 and f.locked) and not me().locked)
+	damage = await slash.call()
+	check("and then a hit still counts (%d damage) but takes nothing" % damage, damage > 0 and foe().armor == 1.0)
+	await _tap(KEY_L)
+	check("L locks yours, B's stay as they are", me().locked and foe().locked)
+	main._host.reset()
+	await _tap(KEY_2)
+	check("reset and another number of bots keep both locks", main.fighters.size() == 3 and main.fighters.all(func(f: Dictionary) -> bool: return f.locked))
+	main.set_bot_mode("Fight back")
+	var worst := 1.0
+	var most := 0
+	for i in 600:
+		await physics_frame
+		worst = minf(worst, minf(me().armor, me().health))
+		most = maxi(most, me().combo_damage)
+	check("locked, two bots beat you up (%d damage in one combo) and your bars stay full" % most, most > 0 and worst == 1.0)
+	await _tap(KEY_L)
+	await _tap(KEY_B)
+	check("L and B again unlock them", not main.fighters.any(func(f: Dictionary) -> bool: return f.locked))
+	var out := false
+	for i in 7200:
+		await physics_frame
+		out = me().state == "knocked_out"
+		if out:
+			break
+	check("unlocked, they can knock you out", out and me().health == 0.0)
+	await shot("0_knocked_out")
+	await wait(150)
+	check("and you come back with full bars", me().state != "knocked_out" and me().health > 0.5 and me().armor > 0.0)
+	main.scripted_input = Callable()
+	main.robots = usual
+	main.start_match()
+	main.set_bot_mode("Stand")
+	await wait(30)
 
 
 func _texts(node: Node) -> PackedStringArray:
@@ -309,37 +386,100 @@ func _camera_checks() -> void:
 	cam.jump_to(here)
 
 
+## The arena is looks only, so it has to fit what the rules say, stay out of the camera's way and stay dark.
+func _arena_checks() -> void:
+	var arena: Node3D = main.get_node("Arena")
+	var half: Vector2 = main._host.arena_half_extents()
+	var parts: Array = [] # [mesh in the scene, its triangles]
+	for m: MeshInstance3D in arena.find_children("*", "MeshInstance3D", true, false):
+		var faces := m.mesh.get_faces()
+		for i in faces.size():
+			faces[i] = m.global_transform * faces[i]
+		var solid := TriangleMesh.new()
+		if solid.create_from_faces(faces):
+			parts.append([m, solid])
+	var hit := func(from: Vector3, to: Vector3) -> Variant: # the nearest thing you can see on this line
+		var nearest: Variant = null
+		for p: Array in parts:
+			var found: Dictionary = p[1].intersect_segment(from, to) if p[0].is_visible_in_tree() else {}
+			if found and (nearest == null or from.distance_to(found.position) < from.distance_to(nearest)):
+				nearest = found.position
+		return nearest
+
+	# From the middle you see all four walls, and floor up to every corner.
+	var cam: Camera3D = main.camera
+	cam.look_at_from_position(Vector3(0, 1, 0), Vector3(0, 1, 5))
+	arena._process(0.0)
+	var fits := true
+	for way: Vector3 in [Vector3(half.x, 0, 0), Vector3(-half.x, 0, 0), Vector3(0, 0, half.y), Vector3(0, 0, -half.y)]:
+		var wall: Variant = hit.call(Vector3.UP * 0.5, way * 1.2 + Vector3.UP * 0.5)
+		fits = fits and wall != null and wall.distance_to(way + Vector3.UP * 0.5) < 0.05
+	for x: float in [-0.99, 0.0, 0.99]:
+		for z: float in [-0.99, 0.0, 0.99]:
+			var ground: Variant = hit.call(Vector3(x * half.x, 1, z * half.y), Vector3(x * half.x, -1, z * half.y))
+			fits = fits and ground != null and absf(ground.y) < 0.01
+	check("floor and walls are where the rules have them (%.0f x %.0f m)" % [half.x * 2.0, half.y * 2.0], fits)
+
+	# Anywhere, looking anywhere, at every distance and tilt you can choose: nothing between the eye and the fight.
+	var dice := RandomNumberGenerator.new()
+	dice.seed = 1
+	var spot := func(height: float) -> Vector3: return Vector3(dice.randf_range(-half.x, half.x) * 0.97, dice.randf_range(0.05, height), dice.randf_range(-half.y, half.y) * 0.97)
+	var before := [cam.yaw, cam.distance, cam.tilt_degrees]
+	var blocked := 0
+	var outside := 0
+	for i in 1500:
+		cam.yaw = dice.randf_range(-PI, PI)
+		cam.distance = dice.randf_range(4.0, 14.0) + (cam.crowd_extra if i % 2 else 0.0)
+		cam.tilt_degrees = dice.randf_range(10.0, 60.0)
+		cam.from_front = i % 5 == 0
+		var at: Vector3 = spot.call(0.05)
+		if i % 3 == 0:
+			at.x = signf(at.x) * half.x * 0.97 # right at a wall
+		cam.jump_to(at)
+		arena._process(0.0)
+		outside += int(absf(cam.position.x) > half.x or absf(cam.position.z) > half.y)
+		for target: Vector3 in [at + Vector3.UP * 0.1, at + Vector3.UP * 2.1, spot.call(4.0), spot.call(4.0)]:
+			blocked += int(hit.call(cam.position, target) != null)
+	check("no arena part ever hides the fight (camera behind a wall in %d of 1500 views, %d lines blocked)" % [outside, blocked], outside > 300 and blocked == 0)
+	cam.yaw = before[0]
+	cam.distance = before[1]
+	cam.tilt_degrees = before[2]
+	cam.from_front = false
+	cam.jump_to(me().position)
+
+	# Fighters and attacks are the brightest things on screen (docs/ART.md).
+	var paint: Image = arena.FLOOR.get_image()
+	paint.decompress()
+	paint.resize(256, 256, Image.INTERPOLATE_NEAREST)
+	var bright := 0
+	var sum := 0.0
+	for x in 256:
+		for y in 256:
+			var light := paint.get_pixel(x, y).get_luminance()
+			sum += light
+			bright += int(light > 0.6)
+	check("the floor is dark (%.0f of 255 on average) and has no bright spots" % (sum / 256.0 / 256.0 * 255.0), sum / 256.0 / 256.0 < 0.25 and bright == 0)
+
+	check("the floor is painted for this size (%d pixels wide)" % arena.FLOOR.get_width(), absf(arena.FLOOR.get_width() / (half.x * 2.0) - 68.27) < 0.1)
+
+	# Run from the start to the wall behind you.
+	main.camera.yaw = PI
+	_stick = Vector2(0, -1)
+	await wait(360)
+	_stick = Vector2.ZERO
+	check("you can run to a wall 30 m from the middle, no further (%.1f)" % -me().position.z, half == Vector2(30, 30) and absf(-me().position.z - (half.y - me().radius)) < 0.01)
+	var count := arena.find_children("*", "", true, false).size()
+	main.start_match()
+	await wait(2)
+	check("a new match does not build it a second time", arena.find_children("*", "", true, false).size() == count)
+
+
 func _fighter(slot: int, team: int, at: Vector3, combo := 0, state := "free") -> Dictionary:
 	return {"slot": slot, "team": team, "position": at, "combo_hits": combo, "state": state}
 
 
 func _hit(attacker: int, defender: int, blocked := false) -> Dictionary:
-	return {"attacker": attacker, "defender": defender, "blocked": blocked, "parried": false}
-
-
-func _aim_help_rules() -> void:
-	var ten := deg_to_rad(10.0)
-	var at := func(degrees: float, metres: float) -> Vector3: return Vector3(sin(deg_to_rad(degrees)), 0, cos(deg_to_rad(degrees))) * metres
-	var mine := _fighter(0, 0, Vector3.ZERO)
-	var help := AimHelp.new()
-	var scene := [mine, _fighter(1, 1, at.call(20, 2.0))]
-	check("no help before you hit somebody", help.apply(0.0, 0, scene) == 0.0)
-	help.note_hits([_hit(0, 1, true)] as Array[Dictionary], 0, 0.0, scene)
-	check("a blocked hit gives no help", help.apply(0.0, 0, scene) == 0.0)
-	scene[1].combo_hits = 1
-	help.note_hits([_hit(0, 1)] as Array[Dictionary], 0, 0.0, scene)
-	check("the enemy you are comboing is followed", absf(help.apply(0.0, 0, scene) - 2.0 * ten) < 0.001)
-	help.on = false
-	check("the off switch works", help.apply(0.0, 0, scene) == 0.0)
-	help.on = true
-	check("aiming far away from them is left alone", help.apply(-3.0 * ten, 0, scene) == -3.0 * ten)
-	scene.append(_fighter(2, 1, at.call(-10, 2.0)))
-	check("turning to another enemy wins", help.apply(-0.5 * ten, 0, scene) == -0.5 * ten)
-	scene[1].position = at.call(20, 6.0)
-	check("no help at a distance", help.apply(1.5 * ten, 0, scene) == 1.5 * ten)
-	scene[1].position = at.call(20, 2.0)
-	scene[1].state = "knockdown"
-	check("no help once they are on the floor", help.apply(1.5 * ten, 0, scene) == 1.5 * ten)
+	return {"attacker": attacker, "defender": defender, "blocked": blocked}
 
 
 func _surprise_rules() -> void:
@@ -358,8 +498,6 @@ func _surprise_rules() -> void:
 		check("an attack %s counts once (%d caught, %d unseen)" % [case[2], count.caught, count.unseen], count.caught == 1 and count.unseen == case[1])
 
 
-## The complaint behind the aim help: the view is a little off and the enemy
-## drifts out of the combo. The camera stays 20 degrees off for the whole route.
 ## With several enemies the counter shows your longest combo, not the last one in the list.
 func _combo_counter() -> void:
 	var hud := Hud.new()
@@ -369,41 +507,268 @@ func _combo_counter() -> void:
 	for f: Dictionary in hud.fighters:
 		f.merge({"name": "x", "prev_position": f.position, "combo_damage": f.combo_hits * 100, "health": 1.0, "armor": 1.0, "stamina": 1.0, "cooldowns": [0, 0, 0, 0]})
 	root.add_child(hud)
-	hud.add_event({"kind": "hit", "counter": false, "combo_end": true, "defender": 0})
+	hud.add_event({"kind": "hit", "counter": false, "combo_end": true, "attacker": 1, "defender": 0})
 	await process_frame
 	await process_frame
 	check("a stray hit on a second enemy leaves the counter on your combo (%d hits, %d damage)" % [hud._combo.hits, hud._combo.damage], hud._combo.hits == 5 and hud._combo.damage == 500)
 	check("an enemy ending their combo on you is not shown as yours", not hud._combo.end)
+	hud.fighters[0].combo_target = 1
+	hud.add_event({"kind": "hit", "counter": false, "combo_end": false, "attacker": 0, "defender": 2})
+	await process_frame
+	check("a swing that also hits somebody else leaves the large bar on your combo", hud._rival == 1)
 	hud.queue_free()
 
 
+## Bars make room for each other, and what a combo took stays pale until it is over.
+func _bar_rules() -> void:
+	var bars := Bars.new()
+	var head := Rect2(Vector2(300, 200), Bars.SMALL)
+	var counter := Rect2(330, 205, 62, 30)
+	var wanted := {}
+	for slot in 9:
+		wanted[slot] = head
+	var at := {}
+	for i in 30:
+		at = bars.make_room(wanted, [counter], Rect2(0, 0, 960, 540), 1.0 / 60.0)
+	var furthest := 0.0
+	for slot: int in at:
+		furthest = maxf(furthest, at[slot].position.distance_to(head.position))
+	check("nine bars above one spot: %d cover each other or the combo counter, the furthest is %d points away" % [_covered(at, [counter]), furthest], _covered(at, [counter]) == 0 and furthest < 100.0)
+	for i in 90:
+		at = bars.make_room({0: head}, [], Rect2(0, 0, 960, 540), 1.0 / 60.0)
+	check("alone again, a bar comes back to its head", at[0].position.distance_to(head.position) <= 1.0)
+
+	var pale := func(state: String, combo: int, seconds: float) -> float:
+		for i in roundi(seconds * 60.0):
+			bars.remember([{"slot": 1, "health": 0.4, "armor": 0.0, "combo_hits": combo, "state": state}], 1.0 / 60.0)
+		return bars._lost[1].health
+	bars.remember([{"slot": 1, "health": 1.0, "armor": 0.0, "combo_hits": 0, "state": "free"}], 0.0)
+	var during: float = pale.call("hit_stun", 3, 3.0)
+	var just_after: float = pale.call("free", 0, 0.2)
+	var later: float = pale.call("free", 0, 1.5)
+	check("what a combo took stays pale while it lasts (%.1f) and goes afterwards (%.1f, then %.1f)" % [during, just_after, later], during == 1.0 and just_after == 1.0 and is_equal_approx(later, 0.4))
+
+
+## Two enemies side by side at every place of the screen, both with a word and one in a combo.
+func _hud_everywhere() -> void:
+	var hud := Hud.new()
+	hud.size = Vector2(960, 540)
+	hud.status = "Bots 9   Your health unlocked   Theirs unlocked   Cooldowns instant   Combo follow off\nCamera 16.0 m, 30 deg   Mouse 100%   Caught by 100 attacks, 100 from off screen"
+	var heads := [Vector2(480, 300), Vector2.ZERO, Vector2.ZERO]
+	hud.to_screen = func(p: Vector3) -> Vector2: return heads[roundi(p.x)] + Vector2(0.0, (2.15 - p.y) * 45.0)
+	for slot in 3:
+		var f := _fighter(slot, mini(slot, 1), Vector3(slot, 0, 0), 14 if slot == 1 else 0)
+		f.merge({"name": "x", "prev_position": f.position, "combo_damage": 1234, "health": 0.5, "armor": 0.3, "stamina": 1.0, "cooldowns": [0, 300, 0, 0]})
+		hud.fighters.append(f)
+	root.add_child(hud)
+	hud.set_process(false) # nothing gets older
+	hud.add_event({"kind": "hit", "counter": true, "combo_end": true, "attacker": 0, "defender": 1})
+	hud.add_event({"kind": "note", "note": "Perfect dodge", "slot": 2})
+	hud._delta = 1.0 / 60.0
+	var places := 0
+	var covered: Array[Vector2] = []
+	var outside: Array[Vector2] = []
+	for y in range(8, 540, 28):
+		for x in range(10, 960, 47):
+			heads[1] = Vector2(x, y)
+			heads[2] = Vector2(x + 36, y + 6)
+			hud.queue_redraw()
+			await process_frame
+			var all := {}
+			for box: Rect2 in hud._placed.values() + hud._words + ([hud._combo.box] if hud._combo_shows() else []):
+				all[all.size()] = box
+			places += 1
+			if _covered(all, hud._panels(true)) > 0:
+				covered.append(heads[1])
+			if all.values().any(func(b: Rect2) -> bool: return not Rect2(0, 0, 960, 540).encloses(b)):
+				outside.append(heads[1])
+	check("bars, words, arrows and the combo counter at %d places of the screen: %d times something is covered, %d times it leaves the screen %s" % [places, covered.size(), outside.size(), (covered + outside).slice(0, 4)], covered.is_empty() and outside.is_empty())
+	hud.queue_free()
+
+
+## How many pairs of these cover each other, or one of `fixed`, by more than a point (they are drawn on whole ones).
+func _covered(at: Dictionary, fixed: Array = []) -> int:
+	var count := 0
+	var all: Array = at.values()
+	for i in all.size():
+		for other: Rect2 in all.slice(i + 1) + fixed:
+			var over: Vector2 = all[i].intersection(other).size
+			if over.x > 1.0 and over.y > 1.0:
+				count += 1
+	return count
+
+
+## Whose large bar is up in the corner: the one you hit last. Somebody else who hits you has to wait.
+func _rival_rules() -> void:
+	var hud := Hud.new()
+	hud.to_screen = func(_p: Vector3) -> Vector2: return Vector2.ZERO
+	hud.fighters = [{}, {}, {}]
+	hud._bars = Bars.new()
+	var blow := func(attacker: int, defender: int, seconds_later: float) -> int:
+		hud._rival_age += seconds_later
+		hud.add_event({"kind": "hit", "counter": false, "combo_end": false, "attacker": attacker, "defender": defender})
+		return hud._rival
+	var seen := [blow.call(0, 1, 0.0), blow.call(2, 0, 0.5), blow.call(2, 0, 2.0), blow.call(0, 1, 0.1), blow.call(1, 2, 9.0)]
+	check("the large bar shows who you hit, then who hits you if you hit nobody for 2 s %s" % [seen], seen == [1, 1, 2, 1, 1])
+	hud.free()
+
+
+## Presses buttons and returns the most pieces of each kind that were in the air at once over the next ticks.
+func _pieces_after(buttons: Array, ticks := 24) -> Array[int]:
+	var most: Array[int] = []
+	most.resize(Effects.Kind.size())
+	for button: int in buttons:
+		_press = button
+		for i in ticks:
+			await physics_frame
+			for kind: int in Effects.Kind.values():
+				most[kind] = maxi(most[kind], main._effects.count(kind))
+	return most
+
+
+## A blade leaves a line, a fist a star, a guard a hexagon; afterwards nothing stays behind.
+func _effect_checks() -> void:
+	const K := Effects.Kind
+	var usual: PackedStringArray = main.robots.duplicate()
+	for case: Array in [["striker", "Stand", LIGHT, K.CUT, [K.RAY, K.SHIELD]], ["striker", "Guard", LIGHT, K.SHIELD, [K.RAY, K.CUT]],
+			["vex", "Stand", LIGHT, K.RAY, [K.CUT, K.SHIELD]], ["vex", "Stand", SKILL_R, K.CUT, [K.RAY, K.SHIELD]]]:
+		main.robots = PackedStringArray([case[0], "striker"])
+		main.start_match()
+		main.set_bot_mode(case[1])
+		await walk_up_to_foe(1.7)
+		var most := await _pieces_after([case[2]])
+		await wait(70)
+		var left := 0
+		for kind: int in K.values():
+			left += main._effects.count(kind)
+		check("%s, button %d, enemy: %s: a %s and sparks, nothing else that means something, %d pieces left later" % [case[0], case[2], case[1], K.find_key(case[3]), left],
+			most[case[3]] > 0 and most[K.SPARK] > 0 and most[case[4][0]] + most[case[4][1]] == 0 and left == 0)
+
+	# The flying blade: where the rules have it, as wide, and the enemy's looks different.
+	main.robots = PackedStringArray(["striker", "striker"])
+	main.start_match()
+	main.set_bot_mode("Stand")
+	await wait(10)
+	_press = SKILL_R
+	var flying: Array = []
+	for i in 40:
+		await physics_frame
+		flying = main._host.projectiles()
+		if not flying.is_empty():
+			break
+	check("R sends one blade", flying.size() == 1)
+	if flying.size() == 1:
+		var fx: Node3D = main._effects
+		fx.show_projectiles(flying, 1.0, 0)
+		var mine: Mesh = fx._waves[0].mesh
+		var off: float = fx._waves[0].position.distance_to(flying[0].position)
+		var ahead: float = fx._waves[0].basis.z.normalized().dot(flying[0].velocity.normalized())
+		fx.show_projectiles(flying, 1.0, 1)
+		check("the blade is drawn where the rules have it (%.2f m off), points the way it flies, and an enemy's is another one" % off,
+			off < 0.01 and ahead > 0.99 and fx._waves[0].visible and fx._waves[0].mesh != mine)
+		fx.show_projectiles([], 1.0, 0)
+		check("and gone with it", not fx._waves[0].visible and not fx._lights[0].visible)
+
+	# Breaking out: the ring is as wide as the push.
+	main.start_match()
+	main.set_bot_mode("Escape (burst / tech)")
+	await walk_up_to_foe(1.7)
+	var ring := 0.0
+	for i in 100:
+		if i % 18 == 0:
+			_press = LIGHT
+		await physics_frame
+		for p: Effects.Piece in main._effects._pieces:
+			if p.kind == K.RING:
+				ring = p.way.y
+	check("breaking out opens a ring as wide as it pushes (%.1f m)" % ring, is_equal_approx(ring, 3.0))
+	main._effects.add_note({"note": "Floor bounce", "position": Vector3.ZERO}, Effects.BLOCK)
+	main.start_match()
+	check("a new match starts with a clean floor", main._effects.count(K.CRACK) == 0)
+	main.robots = usual
+	main.start_match()
+
+
+## Nine enemies close in: every one has a bar or an arrow, and none covers another.
+func _crowd_checks() -> void:
+	var usual: PackedStringArray = main.robots.duplicate()
+	main.robots = PackedStringArray(["striker", "vex", "striker", "vex", "striker", "vex", "striker", "vex", "striker", "vex"])
+	main.start_match()
+	main.set_bot_mode("Fight back")
+	var usual_distance: float = main.camera.distance
+	main.camera.distance = 14.0 # as far as the wheel goes: there the heads are closest together
+	await wait(60)
+	var placed: Dictionary
+	var pictures := 0
+	var bad := 0
+	var would_be := 0
+	var complete := true
+	for i in 300:
+		await process_frame
+		placed = main._hud._placed
+		pictures += 1
+		bad += 1 if _covered(placed) > 0 else 0
+		var heads := {}
+		for f: Dictionary in main.fighters.slice(1):
+			heads[f.slot] = Rect2(main.camera.to_screen(f.position + Vector3.UP * 2.15) - Vector2(Bars.SMALL.x / 2.0, 11.0), Bars.SMALL)
+		would_be += 1 if _covered(heads) > 0 else 0
+		complete = complete and placed.size() == 9 and not placed.has(0)
+	check("ten fighters: all nine others have a bar or an arrow, you have none above your head", complete)
+	check("their bars and arrows cover each other in %d of %d pictures, right above the heads it would be %d" % [bad, pictures, would_be], bad < pictures / 20 and would_be > pictures / 3)
+	main.camera.distance = usual_distance
+	main.robots = usual
+	main.start_match()
+
+
+## Aim for the first hit, then look somewhere else for the rest of it. T off: every attack goes where you look, and the
+## hits are wide enough for an aim that is roughly right.
 func _juggle_checks() -> void:
 	for route: Array in [["L L Q L L L", [LIGHT, LIGHT, SKILL_Q, LIGHT, LIGHT, LIGHT], 6], ["L L Q Shift L E R", [LIGHT, LIGHT, SKILL_Q, DODGE, LIGHT, SKILL_E, SKILL_R], 8]]:
-		for degrees: float in [-20.0, 20.0]:
+		for degrees: float in [-90.0, 90.0, 180.0]:
 			var without := await _route(route[1], degrees, false)
 			var with := await _route(route[1], degrees, true)
-			check("%s, view %d degrees off: %d hits without help, all %d with it" % [route[0], degrees, without, with], without < route[2] and with >= route[2])
+			check("%s, view %d degrees off: %d hits with T off, all %d with it on" % [route[0], degrees, without, with], without < route[2] and with >= route[2])
+	for route: Array in [["striker", "L L L L", [LIGHT, LIGHT, LIGHT, LIGHT], 4], ["striker", "L L Q L L L L", [LIGHT, LIGHT, SKILL_Q, LIGHT, LIGHT, LIGHT, LIGHT], 7], ["striker", "L L Q Shift L E R", [LIGHT, LIGHT, SKILL_Q, DODGE, LIGHT, SKILL_E, HEAVY], 8], ["vex", "L L L R", [LIGHT, LIGHT, LIGHT, HEAVY], 4], ["vex", "L L R, R skill", [LIGHT, LIGHT, HEAVY, SKILL_R], 4]]:
+		if main.robots[0] != route[0]:
+			main.robots[0] = route[0]
+			main.start_match()
+			await wait(20)
+		for degrees: float in [-30.0, 30.0]:
+			var own := await _route(route[2], degrees, false, 15)
+			check("%s %s with your own aim, a quarter second late and %d degrees past them: %d of %d hits" % [route[0], route[1], degrees, own, route[3]], own >= route[3])
 
 
-## Plays a route on a standing dummy; returns the longest combo.
-func _route(buttons: Array, degrees: float, help: bool) -> int:
+## Plays a route on a standing dummy; returns the longest combo. With `late` the mouse goes with the enemy all the time,
+## that many ticks late and `degrees` past them.
+func _route(buttons: Array, degrees: float, follow: bool, late := 0) -> int:
 	main._host.reset()
 	main._begin()
 	main.set_bot_mode("Stand")
-	main.aim_help.on = help
+	if main.combo_follow != follow:
+		_key(KEY_T, true)
+		_key(KEY_T, false)
 	await walk_up_to_foe(1.7)
-	main.camera.yaw = yaw_to(foe()) + deg_to_rad(degrees)
 	var longest := 0
+	var seen: Array[float] = []
+	var aim := func() -> void:
+		seen.append(yaw_to(foe()))
+		main.camera.yaw = seen[maxi(0, seen.size() - 1 - late)] + deg_to_rad(degrees)
 	for button: int in buttons:
 		var last: String = me().move
 		for i in 45:
 			if i % 3 == 0:
 				_press = button
+			if late > 0:
+				aim.call()
 			await physics_frame
-			if (me().move != last and me().move != "") or (button == DODGE and me().state == "pursuit"):
+			if longest == 0 and foe().combo_hits > 0:
+				longest = 1
+				if late == 0:
+					aim.call()
+			if longest > 0 and ((me().move != last and me().move != "") or (button == DODGE and me().state == "pursuit")):
 				break
 		longest = maxi(longest, foe().combo_hits)
-		if help and button == SKILL_E:
+		if follow and button == SKILL_E:
 			shot("2_juggle") # not awaited: a pause would break the combo
 	for i in 40:
 		await physics_frame
@@ -437,10 +802,19 @@ func _fight() -> void:
 	main._begin()
 	main.set_bot_mode("Fight back")
 	var widest := 0.0
-	for i in 600:
+	var skills := {}
+	var moves := {}
+	for robot: String in ["striker", "vex"]:
+		for m: Dictionary in main._host.move_list(robot).moves:
+			moves[m.id] = m.skill
+	for i in 1200:
 		await physics_frame
 		widest = maxf(widest, main.camera.pulled_back)
+		for f: Dictionary in main.fighters.slice(1):
+			if moves.get(f.move, false):
+				skills[f.move] = true
 		if i in [70, 130, 260]:
 			await shot("3_fight_%d" % i)
 	check("the bots attack (caught %d times, %d unseen)" % [main.surprises.caught, main.surprises.unseen], main.surprises.caught > 0)
+	check("they use their skills: %s" % ", ".join(skills.keys()), skills.size() >= 4)
 	check("three bots close in make the camera ease back (%.1f m)" % widest, widest > 1.0)

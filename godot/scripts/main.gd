@@ -87,7 +87,7 @@ func _physics_process(_delta: float) -> void:
 		_hud.add_event(event)
 		if event.kind == "hit":
 			_effects.add_hit(event)
-			if not event.blocked and not event.parried:
+			if not event.blocked:
 				_views[event.defender].take_hit(fighters[event.attacker], fighters[event.defender])
 			if LOCAL_SLOT in [event.attacker, event.defender]:
 				_shake = minf(_shake + (0.25 if event.blocked else 0.9 if event.heavy else 0.45), 1.0)

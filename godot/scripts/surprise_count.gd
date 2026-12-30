@@ -22,7 +22,7 @@ func tick(local_slot: int, fighters: Array, hits: Array[Dictionary], on_screen: 
 	if in_combo and not _was_combo:
 		var attackers: Array[int] = []
 		for hit in hits:
-			if hit.defender == local_slot and not hit.blocked and not hit.parried:
+			if hit.defender == local_slot and not hit.blocked:
 				attackers.append(hit.attacker)
 		if not attackers.is_empty():
 			caught += 1

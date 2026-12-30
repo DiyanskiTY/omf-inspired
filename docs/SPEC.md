@@ -14,7 +14,7 @@ All fighters share the same combat rules and controls; they differ in moves, sta
 | action | mouse / keyboard | gamepad |
 |---|---|---|
 | move | WASD (strafe; robot faces the aim) | left stick |
-| aim / camera | mouse (raised camera behind the fighter) | right stick |
+| aim / camera | mouse (raised camera behind the fighter); attacks go where you aim, with T on they stay on the enemy of your combo | right stick |
 | light | LMB | X / RT |
 | heavy | RMB tap; **hold** = power attack | Y |
 | guard | hold Ctrl (or C, mouse back); press while being comboed = burst | LB / LT |
@@ -95,23 +95,27 @@ Routes (tested): A. L L L · B. L L R, R(skill) · C. perfect dodge, L, E, R · 
 - Floaty juggles (only after moves marked `floaty`: Q, E): launched fighters rise normally, hang at the top (gravity x 0.175 until falling at 2.5 m/s), then fall at half gravity (`juggle_float`, `juggle_apex_float`, `juggle_apex_speed` in combat.ron). L R and knockdowns fall normally.
 - Projectiles: one hit then gone; guard blocks them from the front.
 - Getting hit never turns the defender; you choose who to face.
+- **Combo follow (#76, an option, off at the start since #78; T):** off, every attack goes where you aim, and Shift after a launch goes to the enemy of your combo who is closest to that aim. On, the first hit is aimed by you. After a clean hit your attacks, standing, walking and charging turn to that enemy, wherever they are around you, while they are in hit stun, launched or guard-broken and within 5 m (a flying blade: as far as it flies). A swing already on its way goes on to them if they merely recover, and Vex's Q hands them on to the attack after it; a dodge or a burst shakes it off. It never adds distance. One swing on several enemies: the combo is on the one closest to your aim. You pick somebody else between two attacks by turning the aim at least 30 degrees since your last hit, to within 20 degrees of another enemy at most 4 m away. Guard keeps your real aim, dodge and Vex's Q the movement keys; Shift after a launch goes to the enemy of the combo. The camera never turns by itself. Values in `combat.ron`, TODO(tune).
+- **Swings are as wide as they are drawn (#76):** a hit also reaches to each side by the `arc` of the move, no further than ahead, and hits everyone there with full damage. Degrees to each side: Striker E, air E and F 180 (all around); L, L L, L L L, R, L L R and his strikes in the air 45; L R, L L L L, Q and hold Q 30; hold R 10. Vex R skill 40; round kicks 35; elbows and air hooks 25; straight fists, palms, knee and front kick 15. On top of that comes the width of the hit itself, so 45 means about 90 at 1.5 m. All TODO(tune).
 - Damage = move base × archetype multiplier (Tank 0.9 / Zoner 1.0 / Rushdown 1.05) × 1.5 for a back hit that opens a combo × combo scaling (100/95/90/85/80/75/70%, then 62/54/46/38/32/27/23/20%). Striker's main route (L L Q, Shift, air L, E, R) ≈ 1025: ~3.2 combos to kill a tank; with F as the ender ≈ 1130: ~2.9. Longest all-in routes ≈ 1400 (43% of a tank).
 - Combo stun decay: each extra hit shortens stun by 8%, down to 40%.
-- Repeat penalty: the same move used again in one combo does 70% / 50% / 35% damage on its 2nd / 3rd / 4th+ use, with 90% / 80% stun and air lift (a multi-hit move is one use). Varied routes beat looping the string.
+- Repeat penalty: the same move used again in one combo does 70% / 50% / 35% damage on its 2nd / 3rd / 4th+ use, with 90% / 80% stun and air lift (a multi-hit move is one use, and each enemy hit by one swing counts their own). Varied routes beat looping the string.
 - Jump-cancel: Space during a ground attack that connected jumps out of it, from the move's chain window (or recovery); not on whiff; a string press made first goes first. L R, Space, air L L, then a ground L on landing is one combo.
 - Air attacks: follow the jump arc (the jump's momentum is kept); you can steer only a little (up to 20% of walk speed), only the first way you push that jump.
 - Each move instance hits each defender once; no friendly fire by default.
-- Practice: refill (F4) restores HP/SP/armor whenever a fighter is idle; KO revives after 2 s.
+- Practice: refill (F4 in the old client, always on in 2D, off in 3D) restores HP and armor whenever a fighter is idle; KO revives after 2 s with full bars.
+- Practice, 3D game (#77): L locks your health and armor, B the bots'; hits land as always, but the bars stay full. 0 to 9 sets the number of bots and starts again.
+- Bots that fight back use their skills: to open, also from further away; to end a string that hits; and after a skill that flows into another one. Vex slips past attacks with Q. How often: `bots` in `combat.ron`, TODO(tune). They never jump and never hold heavy.
 - Practice: instant cooldowns (N in the 3D game, off at the start) make every skill ready again at once, for everyone in the match. Stamina costs stay. Only for trying skills out: a skill that cancels into skills (Razor Spin) can then follow itself, so combos have no limit.
 
 ## Feel and depth (values in combat.ron)
-- **Hit stop:** both fighters freeze 2 ticks on a light hit, 3 on a heavy (launch / knockdown / heavy button), 1 per non-final hit of a multi-hit skill, 2 when blocked, 6 on a parry; counter hits +2. The defender shakes.
+- **Hit stop:** both fighters freeze 2 ticks on a light hit, 3 on a heavy (launch / knockdown / heavy button), 1 per non-final hit of a multi-hit skill, 2 when blocked; counter hits +2. The defender shakes.
 - **Presses:** while attacking (or charging, pursuing, frozen) presses wait until the move allows the next action; when a move ends, only presses from its last 8 ticks carry over. While being hit, knocked down or getting up, presses are dropped (except guard for burst and dodge for tech) and nothing carries into the first free tick, so neither side can mash through the end of a combo. Otherwise the buffer is 8 ticks.
 - **Air reach:** ground attacks also hit an airborne target 0.7 m higher than their hitbox.
 - **Burst:** Ctrl while being comboed (3+ hits taken, 50 stamina, once per combo): invulnerable 20 ticks, enemies within 3 m are pushed away (12 m/s, ending ~5.7 m apart) and stunned 24 ticks.
 - **Tech roll:** Shift within the buffer before landing from a launch: a dodge instead of the knockdown; 10 stamina. Not possible on a floor bounce.
 - **Counter hit:** hitting a fighter in their attack's startup (or charging): +15% damage, +50% stun, "COUNTER".
-- **Perfect guard (parry):** guard raised (fresh press) within 6 ticks before a blockable hit: no stamina cost, you stay in guard, the attacker staggers 30 ticks (projectiles just fizzle). Guard-break moves can't be parried.
+- **No parry (#79):** a guard blocks the same whenever it goes up. It always costs stamina and never stuns the attacker; what you get is the first move after a blocked string ender.
 - **Perfect dodge:** an attack overlaps you in dodge frames 1-6: the attacker freezes 12 ticks and that swing can't hit you; your next attack within 40 ticks starts 3 frames in and is a counter hit.
 - **Dodge-cancel:** Shift after one of your attacks connects (grounded) cancels into a dodge for dodge cost + 10 stamina (pursuit takes priority after a launch).
 - **Wall bounce:** a launched fighter hitting a wall faster than 4 m/s bounces back (40% speed, 5 m/s up), once per combo, and can be juggled again (unless the juggle limit was reached).

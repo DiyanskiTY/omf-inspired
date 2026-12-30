@@ -6,7 +6,7 @@ Units: metres, m/s, ticks (60 per second), degrees where the name says so. New n
 
 | file | holds |
 |---|---|
-| `rules/combat.ron` | rules for everyone: combos, juggles, hit stop, parry, burst, archetypes |
+| `rules/combat.ron` | rules for everyone: combos, juggles, hit stop, burst, archetypes |
 | `robots/roster.ron` | who can be played, their trials and help text |
 | `robots/<id>.ron` | one fighter: stats and moves |
 | `arenas/<id>.ron` | size and starting places |
@@ -46,12 +46,12 @@ Needed: `id`, `input`, `startup`, `active`, `recovery`, `damage`, `reaction`, `k
 | `reaction` | `Stun`, `Launch`, `Knockdown` | |
 | `hitstun`, `blockstun` | ticks the enemy can't act | 0 |
 | `knockback` | `forward` and `up` speed | |
-| `hitbox` | a ball: `forward` and `up` from the feet, `radius` | |
+| `hitbox` | a ball: `forward` and `up` from the feet, `radius`. `arc`: a swing also hits this many degrees to each side; the ball comes round to each enemy, but never reaches further than ahead (180 = all around) | `arc` 0 |
 | `hits` | number of hits spread over `active` | 1 |
 | `finisher` | `damage`, `reaction`, `knockback` of the last hit | like the others |
 | `carry` | the hits before the last take the enemy along | no |
 | `hitstop` | own freeze time | from combat.ron |
-| `guard_break` | breaks guard, can't be parried | no |
+| `guard_break` | breaks guard | no |
 | `pierce_armor` | hits through super armour | no |
 | `floaty` | launched enemies hang longer | no |
 | `ground_bounce` | spikes an airborne enemy into a bounce, once per combo | no |
@@ -83,7 +83,7 @@ Needed: `id`, `input`, `startup`, `active`, `recovery`, `damage`, `reaction`, `k
 
 `limb` and `swing` only told the old client which arm to move. Any value works.
 
-**Refused when loading:** zero `active`; `hits` more than `active`; `chain_from` past the end; `after` naming a missing move or one without `chain_from`; the same `id` twice; two moves with the same `input`, `after`, `air`, `held` and `overdrive_finisher`; no ground light attack; overdrive moves on a fighter without `overdrive`.
+**Refused when loading:** zero `active`; an `arc` below 0 or above 180; `hits` more than `active`; `chain_from` past the end; `after` naming a missing move or one without `chain_from`; the same `id` twice; two moves with the same `input`, `after`, `air`, `held` and `overdrive_finisher`; no ground light attack; overdrive moves on a fighter without `overdrive`.
 
 ## A fighter (`RobotDef`)
 
@@ -107,10 +107,10 @@ Needed: `id`, `input`, `startup`, `active`, `recovery`, `damage`, `reaction`, `k
 | `model`, `animations` | old client only |
 
 ## Rules for everyone (`MatchRules`)
-Each value is explained by a comment in `assets/rules/combat.ron`, and the behaviour in [SPEC.md](SPEC.md). Lists such as `damage_scaling` go hit by hit, and the last value repeats.
+Each value is explained by a comment in `assets/rules/combat.ron`, and the behaviour in [SPEC.md](SPEC.md). Lists such as `damage_scaling` go hit by hit, and the last value repeats. `bots` says how often bots that fight back use skills (chances in percent).
 
 The code has the same numbers as defaults, used only where a match starts without the file (some tests). They are meant to be equal, but one is not: `repeat_damage` is 1.0 / 0.8 / 0.65 / 0.5 in the code and 1.0 / 0.7 / 0.5 / 0.35 in the file. The game uses the file.
 
 ## Arena and trials
-- `ArenaDef`: `half_extents` (half the size in x and z), `spawns` with `position` and `yaw`. The game loads only `practice_bay.ron` today. It has four starting places; a new arena for 5v5 needs ten.
+- `ArenaDef`: `half_extents` (half the size in x and z), `spawns` with `position` and `yaw`. The 3D game loads `orbit.ron` (60 x 60 m), everything else `practice_bay.ron` (30 x 30 m). Orbit has ten starting places, enough for 5v5, Practice Bay four; place 0 is yours. After changing the size of Orbit its floor has to be painted again, see [ART.md](ART.md).
 - `TrialDef`: a `name` and `steps`, each with a `label` and the `moves` that count for it.
