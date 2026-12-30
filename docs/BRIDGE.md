@@ -34,7 +34,7 @@ var events = host.take_events()      # sparks, sounds, notes
 
 **Input.** `direction` is in the arena (x, z), not on the screen: the camera script turns it. `aim_yaw` in radians, forward = (sin, cos). `buttons` adds up: light 1, heavy 2, jump 4, dodge 8, guard 16, Q 32, E 64, R 128, F 256. Send a button as held for as long as it is held.
 
-**Fighter:** `slot`, `team`, `robot`, `name` · `position`, `prev_position`, `velocity`, `facing`, `grounded` · `state`, `ticks`, `move`, `frame`, `startup`, `active`, `recovery` · `hit_at`, `hit_radius` (0 when it can't hit now) · `invulnerable`, `frozen` (hit stop) · `radius`, `height` · `health`, `armor`, `stamina` (0 to 1), `locked` (health and armor stay full), `cooldowns` (ticks), `overdrive` (ticks it still lasts, 0 without) · `combo_hits`, `combo_damage` (the combo they are *taking*), `combo_target` (slot of the enemy their *own* combo is on, -1 = nobody).
+**Fighter:** `slot`, `team`, `robot`, `name` · `position`, `prev_position`, `velocity`, `facing`, `grounded` · `state`, `ticks`, `move`, `frame`, `startup`, `active`, `recovery` · `hit_at`, `hit_radius` (0 when it can't hit now) · `invulnerable`, `frozen` (hit stop) · `radius`, `height` · `health`, `armor`, `stamina` (0 to 1), `locked` (health and armor stay full), `cooldowns` (ticks), `overdrive` (ticks it still lasts, 0 without), `glow` (ticks the hair still glows after a skill, 0 without), `empowered` (one 0 or 1 for each skill key: pressed now it gives the empowered version) · `combo_hits`, `combo_damage` (the combo they are *taking*), `combo_target` (slot of the enemy their *own* combo is on, -1 = nobody).
 
 **Projectile:** `owner` (slot), `team`, `position`, `prev_position`, `velocity`, `radius`, `ticks_left`.
 
@@ -43,7 +43,7 @@ var events = host.take_events()      # sparks, sounds, notes
 **Hit event:** `kind` "hit", `attacker`, `defender`, `move`, `damage`, `position`, `blocked`, `heavy`, `counter`, `combo_end`, `guard_broken`, `knocked_out`.
 **Note event:** `kind` "note", `slot`, `position`, `note`: Perfect dodge, Break out, Tech, Wall bounce, Floor bounce. Break out also has `reach`, how far it pushes in metres.
 
-**Move in the move list:** `id`, `name`, `about` · `presses` (from the start of its string: light, heavy, power, skill1 to skill4), `skill`, `air`, `held`, `again` (only during overdrive) · `damage` (all hits together, with the archetype, before combo scaling), `cooldown` (ticks).
+**Move in the move list:** `id`, `name`, `about` · `presses` (from the start of its string: light, heavy, power, skill1 to skill4), `skill`, `air`, `held`, `again` (the same key a second time: during overdrive, or while the glow from that key lasts) · `damage` (all hits together, with the archetype, before combo scaling), `cooldown` (ticks).
 
 ## Rules for the bridge
 - Draw between `prev_position` and `position` with `Engine.get_physics_interpolation_fraction()`. Never write anything back.

@@ -256,8 +256,10 @@ func _skills(me: Dictionary) -> void:
 		var box := Rect2(size.x - 14.0 - (4 - i) * 34.0, size.y - 46.0, 30.0, 30.0)
 		draw_rect(box.grow(1.0), INK)
 		draw_rect(box, PANEL)
-		var left: int = me.cooldowns[i]
-		draw_rect(box, EDGE if left > 0 else Color("8fd0e0"), false, 1.0)
+		# A key that is empowered now works even if its normal skill is not ready.
+		var special: bool = me.empowered[i] > 0
+		var left: int = 0 if special else me.cooldowns[i]
+		draw_rect(box, GOLD if special else EDGE if left > 0 else Color("8fd0e0"), false, 2.0 if special else 1.0)
 		if left == 0:
 			_write("QERF"[i], box.position + Vector2(15.0, 20.0), TEXT, BOLD, 16, HORIZONTAL_ALIGNMENT_CENTER)
 		else: # how long it takes counts more than the letter

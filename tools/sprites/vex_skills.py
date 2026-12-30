@@ -21,6 +21,27 @@ def _slip():
     ], last=dict(RF=(0.18, -0.38, 0.045), LF=(-0.12, 0.34, 0.045), Rp=-8, wind=(0, -0.6, 0.0)), kindles=8.0)  # fmt: skip
 
 
+def _stab():
+    """Q again: out of the slip she drops low, both elbows behind her ribs and the fists turned to the sky; the blades slide
+    out past her waist, and she drives both of them forward and a little up, at the height of a stomach. One long step of
+    the left foot carries it. Low, because then the blades show above her head from the camera of the game. The glow leaves
+    her hair and runs down both arms into them."""
+    fists = dict(Ro=0, Lo=0, Rw=90, Lw=90)
+    out = dict(blade=1, left_blade=1, flat=90)
+    lunge = dict(RF=tiptoe(0.19, -0.46, -44), LF=(-0.15, 0.60, 0), Rt=-22, Lt=-2, Rp=-44)
+    ribs, below = dict(RE=(0.45, -0.8, -0.5), LE=(-0.45, -0.8, -0.5)), dict(RE=(0.35, -0.3, -1), LE=(-0.35, -0.3, -1))
+    return _strike((9, 4, 24), "RH", [
+        (2.8, P(pel=(0.01, -0.06, 0.56), py=-24, cy=-4, pp=12, cp=12, RF=(0.18, -0.38, 0), LF=(-0.13, 0.36, 0.05), Rt=-44, Lt=-4, Lp=6, RH=(0.32, 0.15, 0.82), LH=(-0.29, 0.30, 0.84), **ribs, Ro=0.1, Lo=0.1, Rw=70, Lw=70, blade=0.1, left_blade=0.1, flat=90)),
+        (5.4, P(pel=(0, 0.00, 0.49), py=-8, cy=-2, pp=18, cp=14, RF=tiptoe(0.18, -0.42, -18), LF=(-0.15, 0.52, 0.05), Rt=-34, Lt=-3, Rp=-18, Lp=8, RH=(0.30, 0.38, 0.70), LH=(-0.29, 0.40, 0.70), **ribs, **fists, blade=0.8, left_blade=0.8, flat=90)),
+        (7.2, P(pel=(0, 0.13, 0.47), py=-5, cy=0, pp=20, cp=12, hp=-2, RF=tiptoe(0.18, -0.45, -34), LF=(-0.15, 0.60, 0.03), Rt=-26, Lt=-2, Rp=-34, Lp=4, RH=(0.26, 0.70, 0.71), LH=(-0.26, 0.71, 0.71), RE=(0.45, -0.3, -0.85), LE=(-0.45, -0.3, -0.85), **fists, **out)),
+        (9.8, P(pel=(0, 0.27, 0.47), py=-3, cy=1, pp=20, cp=10, hp=-4, **lunge, RH=(0.20, 1.09, 0.92), LH=(-0.20, 1.11, 0.92), **below, **fists, **out)),
+        (12.6, P(pel=(0, 0.31, 0.49), py=-2, cy=1, pp=20, cp=8, hp=-6, **lunge, RH=(0.19, 1.12, 0.97), LH=(-0.19, 1.14, 0.97), **below, **fists, **out)),
+        (17.0, P(pel=(0, 0.27, 0.50), py=-5, cy=0, pp=18, cp=10, hp=-3, **lunge, RH=(0.21, 1.03, 0.95), LH=(-0.21, 1.05, 0.96), **below, **fists, blade=0.95, left_blade=0.95, flat=90)),
+        (23.0, P(pel=(0, 0.12, 0.60), py=-20, cy=-4, pp=12, cp=12, RF=tiptoe(0.19, -0.40, -26), LF=(-0.14, 0.50, 0), Rt=-38, Lt=-4, Rp=-26, RH=(0.27, 0.58, 0.95), RE=(0.5, -0.7, -0.7), LH=(-0.27, 0.70, 1.00), LE=(-0.6, -0.4, -0.8), Ro=0.1, Lo=0.15, Rw=50, Lw=50, blade=0.4, left_blade=0.4, flat=90)),
+        (30.0, P(pel=(0.01, -0.04, 0.70), py=-37, cy=-10, pp=8, cp=10, pr=-3, cr=3, RF=(0.18, -0.38, 0), LF=(-0.12, 0.39, 0.015), Rt=-50, Lt=-5, RH=(0.29, 0.27, 0.96), RE=(0.65, -0.85, -0.5), LH=(-0.29, 0.50, 1.06), LE=(-0.75, -0.2, -0.8), Ro=0.35, Lo=0.6, Rw=12, Lw=12, blade=0, left_blade=0, flat=30)),
+    ], both=True, cuts=[(5.8, 11.4)], edge=1.2, thin=0.11, arms=(2.0, 8.0, 15.0))  # fmt: skip
+
+
 def _palm():
     """E: she sinks, steps in and turns everything from the back foot up into one short, hard right palm."""
     palm = dict(RE=(0.8, -0.3, -0.7), Ro=2.2)
@@ -115,4 +136,4 @@ def _finisher():
     return _swing(m, leg, seen=True)
 
 
-SKILLS = {"v_phase": _slip(), "v_palm": _palm(), "v_blade": _blade(), "v_blade_air": _blade_in_the_air(), "v_overdrive": _overdrive(), "v_od_finisher": _finisher()}
+SKILLS = {"v_phase": _slip(), "v_stab": _stab(), "v_palm": _palm(), "v_blade": _blade(), "v_blade_air": _blade_in_the_air(), "v_overdrive": _overdrive(), "v_od_finisher": _finisher()}

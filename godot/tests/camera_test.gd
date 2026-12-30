@@ -506,7 +506,7 @@ func _combo_counter() -> void:
 	hud.to_screen = func(p: Vector3) -> Vector2: return Vector2(400.0 + p.x, 200.0)
 	hud.fighters = [_fighter(0, 0, Vector3.ZERO), _fighter(1, 1, Vector3.ZERO, 5), _fighter(2, 1, Vector3.RIGHT, 1)]
 	for f: Dictionary in hud.fighters:
-		f.merge({"name": "x", "prev_position": f.position, "combo_damage": f.combo_hits * 100, "health": 1.0, "armor": 1.0, "stamina": 1.0, "cooldowns": [0, 0, 0, 0]})
+		f.merge({"name": "x", "prev_position": f.position, "combo_damage": f.combo_hits * 100, "health": 1.0, "armor": 1.0, "stamina": 1.0, "cooldowns": [0, 0, 0, 0], "empowered": [0, 0, 0, 0]})
 	root.add_child(hud)
 	hud.add_event({"kind": "hit", "counter": false, "combo_end": true, "attacker": 1, "defender": 0})
 	await process_frame
@@ -559,7 +559,7 @@ func _hud_everywhere() -> void:
 	hud.to_screen = func(p: Vector3) -> Vector2: return heads[roundi(p.x)] + Vector2(0.0, (2.15 - p.y) * 45.0)
 	for slot in 3:
 		var f := _fighter(slot, mini(slot, 1), Vector3(slot, 0, 0), 14 if slot == 1 else 0)
-		f.merge({"name": "x", "prev_position": f.position, "combo_damage": 1234, "health": 0.5, "armor": 0.3, "stamina": 1.0, "cooldowns": [0, 300, 0, 0]})
+		f.merge({"name": "x", "prev_position": f.position, "combo_damage": 1234, "health": 0.5, "armor": 0.3, "stamina": 1.0, "cooldowns": [0, 300, 0, 0], "empowered": [0, 0, 0, 0]})
 		hud.fighters.append(f)
 	root.add_child(hud)
 	hud.set_process(false) # nothing gets older
@@ -832,6 +832,18 @@ func _overdrive_checks() -> void:
 	await wait(3)
 	check("Overdrive: %d ticks before F, %d after it, %d a second later, %d in F again" % [before, whole, left, me().overdrive],
 		before == 0 and whole > 400 and absi(whole - left - 60) <= 6 and me().overdrive == 0 and me().move == "v_od_finisher")
+	main.start_match()
+	main.set_bot_mode("Stand")
+	await wait(20)
+	var seen := [] # move, glow and empowered keys before Q, after it, and in Q again
+	for again in 3:
+		seen.append([me().move, me().glow, Array(me().empowered)])
+		_press = SKILL_Q
+		await wait(12)
+	seen.append([me().move, me().glow, Array(me().empowered)])
+	check("Q lights the glow, Q again is the stab and puts it out %s" % [seen],
+		seen[0] == ["", 0, [0, 0, 0, 0]] and seen[1][0] == "v_phase" and seen[1][1] > 200 and seen[1][2] == [1, 0, 0, 0]
+		and seen[2][0] == "v_stab" and seen[2].slice(1) == [0, [0, 0, 0, 0]] and seen[3][0] == "v_stab")
 	main.robots[0] = "striker"
 	main.start_match()
 

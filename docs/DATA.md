@@ -24,7 +24,8 @@ Needed: `id`, `input`, `startup`, `active`, `recovery`, `damage`, `reaction`, `k
 | `after` | the move it follows in a string | starts a string |
 | `air` | only in the air | ground |
 | `held` | this version fires when the skill key is held | tap |
-| `cooldown` | ticks until it can be used again | 0 |
+| `empowered` | a version of a skill for while the fighter glows (`glow_ticks`): `Glowing` takes the place of the normal one, `Again` comes when the same key that lit the glow is pressed again, also while it is on cooldown. Both put the glow out | `No` |
+| `cooldown` | ticks until its key can be used again. A move that works while the key is on cooldown starts it anew, but never shortens it | 0 |
 | `stamina_cost` | can't start without it | 0 |
 
 **Timing.** Tick 1 is the press. It can hit on ticks `startup + 1` to `startup + active`.
@@ -36,6 +37,7 @@ Needed: `id`, `input`, `startup`, `active`, `recovery`, `damage`, `reaction`, `k
 | `skill_cancel` | recovery into a skill: `Always`, `OnHit`, `Never` | `Always` |
 | `cancel_into_skills` | a skill that hit can go into another skill | no |
 | `flow_normals` | recovery into a light or heavy, hit or not | no |
+| `flow_skills` | recovery into any skill, hit or not | no |
 | `iaido` | pressing right after it hits speeds up the next move | no |
 
 **What a hit does**
@@ -83,7 +85,7 @@ Needed: `id`, `input`, `startup`, `active`, `recovery`, `damage`, `reaction`, `k
 
 `limb` and `swing` only told the old client which arm to move. Any value works.
 
-**Refused when loading:** zero `active`; an `arc` below 0 or above 180; `hits` more than `active`; `chain_from` past the end; `after` naming a missing move or one without `chain_from`; the same `id` twice; two moves with the same `input`, `after`, `air`, `held` and `overdrive_finisher`; no ground light attack; overdrive moves on a fighter without `overdrive`.
+**Refused when loading:** zero `active`; an `arc` below 0 or above 180; `hits` more than `active`; `chain_from` past the end; `after` naming a missing move or one without `chain_from`; the same `id` twice; two moves with the same `input`, `after`, `air`, `held`, `empowered` and `overdrive_finisher`; no ground light attack; overdrive moves on a fighter without `overdrive`; an `empowered` move on a fighter without `glow_ticks`, or on a key without a normal skill.
 
 ## A fighter (`RobotDef`)
 
@@ -97,6 +99,7 @@ Needed: `id`, `input`, `startup`, `active`, `recovery`, `damage`, `reaction`, `k
 | `jump_velocity`, `gravity`, `air_control`, `air_attack_steer` | |
 | `charge_ticks` | how long heavy is held for the power attack |
 | `charge_walk_speed` | how fast you can walk while holding a power attack or a skill (0 = it holds you on the spot) |
+| `glow_ticks` | how long the fighter glows after a skill, and the next one is empowered; 0 or left out = never |
 | `skill_hold_ticks` | the same for skills with a `held` version (12) |
 | `dodge` | `speed`, `ticks`, `invuln_until`, `recovery`, `stamina_cost`, `perfect_refund` |
 | `floor_roll` | rolling away when knocked down: `after` (ticks on the floor before it can start), `speed`, `ticks`, `invuln_until`, `recovery`. `ROLL_SPEED` and the ticks next to it in `tools/sprites/striker_hurt.py` have to say the same, a test checks it |
@@ -108,7 +111,7 @@ Needed: `id`, `input`, `startup`, `active`, `recovery`, `damage`, `reaction`, `k
 | `model`, `animations` | old client only |
 
 ## Rules for everyone (`MatchRules`)
-Each value is explained by a comment in `assets/rules/combat.ron`, and the behaviour in [SPEC.md](SPEC.md). Lists such as `damage_scaling` go hit by hit, and the last value repeats. `bots` says how often bots that fight back use skills and roll away on the floor (chances in percent).
+Each value is explained by a comment in `assets/rules/combat.ron`, and the behaviour in [SPEC.md](SPEC.md). Lists such as `damage_scaling` go hit by hit, and the last value repeats. `bots` says how often bots that fight back use skills and roll away on the floor (chances in percent). `dash_stops` is how far to their side (degrees) a dash still ends at the enemy of the combo.
 
 The code has the same numbers as defaults, used only where a match starts without the file (some tests). They are meant to be equal, but one is not: `repeat_damage` is 1.0 / 0.8 / 0.65 / 0.5 in the code and 1.0 / 0.7 / 0.5 / 0.35 in the file. The game uses the file.
 

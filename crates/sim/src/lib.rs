@@ -15,8 +15,8 @@ use bevy::ecs::schedule::ScheduleLabel;
 use bevy::prelude::*;
 
 pub use data::{
-    AnimSetDef, Archetype, ArchetypeStats, ArenaDef, AttackInput, ClipDef, FinisherDef, Limb,
-    MoveDef, OverdriveDef, Reaction, RobotDef, RosterDef, RosterEntry, SkillCancel, Swing,
+    AnimSetDef, Archetype, ArchetypeStats, ArenaDef, AttackInput, ClipDef, Empowered, FinisherDef,
+    Limb, MoveDef, OverdriveDef, Reaction, RobotDef, RosterDef, RosterEntry, SkillCancel, Swing,
     TrialDef, TrialStep,
 };
 pub use fighter::*;
@@ -143,6 +143,9 @@ pub struct MatchRules {
     pub combo_switch_aim: f32,
     /// ...at most this many metres away.
     pub combo_switch_range: f32,
+    /// A dash into the enemy of your combo ends when it touches them, unless
+    /// they are more than this many degrees to the side of its way.
+    pub dash_stops: f32,
 
     /// Burst (press guard while being comboed): needs this many hits taken,
     /// costs stamina, once per combo. Invulnerable for `burst_ticks`; enemies
@@ -262,6 +265,7 @@ impl Default for MatchRules {
             combo_switch_turn: 30.0,
             combo_switch_aim: 20.0,
             combo_switch_range: 4.0,
+            dash_stops: 60.0,
             burst_min_hits: 3,
             burst_stamina: 50.0,
             burst_ticks: 20,

@@ -62,8 +62,8 @@ func _ready() -> void:
 	_light_meshes = [_wave_light(BLOCK), _wave_light(ENEMY_WAVE)]
 
 
-## `way` is where the blade or the limb was going, `blunt` a fist, elbow, knee or foot.
-func add_hit(event: Dictionary, way: Vector3, blunt: bool, from: Dictionary, to: Dictionary) -> void:
+## `way` is where the blade or the limb was going, `blunt` a fist, elbow, knee or foot, `apart` the metres between two blades.
+func add_hit(event: Dictionary, way: Vector3, blunt: bool, from: Dictionary, to: Dictionary, apart := 0.0) -> void:
 	var at: Vector3 = event.position
 	var back: Vector3 = ((from.position - to.position) * Vector3(1, 0, 1)).normalized()
 	if event.blocked:
@@ -75,7 +75,8 @@ func add_hit(event: Dictionary, way: Vector3, blunt: bool, from: Dictionary, to:
 	if blunt:
 		_star(at, back, 0.85 * size, 7 if event.heavy else 6, tones)
 	else:
-		_add(Kind.CUT, at, way * size, 0.065 * size, 0.15, tones)
+		for side: float in [-0.5, 0.5] if apart > 0.0 else [0.0]:
+			_add(Kind.CUT, at + back.cross(Vector3.UP) * apart * side, way * size, 0.065 * size, 0.15, tones)
 		if event.heavy or event.counter:
 			_add(Kind.CUT, at, way.rotated(back, 0.6) * size * 0.7, 0.035, 0.12, tones)
 	_sparks(at, way * (3.5 if blunt else 6.5), 2.2, 16 if event.heavy or event.counter else 9, tones)

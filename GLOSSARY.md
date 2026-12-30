@@ -74,6 +74,14 @@ _Avoid_: bnb, sequence
 One of the four moves on Q E R F, with a cooldown.
 _Avoid_: ability, spell
 
+**Glow**:
+The seconds after one of Vex's skills in which her hair burns and her next skill is empowered.
+_Avoid_: charge, buff, Overdrive (that is F)
+
+**Empowered**:
+The version of a skill that comes out while she glows, and puts the glow out.
+_Avoid_: enhanced, EX, charged
+
 **Ultimate**:
 The skill on F: strongest, longest cooldown, no meter.
 _Avoid_: super

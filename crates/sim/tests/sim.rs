@@ -1067,15 +1067,20 @@ fn a_skill_hits_as_far_away_as_bots_think() {
                 let a = spawn_robot(&mut app, 0, 0, from, 0.0, r.clone());
                 let at = from + Vec3::Z * (gap + robot().radius);
                 spawn(&mut app, 1, 1, at, PI);
+                let i = m.input.skill_index().unwrap();
+                let mut meters = app.world_mut().get_mut::<Meters>(a).unwrap();
                 if m.overdrive_finisher {
-                    app.world_mut().get_mut::<Meters>(a).unwrap().overdrive = 100;
+                    meters.overdrive = 100;
+                }
+                if m.empowered != Empowered::No {
+                    (meters.glow, meters.lit_by) = (100, i as u8);
                 }
                 let key = [
                     Buttons::SKILL1,
                     Buttons::SKILL2,
                     Buttons::SKILL3,
                     Buttons::SKILL4,
-                ][m.input.skill_index().unwrap()];
+                ][i];
                 input(&mut app, a, Vec2::ZERO, 0.0, key);
                 run(&mut app, if m.held { 20 } else { 1 });
                 input(&mut app, a, Vec2::ZERO, 0.0, Buttons::NONE);
@@ -1153,13 +1158,60 @@ fn bots_that_fight_back_use_every_skill_and_seldom_miss() {
         // Somebody who stands still gets hit nearly every time.
         let uses = bot_uses(r.clone(), rules().bots, BotMode::Stand, 6);
         for m in striking_skills(&r) {
-            // The flying blade hits by itself, not as part of the attack.
-            if m.projectile.is_none() {
+            // The flying blade hits by itself, not as part of the attack, and
+            // nobody dashes at an enemy who is close already (next test).
+            if m.projectile.is_none() && m.empowered != Empowered::Again {
                 let (n, hits) = uses[&m.id];
                 assert!(hits * 10 >= n * 8, "{} missed: {hits} of {n}", m.id);
             }
         }
     }
+}
+
+#[test]
+fn a_vex_bot_goes_from_her_dash_into_every_other_skill() {
+    let mut app = app();
+    let r = vex();
+    let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, r.clone());
+    let d = spawn(&mut app, 1, 1, Vec3::Z * 5.0, PI);
+    // What followed the dash: how often, and how many of these hit.
+    let mut next = std::collections::BTreeMap::<String, (u32, u32)>::new();
+    for _ in 0..200 {
+        for (e, at, yaw) in [(a, Vec3::ZERO, 0.0), (d, Vec3::Z * 5.0, PI)] {
+            app.world_mut().entity_mut(e).insert((
+                Body::at(at, yaw),
+                FighterState::Free,
+                Meters::for_robot(&r),
+            ));
+        }
+        app.world_mut().entity_mut(a).insert(Bot {
+            mode: BotMode::Fight,
+            skill_clock: rules().bots.skill_every, // opens with a skill
+            ..default()
+        });
+        let mut before = String::new();
+        for _ in 0..60 {
+            step(&mut app);
+            let now = move_id(&app, a, &r);
+            if before == "v_phase" && now != before {
+                drain_hits(&mut app);
+                run(&mut app, 16);
+                let hit = drain_hits(&mut app).iter().any(|h| h.move_id == now);
+                let count = next.entry(now).or_default();
+                *count = (count.0 + 1, count.1 + hit as u32);
+                break;
+            }
+            before = now;
+        }
+    }
+    for skill in ["v_stab", "v_palm", "v_blade", "v_overdrive"] {
+        let (n, hits) = next.get(skill).copied().unwrap_or_default();
+        assert!(n >= 5 && hits * 10 >= n * 9, "{skill}: {next:?}");
+    }
+    // Half of the time it goes on with a string, as before.
+    let strings = next.get("v_jab").map_or(0, |c| c.0);
+    let all: u32 = next.values().map(|c| c.0).sum();
+    assert!(strings * 4 >= all && strings * 4 <= all * 3, "{next:?}");
 }
 
 #[test]
@@ -3548,6 +3600,617 @@ fn vex_overdrive_speeds_recovery_cheapens_dodges_and_unlocks_the_finisher() {
     assert!(state(&app, a).current_move(&r).is_none());
 }
 
+// ---------------------------------------------------------------------------
+// Vex's glow (#83): a skill lights it, and while it burns the next one is
+// empowered. Q goes into every skill, and Q again is the stab.
+
+/// The move somebody is in, or "".
+fn move_id(app: &App, e: Entity, r: &RobotDef) -> String {
+    state(app, e)
+        .current_move(r)
+        .map_or(String::new(), |(m, _)| m.id.clone())
+}
+
+/// Lets somebody finish what they are doing.
+fn until_free(app: &mut App, e: Entity) {
+    while state(app, e) != FighterState::Free {
+        step(app);
+    }
+}
+
+/// Vex alone in the arena, ready to act.
+fn vex_alone() -> (App, Entity, Arc<RobotDef>) {
+    let mut app = app();
+    let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, vex());
+    run(&mut app, 2);
+    (app, a, vex())
+}
+
+#[test]
+fn vex_dash_goes_into_every_skill_as_soon_as_into_a_strike() {
+    // The next move, and ticks after Q in which it started.
+    let after_dash = |button: Buttons, wait: u32| {
+        let (mut app, a, r) = vex_alone();
+        tap(&mut app, a, 0.0, Buttons::SKILL1);
+        run(&mut app, wait);
+        tap(&mut app, a, 0.0, button);
+        let mut ticks = wait + 1;
+        while move_id(&app, a, &r) == "v_phase" {
+            step(&mut app);
+            ticks += 1;
+        }
+        (move_id(&app, a, &r), ticks)
+    };
+    let dash = vex().moves[vex().move_index("v_phase").unwrap()].clone();
+    let end = (dash.startup + dash.active) as u32;
+    // Nobody is hit, and an early press waits.
+    for wait in [1, 5, 11] {
+        assert_eq!(
+            after_dash(Buttons::LIGHT, wait),
+            ("v_jab".to_string(), end),
+            "pressed after {wait}"
+        );
+        for (button, id) in [
+            (Buttons::SKILL1, "v_stab"),
+            (Buttons::SKILL2, "v_palm"),
+            (Buttons::SKILL3, "v_blade"),
+            (Buttons::SKILL4, "v_overdrive"),
+        ] {
+            assert_eq!(
+                after_dash(button, wait),
+                (id.to_string(), end),
+                "pressed after {wait}"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_skill_lights_the_glow_and_strikes_do_not() {
+    for b in [Buttons::LIGHT, Buttons::HEAVY, Buttons::DODGE] {
+        let (mut app, a, _) = vex_alone();
+        tap(&mut app, a, 0.0, b);
+        until_free(&mut app, a);
+        assert_eq!(meters(&app, a).glow, 0, "{b:?}");
+    }
+    for (i, b) in [
+        Buttons::SKILL1,
+        Buttons::SKILL2,
+        Buttons::SKILL3,
+        Buttons::SKILL4,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (mut app, a, r) = vex_alone();
+        tap(&mut app, a, 0.0, b);
+        let m = meters(&app, a);
+        assert_eq!((m.glow, m.lit_by as usize), (r.glow_ticks - 1, i));
+        // A strike leaves it alone, and it goes out by itself.
+        until_free(&mut app, a);
+        tap(&mut app, a, 0.0, Buttons::LIGHT);
+        let left = meters(&app, a).glow as u32;
+        assert!(left > 100, "{b:?}: {left}");
+        run(&mut app, left - 1);
+        assert_eq!(meters(&app, a).glow, 1);
+        step(&mut app);
+        assert_eq!(meters(&app, a).glow, 0);
+    }
+    // Striker has nothing like it.
+    let mut app = app();
+    let s = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+    tap(&mut app, s, 0.0, Buttons::SKILL2);
+    assert!(matches!(state(&app, s), FighterState::Attack { .. }));
+    assert_eq!(meters(&app, s).glow, 0);
+}
+
+#[test]
+fn q_again_is_the_stab_once_for_each_dash() {
+    let (mut app, a, r) = vex_alone();
+    let press = |app: &mut App, b: Buttons| {
+        tap(app, a, 0.0, b);
+        let id = move_id(app, a, &r);
+        let m = meters(app, a);
+        until_free(app, a);
+        (id, m)
+    };
+    let (id, m) = press(&mut app, Buttons::SKILL1);
+    assert_eq!(id, "v_phase");
+    let (sp, cooldown) = (m.stamina, m.cooldowns[0]);
+    // Still on cooldown, but her hair glows from Q: the stab. It costs no SP,
+    // starts the cooldown anew and puts the glow out.
+    let (id, m) = press(&mut app, Buttons::SKILL1);
+    assert_eq!((id.as_str(), m.glow), ("v_stab", 0));
+    assert!(m.cooldowns[0] == cooldown && m.stamina >= sp, "{m:?}");
+    assert_eq!(press(&mut app, Buttons::SKILL1).0, "", "one for each dash");
+    // Lit by another skill: Q is on cooldown, so nothing...
+    let (id, m) = press(&mut app, Buttons::SKILL2);
+    assert_eq!((id.as_str(), m.lit_by), ("v_palm", 1));
+    assert_eq!(press(&mut app, Buttons::SKILL1).0, "");
+    // ...and once it is ready, the dash first and then the stab.
+    let left = meters(&app, a).cooldowns[0] as u32;
+    run(&mut app, left);
+    let (id, _) = press(&mut app, Buttons::SKILL3);
+    assert_eq!(id, "v_blade");
+    assert!(meters(&app, a).glow > 0);
+    assert_eq!(press(&mut app, Buttons::SKILL1).0, "v_phase");
+    assert_eq!(press(&mut app, Buttons::SKILL1).0, "v_stab");
+
+    // Too late: the glow is out.
+    let (mut app, a, r) = vex_alone();
+    tap(&mut app, a, 0.0, Buttons::SKILL1);
+    run(&mut app, r.glow_ticks as u32);
+    tap(&mut app, a, 0.0, Buttons::SKILL1);
+    assert_eq!(move_id(&app, a, &r), "");
+}
+
+#[test]
+fn the_overdrive_finisher_puts_the_glow_out() {
+    let (mut app, a, r) = vex_alone();
+    tap(&mut app, a, 0.0, Buttons::SKILL4);
+    until_free(&mut app, a);
+    tap(&mut app, a, 0.0, Buttons::SKILL4);
+    assert_eq!(move_id(&app, a, &r), "v_od_finisher");
+    assert_eq!((meters(&app, a).glow, meters(&app, a).overdrive), (0, 0));
+}
+
+/// No robot has one of these yet: a skill whose empowered version takes its
+/// place while she glows, as any skill can light it.
+#[test]
+fn a_glowing_skill_takes_the_place_of_the_normal_one() {
+    let mut r = (*vex()).clone();
+    let mut palm = r.moves[r.move_index("v_palm").unwrap()].clone();
+    palm.id = "v_palm_glowing".into();
+    palm.empowered = Empowered::Glowing;
+    r.moves.push(palm);
+    let mut blade = r.moves[r.move_index("v_blade").unwrap()].clone();
+    blade.id = "v_blade_glowing".into();
+    blade.empowered = Empowered::Glowing;
+    r.moves.push(blade);
+    r.validate().unwrap();
+    let r = Arc::new(r);
+    let mut app = app();
+    let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, r.clone());
+    let press = |app: &mut App, b: Buttons| {
+        tap(app, a, 0.0, b);
+        let id = move_id(app, a, &r);
+        until_free(app, a);
+        id
+    };
+    // Normal, empowered, normal: it uses the glow up, and its cooldown counts.
+    assert_eq!(press(&mut app, Buttons::SKILL1), "v_phase");
+    assert_eq!(press(&mut app, Buttons::SKILL2), "v_palm_glowing");
+    assert_eq!(meters(&app, a).glow, 0);
+    assert_eq!(press(&mut app, Buttons::SKILL3), "v_blade");
+    assert_eq!(press(&mut app, Buttons::SKILL2), "", "on cooldown");
+    // In the air the version for the air comes first, glowing or not.
+    let m = &mut app.world_mut().get_mut::<Meters>(a).unwrap();
+    m.cooldowns = [0; 4];
+    m.glow = 200;
+    tap(&mut app, a, 0.0, Buttons::JUMP);
+    run(&mut app, 5);
+    assert_eq!(press(&mut app, Buttons::SKILL3), "v_blade_air");
+    // In Overdrive she glows all the time.
+    let m = &mut app.world_mut().get_mut::<Meters>(a).unwrap();
+    m.cooldowns = [0; 4];
+    m.glow = 0;
+    m.overdrive = 300;
+    assert_eq!(press(&mut app, Buttons::SKILL2), "v_palm_glowing");
+    assert_eq!(press(&mut app, Buttons::SKILL3), "v_blade_glowing");
+}
+
+#[test]
+fn an_empowered_move_needs_a_glow_and_a_normal_version() {
+    let broken = |change: &dyn Fn(&mut RobotDef)| {
+        let mut r = (*vex()).clone();
+        change(&mut r);
+        r.validate().unwrap_err()
+    };
+    let e = broken(&|r| r.glow_ticks = 0);
+    assert!(e.contains("glow_ticks"), "{e}");
+    let e = broken(&|r| r.moves.retain(|m| m.id != "v_phase"));
+    assert!(e.contains("v_stab"), "{e}");
+    let e = broken(&|r| {
+        let i = r.move_index("v_heavy").unwrap();
+        r.moves[i].empowered = Empowered::Again;
+    });
+    assert!(e.contains("v_heavy"), "{e}");
+}
+
+/// Every hit of the route lands, and all of them in one combo.
+fn is_one_combo(steps: &[(Buttons, u32)], reaction: u32, want: &[&str]) {
+    let hits = run_route_with(vex(), steps, reaction);
+    assert_eq!(ids(&hits), want, "reaction {reaction}");
+    let counts: Vec<_> = hits.iter().map(|h| h.combo_hits as usize).collect();
+    assert_eq!(
+        counts,
+        (1..=want.len()).collect::<Vec<_>>(),
+        "{want:?}, reaction {reaction}"
+    );
+}
+
+#[test]
+fn vex_dash_carries_a_combo_into_her_skills() {
+    for reaction in [0, 2] {
+        is_one_combo(&[L, R, Q, Q], reaction, &["v_jab", "v_body", "v_stab"]);
+        is_one_combo(&[L, R, Q, E], reaction, &["v_jab", "v_body", "v_palm"]);
+        is_one_combo(
+            &[L, R, Q, Q, L, L, R, RS],
+            reaction,
+            &[
+                "v_jab", "v_body", "v_stab", "v_jab", "v_elbow", "v_knee", "v_blade",
+            ],
+        );
+    }
+}
+
+#[test]
+fn her_dash_stops_at_the_enemy_of_the_combo_and_passes_everybody_else() {
+    // Where she ends up: metres past the enemy (less than 0 = in front).
+    let past = |opener: &[Buttons], side: f32| {
+        let (mut app, a, d) = vex_duel();
+        for b in opener {
+            tap(&mut app, a, 0.0, *b);
+            run(&mut app, 17);
+        }
+        let to = body(&app, d).position - body(&app, a).position;
+        assert!(to.length() < 2.0, "{to}");
+        let way = Vec2::from_angle(side.to_radians()).rotate(to.xz().normalize());
+        input(&mut app, a, way, 0.0, Buttons::SKILL1);
+        step(&mut app);
+        assert_eq!(move_id(&app, a, &vex()), "v_phase");
+        run(&mut app, 13);
+        let (a, d) = (body(&app, a).position, body(&app, d).position);
+        (a - d).xz().dot(to.xz().normalize())
+    };
+    let body_blow = [Buttons::LIGHT, Buttons::HEAVY];
+    for side in [-35.0, -15.0, 0.0, 15.0, 35.0] {
+        let m = past(&body_blow, side);
+        assert!(m < -0.8, "{side} degrees off: {m}");
+    }
+    // Round them, if that is where you push.
+    for side in [-75.0, 75.0] {
+        assert!(past(&body_blow, side) > -0.8, "{side}");
+    }
+    // Nobody hit: she slips past, as always.
+    assert!(past(&[], 20.0) > 0.0);
+}
+
+/// Everything about a fight that changes, to try different presses from here.
+type Moment = (
+    [(Body, FighterState, Meters, Health); 2],
+    [(ControlInput, Tempo, ComboTaken, LastHit, ComboFocus); 2],
+    SimTick,
+);
+
+fn remember(app: &App, who: [Entity; 2]) -> Moment {
+    let w = app.world();
+    (
+        who.map(|e| {
+            let e = w.entity(e);
+            (
+                *e.get().unwrap(),
+                *e.get().unwrap(),
+                *e.get().unwrap(),
+                *e.get().unwrap(),
+            )
+        }),
+        who.map(|e| {
+            let e = w.entity(e);
+            (
+                e.get::<ControlInput>().unwrap().clone(),
+                *e.get().unwrap(),
+                *e.get().unwrap(),
+                *e.get().unwrap(),
+                *e.get().unwrap(),
+            )
+        }),
+        *w.resource(),
+    )
+}
+
+fn go_back(app: &mut App, who: [Entity; 2], (a, b, tick): Moment) {
+    for (e, (a, b)) in who.into_iter().zip(a.into_iter().zip(b)) {
+        app.world_mut().entity_mut(e).insert(a).insert(b);
+    }
+    app.insert_resource(tick);
+    drain_hits(app);
+}
+
+/// Tries every button after every hit, each as early as it comes out, as long
+/// as it stays one combo.
+struct Search {
+    app: App,
+    who: [Entity; 2],
+    r: Arc<RobotDef>,
+    keys: Vec<Buttons>,
+    skip: u16,
+    found: Found,
+}
+
+#[derive(Default)]
+struct Found {
+    tried: u32,
+    /// The combo with the most damage, and the one that held them longest
+    /// (ticks).
+    hardest: (i32, Vec<String>),
+    longest: (u32, Vec<String>),
+}
+
+impl Search {
+    /// All ways to go on from here with the combo `so_far` of `ticks`.
+    fn go_on(&mut self, so_far: &mut Vec<String>, ticks: u32) {
+        assert!(so_far.len() < 40, "goes on for ever: {so_far:?}");
+        let here = remember(&self.app, self.who);
+        for key in self.keys.clone() {
+            if key == Buttons::JUMP && so_far.last().is_none_or(|m| m == "jump") {
+                continue;
+            }
+            go_back(&mut self.app, self.who, here.clone());
+            self.begin(&[key], so_far, ticks);
+        }
+    }
+
+    /// These presses, and from there everything.
+    fn begin(&mut self, keys: &[Buttons], so_far: &mut Vec<String>, ticks: u32) {
+        let [key, rest @ ..] = keys else {
+            return self.go_on(so_far, ticks);
+        };
+        self.found.tried += 1;
+        let Some((id, took)) = self.press(*key) else {
+            return;
+        };
+        so_far.push(id);
+        let ticks = ticks + took;
+        let damage = self.combo().damage;
+        if damage > self.found.hardest.0 {
+            self.found.hardest = (damage, so_far.clone());
+        }
+        if damage > 0 && ticks > self.found.longest.0 {
+            self.found.longest = (ticks, so_far.clone());
+        }
+        self.begin(rest, so_far, ticks);
+        so_far.pop();
+    }
+
+    fn combo(&self) -> ComboTaken {
+        *self.app.world().get(self.who[1]).unwrap()
+    }
+
+    /// Presses a button and waits until the next one makes sense. The move
+    /// that came out and how long it took; None if there was none, or if it
+    /// did not carry the combo on.
+    fn press(&mut self, key: Buttons) -> Option<(String, u32)> {
+        let [a, d] = self.who;
+        let hits = self.combo().hits;
+        let before = state(&self.app, a);
+        let mut started = None;
+        for t in 0..90 {
+            let to = body(&self.app, d).position - body(&self.app, a).position;
+            let way = if to.xz().length() > 1.3 {
+                to.xz().normalize()
+            } else {
+                Vec2::ZERO
+            };
+            let pressed = if t == 0 { key } else { Buttons::NONE };
+            let app = &mut self.app;
+            let grounded = body(app, a).grounded;
+            input(app, a, way, to.x.atan2(to.z), pressed);
+            step(app);
+            let now = state(app, a);
+            let took_off = grounded && !body(app, a).grounded;
+            let combo = self.combo();
+            if combo.hits < hits {
+                return None; // they got out
+            }
+            if key == Buttons::JUMP {
+                if took_off {
+                    return Some(("jump".into(), t + 1));
+                }
+                continue;
+            }
+            let current = now.current_move(&self.r);
+            if started.is_none()
+                && let Some((m, frame)) = current
+                && frame <= 1 + self.skip
+                && (now, frame) != (before, 0)
+            {
+                started = Some((m.id.clone(), m.no_hit));
+            }
+            let ready = current.is_none_or(|(m, f)| m.in_recovery(f) || m.can_chain(f));
+            match &started {
+                Some((id, no_hit)) if ready => {
+                    let goes_on = combo.hits > hits || *no_hit;
+                    return goes_on.then(|| (id.clone(), t + 1));
+                }
+                None if t > 30 => return None, // the button does nothing now
+                _ => {}
+            }
+        }
+        None
+    }
+}
+
+/// Searches with these keys on several threads, from the first hit on somebody
+/// who stands there, in the open or with a wall right `behind` them.
+fn search(r: &Arc<RobotDef>, keys: &[Buttons], behind: bool) -> Found {
+    let start = || {
+        let mut app = app();
+        let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, r.clone());
+        let d = spawn_robot(&mut app, 1, 1, Vec3::Z * 1.4, PI, robot());
+        if behind {
+            for (e, z) in [(a, 12.9), (d, 14.3)] {
+                app.world_mut().get_mut::<Body>(e).unwrap().position.z = z;
+            }
+        }
+        Search {
+            app,
+            who: [a, d],
+            r: r.clone(),
+            keys: keys.to_vec(),
+            skip: rules().perfect_startup_skip,
+            found: Found::default(),
+        }
+    };
+    // One job for each way to begin.
+    let jobs: Vec<[Buttons; 2]> = keys
+        .iter()
+        .flat_map(|a| keys.iter().map(|b| [*a, *b]))
+        .filter(|[a, _]| *a != Buttons::JUMP)
+        .collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get() / 2);
+    let all: Vec<Found> = std::thread::scope(|s| {
+        let work = || {
+            let mut search = start();
+            let fresh = remember(&search.app, search.who);
+            while let Some(job) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+            {
+                go_back(&mut search.app, search.who, fresh.clone());
+                search.begin(job, &mut Vec::new(), 0);
+            }
+            search.found
+        };
+        let all: Vec<_> = (0..threads.max(1)).map(|_| s.spawn(work)).collect();
+        all.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    let mut best = Found::default();
+    for f in all {
+        best.tried += f.tried;
+        best.hardest = best.hardest.max(f.hardest);
+        best.longest = best.longest.max(f.longest);
+    }
+    best
+}
+
+const HER_KEYS: [Buttons; 5] = [
+    Buttons::LIGHT,
+    Buttons::HEAVY,
+    Buttons::SKILL1,
+    Buttons::SKILL2,
+    Buttons::SKILL3,
+];
+
+/// Every order of these keys ends, and in time.
+fn no_order_is_endless(keys: &[Buttons], wall: bool, tried: u32, damage: f32, ticks: u32) {
+    let found = search(&vex(), keys, wall);
+    let part = found.hardest.0 as f32 / tank_durability();
+    println!("{} orders tried", found.tried);
+    println!("{part:.3} of a tank: {:?}", found.hardest);
+    println!("ticks they can't act: {:?}", found.longest);
+    assert!(found.tried > tried, "{}", found.tried);
+    assert!(part <= damage, "{part}: {:?}", found.hardest);
+    assert!(found.longest.0 < ticks, "{:?}", found.longest);
+}
+
+#[test]
+fn no_order_of_her_strikes_and_skills_is_endless() {
+    for wall in [false, true] {
+        no_order_is_endless(&HER_KEYS, wall, 10_000, COMBO_DAMAGE_CEILING, 300);
+    }
+}
+
+// Many more orders: `cargo test -p sim -- --ignored no_order`. With F the
+// hardest was over the ceiling before she had the stab: 45.7% of a tank.
+#[test]
+#[ignore = "takes half a minute"]
+fn no_order_with_overdrive_is_endless() {
+    let keys = [&HER_KEYS[..], &[Buttons::SKILL4]].concat();
+    no_order_is_endless(&keys, false, 1_000_000, 0.5, 420);
+}
+
+#[test]
+#[ignore = "takes ten seconds"]
+fn no_order_with_jumps_is_endless() {
+    // Light, heavy and Q only. With E too it takes seven minutes: tried once,
+    // 43% of a tank and 391 ticks at most.
+    let keys = [&HER_KEYS[..3], &[Buttons::JUMP]].concat();
+    no_order_is_endless(&keys, false, 50_000, COMBO_DAMAGE_CEILING, 420);
+}
+
+#[test]
+fn mashing_her_strikes_and_skills_locks_nobody() {
+    use Buttons as B;
+    let all = [
+        B::LIGHT,
+        B::SKILL1,
+        B::HEAVY,
+        B::SKILL2,
+        B::SKILL3,
+        B::SKILL4,
+    ];
+    for pattern in [
+        &all[..1],
+        &all[..2],
+        &all[..4],
+        &all[1..],
+        &all,
+        &[B::SKILL1],
+    ] {
+        for every in [2, 3, 5, 8] {
+            let mut app = app();
+            let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, vex());
+            let d = spawn(&mut app, 1, 1, Vec3::Z * 1.5, PI);
+            let (mut stuck, mut worst, mut damage) = (0, 0, 0);
+            for t in 0..900 {
+                let to = body(&app, d).position - body(&app, a).position;
+                let way = if to.length() > 1.6 {
+                    to.xz().normalize()
+                } else {
+                    Vec2::ZERO
+                };
+                let press = if t % every == 0 {
+                    pattern[t / every % pattern.len()]
+                } else {
+                    B::NONE
+                };
+                input(&mut app, a, way, to.x.atan2(to.z), press);
+                step(&mut app);
+                let mut out = matches!(
+                    state(&app, d),
+                    FighterState::Free | FighterState::GetUp { .. }
+                );
+                for h in drain_hits(&mut app) {
+                    damage = damage.max(h.combo_damage);
+                    // A new combo: before this hit they could have guarded.
+                    out |= h.combo_hits == 1;
+                }
+                stuck = if out { 0 } else { stuck + 1 };
+                worst = worst.max(stuck);
+            }
+            assert!(
+                worst < 300 && damage <= ceiling(),
+                "{pattern:?} every {every}: {worst} ticks, {damage} damage"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_blocked_stab_leaves_her_open() {
+    let (mut app, a, d) = vex_duel();
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::GUARD);
+    app.world_mut().get_mut::<Meters>(a).unwrap().glow = 100; // Q lit it
+    run(&mut app, 2);
+    tap(&mut app, a, 0.0, Buttons::SKILL1);
+    assert_eq!(move_id(&app, a, &vex()), "v_stab");
+    let mut open = 0;
+    let mut blocked = false;
+    while state(&app, a) != FighterState::Free {
+        // Neither a strike nor a skill gets her out of it.
+        tap(&mut app, a, 0.0, Buttons::LIGHT | Buttons::SKILL2);
+        blocked |= drain_hits(&mut app).iter().any(|h| h.blocked);
+        let over = blocked && state(&app, d) == FighterState::Guard;
+        open += u32::from(over && move_id(&app, a, &vex()) == "v_stab");
+        if move_id(&app, a, &vex()) != "v_stab" {
+            break;
+        }
+    }
+    assert!(blocked);
+    // Long enough for the slowest first strike of anybody.
+    assert!((14..20).contains(&open), "{open} ticks");
+}
+
 // ---- Combos that stay on the enemy, hits as wide as they look (#76) ----
 
 /// `degrees` to the side of +Z as seen from the origin, `metres` away.
@@ -3610,7 +4273,7 @@ fn combos_hold_with_your_own_aim() {
     let jump = (Buttons::JUMP, 1);
     let (s, v) = (robot(), vex());
     // On the ground first, then in the air. The number: degrees past them.
-    let routes: [(Route, f32); 19] = [
+    let routes: [(Route, f32); 26] = [
         (("Striker L L L L", s.clone(), vec![L, L, L, L]), 40.0),
         (("Striker L L R", s.clone(), vec![L, L, R]), 40.0),
         (
@@ -3661,7 +4324,23 @@ fn combos_hold_with_your_own_aim() {
             ("Vex L L R jump L L", v.clone(), vec![L, L, R, jump, L, L]),
             40.0,
         ),
-        // Three that carry you past the enemy when you aim past them, so the
+        // Out of her dash, which stops at the enemy of the combo.
+        (("Vex L L Q R", v.clone(), vec![L, L, Q, R]), 30.0),
+        (("Vex L R Q R", v.clone(), vec![L, R, Q, R]), 30.0),
+        (("Vex L R Q Q", v.clone(), vec![L, R, Q, Q]), 30.0),
+        (("Vex L R Q E", v.clone(), vec![L, R, Q, E]), 30.0),
+        (("Vex L R Q R(skill)", v.clone(), vec![L, R, Q, RS]), 30.0),
+        (
+            (
+                "Vex L R Q Q L L R R(skill)",
+                v.clone(),
+                vec![L, R, Q, Q, L, L, R, RS],
+            ),
+            30.0,
+        ),
+        (("Vex L L R Q Q", v.clone(), vec![L, L, R, Q, Q]), 25.0),
+        (("Vex L R Q F", v.clone(), vec![L, R, Q, F]), 20.0),
+        // Two that carry you past the enemy when you aim past them, so the
         // next hit comes from too far or with them behind you. Wider hits
         // don't change that.
         (
@@ -3672,7 +4351,6 @@ fn combos_hold_with_your_own_aim() {
             ),
             15.0,
         ),
-        (("Vex L L Q R", v.clone(), vec![L, L, Q, R]), 10.0),
         (
             ("Vex L L R R(skill) F", v.clone(), vec![L, L, R, RS, F]),
             5.0,

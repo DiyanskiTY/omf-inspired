@@ -38,7 +38,14 @@ type FocusData<'a> = (
 /// simply whoever of the combo is closest to the aim.
 pub(crate) fn follow_combo(
     mut q: Query<FocusData>,
-    everyone: Query<(&PlayerSlot, &Team, &Body, &FighterState, &ComboTaken)>,
+    everyone: Query<(
+        &PlayerSlot,
+        &Team,
+        &Body,
+        &FighterState,
+        &ComboTaken,
+        &Robot,
+    )>,
     rules: Res<MatchRules>,
     tick: Res<SimTick>,
 ) {
@@ -46,7 +53,7 @@ pub(crate) fn follow_combo(
     seen.sort_by_key(|s| *s.0);
 
     for (me, team, robot, body, state, input, last_hit, mut focus) in &mut q {
-        focus.way = None;
+        (focus.way, focus.touching) = (None, false);
         let aim = input.current.aim();
         // Degrees between the aim and somebody.
         let off_aim = |at: Vec3| {
@@ -54,7 +61,7 @@ pub(crate) fn follow_combo(
                 .map_or(0.0, |yaw| angle_diff(yaw, aim).abs().to_degrees())
         };
         // Enemies who can't act and have been hit by this fighter in this combo.
-        let comboed = |(_, _, _, s, combo): &(_, _, _, &FighterState, &ComboTaken)| {
+        let comboed = |(_, _, _, s, combo, _): &(_, _, _, &FighterState, &ComboTaken, _)| {
             matches!(
                 s,
                 FighterState::HitStun { .. }
@@ -69,11 +76,6 @@ pub(crate) fn follow_combo(
                     .then(a.0.cmp(b.0))
             })
         };
-        if !focus.on {
-            focus.target = closest_to_aim().map(|t| *t.0);
-            continue;
-        }
-
         let just_hit = last_hit.0.is_some_and(|(_, when)| when + 1 == tick.0);
         if just_hit {
             focus.aim_at_hit = aim;
@@ -115,6 +117,9 @@ pub(crate) fn follow_combo(
         } else if target.is_none() && just_hit {
             target = closest_to_aim();
         }
+        if !focus.on {
+            target = closest_to_aim();
+        }
         focus.target = target.map(|t| *t.0);
         focus.way = target.map(|t| {
             let d = t.2.position - body.position;
@@ -125,10 +130,14 @@ pub(crate) fn follow_combo(
             } else {
                 d.x.atan2(d.z)
             };
+            focus.touching = distance <= robot.0.radius + t.5.0.radius + TOUCH;
             (yaw, distance)
         });
     }
 }
+
+/// Fighters this close (m) touch each other.
+const TOUCH: f32 = 0.1;
 
 type ActData<'a> = (
     &'a PlayerSlot,
@@ -457,11 +466,10 @@ pub(crate) fn act(
                            state: &mut FighterState|
          -> (Option<usize>, bool) {
             input.consume(SKILL_BUTTONS[i]);
-            let finisher = meters.overdrive > 0 && robot.has_overdrive_finisher(i);
-            if meters.cooldowns[i] > 0 && !finisher {
+            let Some(found) = meters.skill(robot, i, air, false) else {
                 return (None, false);
-            }
-            if !finisher && robot.has_held_skill(i) {
+            };
+            if robot.has_held_skill(i) && !robot.moves[found].skips_cooldown() {
                 *state = FighterState::SkillCharging {
                     skill: i as u8,
                     ticks: 0,
@@ -469,10 +477,7 @@ pub(crate) fn act(
                 };
                 (None, false)
             } else {
-                let found = robot.find_skill_in(i, air, false, meters.overdrive > 0);
-                // Moves that cost stamina need enough of it.
-                let found = found.filter(|&m| meters.stamina >= robot.moves[m].stamina_cost);
-                (found, perfect_press)
+                (Some(found), perfect_press)
             }
         };
 
@@ -538,7 +543,7 @@ pub(crate) fn act(
                 let i = skill as usize;
                 let release = !input.held(SKILL_BUTTONS[i]);
                 if release || ticks >= robot.skill_hold_ticks {
-                    start = robot.find_skill(i, air, !release);
+                    start = meters.skill(robot, i, air, !release);
                     perfect = p;
                     chained = p;
                     if start.is_none() {
@@ -572,7 +577,8 @@ pub(crate) fn act(
                     current.in_recovery(frame)
                 };
                 let skill_cancel = if is_skill {
-                    current.cancel_into_skills && connected && current.in_recovery(frame)
+                    (current.cancel_into_skills && connected || current.flow_skills)
+                        && current.in_recovery(frame)
                 } else {
                     match current.skill_cancel {
                         crate::SkillCancel::Always => late,
@@ -713,12 +719,12 @@ pub(crate) fn act(
             if !body.grounded && mv.hangs(1, suspended) {
                 body.velocity.y = body.velocity.y.min(0.0);
             }
-            if let Some(i) = mv.input.skill_index()
-                && !mv.overdrive_finisher
-            {
-                meters.cooldowns[i] = mv.cooldown;
+            if let Some(i) = mv.input.skill_index() {
+                meters.light(robot, i, mv);
+                // One that works on cooldown starts it anew.
+                meters.cooldowns[i] = meters.cooldowns[i].max(mv.cooldown);
                 // A skill used in the air also uses up the jump's air attack.
-                if !body.grounded {
+                if !body.grounded && !mv.overdrive_finisher {
                     body.air_suspend_used = true;
                 }
             }
@@ -946,6 +952,9 @@ pub(crate) fn integrate(
                 let lunging = frame <= mv.startup + mv.active;
                 let speed = match mv.active_lunge {
                     Some(v) if mv.is_active(frame) => v,
+                    // Into the enemy of the combo: a dash ends there instead
+                    // of sliding off them, or the next hit would go past.
+                    _ if mv.dash && focus.blocks(body.facing, rules.dash_stops) => 0.0,
                     _ => mv.lunge,
                 };
                 if body.grounded {
@@ -1284,6 +1293,7 @@ pub(crate) fn regen_meters(
             };
         }
         m.overdrive = m.overdrive.saturating_sub(1);
+        m.glow = m.glow.saturating_sub(1);
         if m.stamina_delay > 0 {
             m.stamina_delay -= 1;
             continue;

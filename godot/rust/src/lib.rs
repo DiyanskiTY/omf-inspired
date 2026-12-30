@@ -289,6 +289,15 @@ impl SimHost {
             d.set("overdrive", meters.overdrive as i64);
             let cooldowns: PackedInt32Array = meters.cooldowns.iter().map(|c| *c as i32).collect();
             d.set("cooldowns", &cooldowns);
+            d.set("glow", meters.glow as i64);
+            // 1 for each key that gives a special version of its skill now.
+            let empowered: PackedInt32Array = (0..4)
+                .map(|i| {
+                    let found = meters.skill(robot, i, !body.grounded, false);
+                    found.is_some_and(|m| robot.moves[m].is_special()) as i32
+                })
+                .collect();
+            d.set("empowered", &empowered);
             d.set("combo_hits", combo.hits as i64);
             d.set("combo_damage", combo.damage as i64);
             // Who their own combo is on, -1 = nobody.
@@ -520,7 +529,7 @@ impl SimHost {
             d.set("skill", m.input.skill_index().is_some());
             d.set("air", m.air);
             d.set("held", m.held);
-            d.set("again", m.overdrive_finisher);
+            d.set("again", m.skips_cooldown());
             d.set(
                 "damage",
                 content.rules.move_damage(robot.archetype, m) as i64,

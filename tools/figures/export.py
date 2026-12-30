@@ -73,7 +73,7 @@ ROLLS = ("floor_roll", "floor_roll_front")
 ON_THE_FLOOR = ("land", "dodge", "dodge_back", "knockdown", "knocked_out", "get_up", *ROLLS)
 # The arm that lights up while a fighter charges, from the hand up: the shaders light these one after the other.
 # 1 to 3 is the right arm, 4 to 6 the left one, which only burns together with it.
-LIGHTS_UP = {"vex": {bone + side: zone + left for side, left in ((".R", 0), (".L", 3)) for bone, zone in (("tips", 1), ("fingers", 1), ("forearm", 2), ("upper_arm", 3))}}
+LIGHTS_UP = {"vex": {bone + side: zone + left for side, left in ((".R", 0), (".L", 3)) for bone, zone in (("tips", 1), ("fingers", 1), ("wrist", 2), ("forearm", 2), ("upper_arm", 3))}}
 ZONE = 128  # added to a solid's paint code for each of them; codes themselves stay below it
 NOT_BODY = ("sheath", "brass", "wrap", "blade", "cloth", "sash", "hair", "lining", "hat", "hatedge")
 
@@ -95,6 +95,8 @@ def bones(kind, q):
         out["shoulder." + s] = ("chest", _m(turned["shoulder"], J[s + "S"]))
         out["upper_arm." + s] = ("chest", _m(turned["upper_arm"], J[s + "S"]))
         out["forearm." + s] = ("upper_arm." + s, _m(turned["forearm"], J[s + "E"]))
+        if "wrist" in turned:
+            out["wrist." + s] = ("forearm." + s, _m(turned["wrist"], J[s + "E"]))
     for name, (parent, R, at_) in LOOK[kind].carried(q, J).items():
         out[name] = (parent, _m(R, at_))
     return out
@@ -311,7 +313,8 @@ def trails(kind):
     Also where a ring of light opens (`rings`, a number behind the place makes it larger or smaller), the ticks in which the lights
     burn (`burns`), until when the arm that was charged stays lit (`arm`), from when to when light runs up both arms and until
     when it stays (`arms`), the ticks in which the glow of Overdrive goes out (`fades`), and
-    from which tick on her hair glows (`kindles`). `blunt`: a limb strikes, not a blade."""
+    from which tick on her hair glows (`kindles`). `blunt`: a limb strikes, not a blade. `apart`: metres between two blades that
+    strike together."""
     out = {}
     for name, m in MVS[kind].items():
         if kind != "striker" and not m.get("trail") and not m.get("strikes"):
@@ -334,6 +337,9 @@ def trails(kind):
         out["move_" + name] = {"span": span, "cuts": cuts}
         if kind != "striker" and at(m, found[0][0] if found else 0.0).get("blade", 0) < 0.5:
             out["move_" + name]["blunt"] = True
+        if "edge" in m and len(m["strikes"]) == 2:
+            q = at(m, m["n"][0] + 1)
+            out["move_" + name]["apart"] = round(float(np.linalg.norm(np.subtract(q["RH"], q["LH"]))), 3)
         if "rings" in m:
             out["move_" + name]["rings"] = [[tick, *(round(float(x), 3) for x in TO_GLTF @ v(*place)), *size] for tick, place, *size in m["rings"]]
         if "burns" in m:
@@ -417,7 +423,8 @@ def export(kind):
     all_clips = clips(kind)
     # A ball in a joint could hang on either bone. Without the rolls it stays on the one it always had, and so do the lights.
     everything = [(q, t) for name, (_, f) in all_clips.items() if name not in ROLLS for _, q, t in f]
-    rig = Rig(kind, everything[:: max(1, len(everything) // 60)])
+    turned = [(q, t) for q, t in everything if abs(q.get("Rw", 0)) > 60][::6]  # what turns with a wrist only shows there
+    rig = Rig(kind, everything[:: max(1, len(everything) // 60)] + turned)
     rest_q, rest_t = all_clips["idle"][1][0][1:]
     pose, P, N, UV, UV2, C, holds, weights, I = mesh(rig, rest_q, rest_t)
     names = list(pose)

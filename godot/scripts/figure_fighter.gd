@@ -61,8 +61,6 @@ const ARM_LETS_GO := 0.2
 const POWER_BURNS := 0.6
 const POWER_COMES := 0.25
 const POWER_ENDS := 40.0
-## How long her hair still glows after a skill, in ticks. Only looks: the rules know nothing about it.
-const EMBERS_STAY := 240.0
 ## A dodge going further away from the aim than this (cosine) glides back facing the enemy.
 const BACK := -0.5
 ## Moves and states that leave fading copies behind, and ticks between two copies.
@@ -121,7 +119,8 @@ var _both_arms := false
 ## Ticks of Overdrive left in the rules, and how much of its glow is on: 0 to 1.
 var _overdrive := 0
 var _power := 0.0
-## Ticks for which her hair still glows after a skill, and how much it does now.
+## Ticks for which her hair still glows after a skill: in the rules, as drawn, and how much it does now.
+var _lit := 0.0
 var _embers := 0.0
 var _ember_glow := 0.0
 ## Left over from a sudden turn (a fall, a dodge); fades out.
@@ -204,6 +203,7 @@ func on_tick(f: Dictionary) -> void:
 	_prev_clip = clip
 	_ghosts.on_tick()
 	_overdrive = f.get("overdrive", 0)
+	_lit = f.get("glow", 0)
 	var leaves: bool = _state == "attack" and _overdrive > 0 or (f.move if _state == "attack" else _state) in GHOSTLY
 	if leaves and not f.frozen and _strikes(f) and roundi(_ticks) % GHOST_EVERY == 0:
 		_ghosts.leave()
@@ -481,6 +481,11 @@ func is_blunt() -> bool:
 	return _info.trails.get(clip, {}).get("blunt", false)
 
 
+## Metres between two blades that strike together, 0 for a single one.
+func blades_apart() -> float:
+	return _info.trails.get(clip, {}).get("apart", 0.0)
+
+
 ## The streak the blade leaves over its last few ticks, and the wide faint arc that stays behind it.
 func _draw_trail() -> void:
 	_trail.clear_surfaces()
@@ -507,7 +512,8 @@ func _burn(ticks: Array) -> void:
 
 
 ## As long as Overdrive lasts her lights stay on and the tips of her hair glow. The strike that ends it takes them along.
-## Any other skill makes her hair glow too, for a few seconds. The lights and the copies stay the sign of Overdrive.
+## Any other skill makes her hair glow too, as long as the rules say: the next skill is an empowered one, and that puts it out.
+## In the rules it glows from the press, here from the moment her strike lands. The lights and the copies stay the sign of Overdrive.
 func _glow(delta: float) -> void:
 	var path: Dictionary = _info.trails.get(clip, {})
 	var out: Array = path.get("fades", [])
@@ -515,12 +521,7 @@ func _glow(delta: float) -> void:
 		_power = move_toward(_power, clampf(_overdrive / POWER_ENDS, 0.0, 1.0), delta / POWER_COMES)
 	else:
 		_power = clampf((out[1] - shown_ticks) / (out[1] - out[0]), 0.0, 1.0)
-	if _power >= 1.0:
-		_embers = 0.0
-	elif _overdrive == 0 and shown_ticks >= path.get("kindles", INF):
-		_embers = EMBERS_STAY
-	else:
-		_embers = maxf(_embers - delta * 60.0, 0.0)
+	_embers = _lit if shown_ticks >= path.get("kindles", 0.0) else minf(_embers, _lit)
 	_ember_glow = move_toward(_ember_glow, minf(_embers / POWER_ENDS, 1.0), delta / POWER_COMES)
 	_skin.set_shader_parameter("power", maxf(_power, _ember_glow))
 

@@ -87,6 +87,10 @@ MatchRules(
     combo_switch_turn: 30.0,
     combo_switch_aim: 20.0,
     combo_switch_range: 4.0,
+    // Dashing into the enemy of your combo (Vex's Q) stops in front of them
+    // instead of sliding round them, with T on or off. More than this many
+    // degrees to their side it goes past, as it does outside a combo. TODO(tune)
+    dash_stops: 60.0,
 
     // ---- Defence ----
     // Burst: press guard while being comboed (3+ hits taken), 50 stamina,

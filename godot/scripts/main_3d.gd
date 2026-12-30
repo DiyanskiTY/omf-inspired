@@ -165,11 +165,12 @@ func _show_hit(event: Dictionary) -> void:
 	var attacker := _views[event.attacker]
 	var way: Vector3 = attacker.cut_way() if attacker is FigureFighter else Vector3.ZERO
 	var blunt: bool = attacker is FigureFighter and attacker.is_blunt()
+	var apart: float = attacker.blades_apart() if attacker is FigureFighter else 0.0
 	var cut := way
-	if way.is_zero_approx(): # a fist or a flying blade: straight on
+	if way.is_zero_approx() or apart > 0.0: # a fist, two blades or a flying one: straight on
 		way = (fighters[event.defender].position - fighters[event.attacker].position).normalized()
-		cut = way if blunt else way.cross(Vector3.UP).normalized() # it flies flat and cuts from side to side
-	_effects.add_hit(event, cut, blunt, fighters[event.attacker], fighters[event.defender])
+		cut = way if blunt or apart > 0.0 else way.cross(Vector3.UP).normalized() # it flies flat and cuts from side to side
+	_effects.add_hit(event, cut, blunt, fighters[event.attacker], fighters[event.defender], apart)
 	if _views[event.defender] is FigureFighter:
 		_views[event.defender].feel_blow(fighters[event.attacker], fighters[event.defender], way)
 	if not event.blocked:

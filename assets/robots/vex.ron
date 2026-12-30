@@ -16,12 +16,14 @@
 // Skills: Q Phase Step (dash, SP), E Pulse Palm (breaks armour), R Arm Blade
 // (advancing slash, also in the air), F Overdrive (opening strike + 8 s
 // power-up; F again for the Overdrive finisher). Only L, L L (and the knee,
-// body blow) cancel into skills, and only when they hit.
+// body blow) cancel into skills, and only when they hit; Q always does.
+// Glow: every skill lights her hair, and while it glows the next one is
+// empowered. Q again after Q: Twin Blades (the stab).
 //
 // Routes it is built around (tested in crates/sim/tests/sim.rs):
 //   A. L L L                       B. L L R, R(skill)
 //   C. perfect dodge, L, E, R      D. L L, Q + direction, R
-//   E. L L R, R(skill), F
+//   E. L L R, R(skill), F           F. L R, Q, Q, L L R, R(skill)
 RobotDef(
     id: "vex",
     name: "Vex",
@@ -50,6 +52,9 @@ RobotDef(
     dodge: DodgeDef(speed: 15.0, ticks: 15, invuln_until: 9, recovery: 8, stamina_cost: 20, perfect_refund: 10.0),
     // Overdrive (F): recovery 1.5x as fast, dodge 30% faster at half cost.
     overdrive: Some(OverdriveDef(fast_recovery_every: 2, dodge_speed: 1.3, dodge_cost: 0.5)),
+    // After every skill her hair glows for 4 s: the next one is empowered if
+    // it has such a version, and that puts the glow out. TODO(tune)
+    glow_ticks: 240,
     guard: GuardDef(walk_speed: 0.0, arc_degrees: 70.0, stamina_per_damage: 0.05, broken_ticks: 50),
     knockdown_ticks: 50,
     launch_knockdown_ticks: 30,
@@ -198,17 +203,32 @@ RobotDef(
         ),
         // ---- Skills ----
         // Q Phase Step: dash along the movement keys (straight ahead with
-        // none), invulnerable frames 1-9, 20 SP; flows into L or R.
+        // none), invulnerable frames 1-9, 20 SP; flows into L or R and into
+        // every skill.
         MoveDef(
             id: "v_phase", input: Skill1, no_hit: true, dash: true, track_aim: false,
-            name: "Phase Step", about: "Dash where you walk, safe at the start. Goes into light or heavy.",
+            name: "Phase Step", about: "Dash where you walk, safe at the start. Goes into anything.",
             startup: 1, active: 12, recovery: 8,
             damage: 0, reaction: Stun,
             knockback: (forward: 0.0, up: 0.0), lunge: 14.0,
-            invuln: 9, stamina_cost: 20.0, flow_normals: true,
+            invuln: 9, stamina_cost: 20.0, flow_normals: true, flow_skills: true,
             cooldown: 300,
             hitbox: (forward: 0.0, up: 0.0, radius: 0.0),
             limb: LeftLeg, swing: Thrust,
+        ),
+        // Q again while her hair glows from it: both blades into the stomach.
+        // One for each dash; flows into L or R when it hits. The cooldown of Q
+        // starts anew, or the dash would be back for a second time in the
+        // longest combos. TODO(tune)
+        MoveDef(
+            id: "v_stab", input: Skill1, empowered: Again,
+            name: "Twin Blades", about: "Both blades into the stomach. A hit goes into light or heavy.",
+            startup: 9, active: 4, recovery: 24,
+            damage: 220, reaction: Stun, hitstun: 36, blockstun: 12,
+            knockback: (forward: 1.5, up: 0.0), lunge: 5.0, active_lunge: Some(2.0),
+            cooldown: 300,
+            hitbox: (forward: 1.35, up: 1.1, radius: 0.55, arc: 15),
+            limb: RightArm, swing: Thrust,
         ),
         // E Pulse Palm: short reach, hits through super armour, long stagger;
         // flows into L or R when it connects.

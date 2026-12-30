@@ -25,7 +25,7 @@ const BRUSH := 4 # ticks in a row the sword or an arm may pass through its brim
 const HER_STRIKES := {"v_jab": "fingers.L", "v_elbow": "forearm.R", "v_kick": "foot.R", "v_heel": "foot.R",
 	"v_body": "fingers.R", "v_knee": "shin.R", "v_heavy": "forearm.R", "v_heavy2": "fingers.R", "v_reach": "fingers.R",
 	"v_air1": "fingers.L", "v_air2": "fingers.R", "v_axe": "foot.R", "v_axe_a": "foot.R",
-	"v_palm": "fingers.R", "v_blade": "blade.2", "v_blade_air": "blade.2", "v_overdrive": "fingers.R", "v_od_finisher": "foot.R"}
+	"v_stab": "blade.2", "v_palm": "fingers.R", "v_blade": "blade.2", "v_blade_air": "blade.2", "v_overdrive": "fingers.R", "v_od_finisher": "foot.R"}
 const CAMERA := Vector3(-0.5, 5.9, -6.93) # scripts/chase_camera.gd: 8 m back, 30 degrees down, half a metre to her right
 const SILK := 0.08 # metres round one strip of her sash and panels that count as covered: half its width and some swing
 const KNEE_BACK := 30.0 # degrees
@@ -43,7 +43,7 @@ const HER_DETOUR := 0.35 # metres a limb may go on top of the straight way back 
 
 ## The moves that cut with a blade; what R of Striker sends off flies on its own.
 const FLYING := ["sonic_blade", "sonic_blade_charged", "sonic_blade_air"]
-const HER_BLADE := ["v_blade", "v_blade_air"]
+const HER_BLADE := ["v_blade", "v_blade_air", "v_stab"]
 const NEXT_TO := 1.5 # metres to an enemy in reach
 const SIDES := 75 # degrees to each side the owner looks at: further round only the spins have to hit
 const CHEST := 0.35 # metres round the middle of an enemy that are clearly body
@@ -88,6 +88,7 @@ func _run() -> void:
 			_strikes_end_on_the_floor(robot, v, f)
 			_wears_the_hat(robot, v, f)
 			_dashes(robot, v, f)
+			_arms_trail(robot, v, f)
 			_coat_gives_way(robot, v, f)
 		else:
 			_springs_to_her_feet(robot, v, f)
@@ -100,6 +101,7 @@ func _run() -> void:
 			_turns_over(robot, v, f)
 			_slips_past(robot, v, f)
 			_blade_comes_and_goes(robot, v, f)
+			_stabs_with_both(robot, v, f)
 			_ends_on_one_knee(robot, v, f)
 			_swipes_across(robot, v, f)
 			await _overdrive_shows(robot, v, f)
@@ -1013,6 +1015,51 @@ func _dashes(robot: String, v: FigureFighter, f: Dictionary) -> void:
 			lowest > -0.03 and highest < 1.3 and upright > 0.1 and off < 0.01 and rest < 0.2)
 
 
+## Shift: his arms trail behind him until he has nearly stopped, elbows no higher than the shoulders. The right one goes back
+## and not out to the side, and holds the sword turned round, blade up behind his back. Neither arm breaks: seen from his chest
+## a forearm never folds backwards and no upper arm goes further back than a shoulder lets it (owner's word, DECISIONS #84 to #86).
+func _arms_trail(robot: String, v: FigureFighter, f: Dictionary) -> void:
+	for way: String in ["forward", "back"]:
+		f.velocity = Vector3.ZERO
+		_pose(v, f, "free")
+		var ahead := [-INF, ""] # hand before shoulder
+		var high := [-INF, ""] # elbow over shoulder
+		var out := [-INF, ""] # sword hand further to his right than the shoulder
+		var blade := [-INF, ""] # how far the sword is from pointing straight up, in degrees
+		var ahead_tip := [-INF, ""] # its tip before the head
+		var folds := [-INF, ""] # forearm folding backwards, 1 is straight back
+		var behind := [-INF, ""] # upper arm behind the chest, in degrees
+		var pierced := 0
+		for tick in 24:
+			f.velocity = Vector3(0, 0, 16.0 if way == "forward" else -16.0) if tick < 16 else Vector3.ZERO
+			_pose(v, f, "dodge")
+			pierced += int(_through_the_hat(v))
+			var front := _bone(v, "chest").basis.y.normalized()
+			for side: String in ["R", "L"]:
+				var elbow := _bone(v, "forearm." + side).origin
+				var upper := (elbow - _bone(v, "upper_arm." + side).origin).normalized()
+				var fold := (_hand(v, side) - elbow).slide(upper).normalized()
+				_note(folds, -fold.dot(front), "%s, tick %d" % [side, tick])
+				_note(behind, rad_to_deg(asin(-upper.dot(front))), "%s, tick %d" % [side, tick])
+			if tick < 3 or tick > 18:
+				continue
+			for side: String in ["R", "L"]:
+				var shoulder := _bone(v, "upper_arm." + side).origin
+				_note(ahead, _hand(v, side).z - shoulder.z, "%s, tick %d" % [side, tick])
+				_note(high, _bone(v, "forearm." + side).origin.y - shoulder.y, "%s, tick %d" % [side, tick])
+			if tick < 5 or tick > 15:
+				continue
+			var sword := _bone(v, "sword")
+			_note(out, _bone(v, "upper_arm.R").origin.x - _hand(v, "R").x, "tick %d" % tick)
+			_note(blade, rad_to_deg(sword.basis.z.angle_to(Vector3.UP)), "tick %d" % tick)
+			_note(ahead_tip, (sword * Vector3(0, 0, BLADE)).z - _bone(v, "head").origin.z, "tick %d" % tick)
+		check("%s: in the dash %s both hands stay behind his shoulders (%.2f m, %s), elbows at most %.2f m over them (%s)" % [robot, way, ahead[0], ahead[1], high[0], high[1]], ahead[0] < 0.0 and high[0] < 0.08)
+		check("%s: in the dash %s no elbow bends the wrong way (%.2f, %s) and no upper arm goes too far back (%.0f degrees, %s)" % [robot, way, folds[0], folds[1], behind[0], behind[1]],
+			folds[0] < 0.3 and behind[0] < 60.0)
+		check("%s: in the dash %s the sword hand is at most %.2f m out to the side (%s), the blade is up behind his back (%.0f degrees from upright, %s, its tip %.2f m before his head, %s) and not through his hat (%d ticks)" % [robot, way, out[0], out[1], blade[0], blade[1], ahead_tip[0], ahead_tip[1], pierced],
+			out[0] < 0.15 and blade[0] < 50.0 and ahead_tip[0] < 0.0 and pierced == 0)
+
+
 ## Vex stands with open hands, the left one ahead of her and out to the side, so it shows from behind.
 func _hands_are_ready(robot: String, v: FigureFighter, f: Dictionary) -> void:
 	f.velocity = Vector3.ZERO
@@ -1080,23 +1127,55 @@ func _slips_past(robot: String, v: FigureFighter, f: Dictionary) -> void:
 		absf(absf(round) - TAU) < 0.1 and fastest < 51.0 and highest < 1.25 and lowest > 0.0 and flips < ELBOW_SNAP)
 
 
-## The blade is out on every tick on which it can hit, back inside when the move ends, and never seen in anything else.
+## Each blade is out on every tick on which it can hit, back inside when the move ends, and never seen in anything else.
 func _blade_comes_and_goes(robot: String, v: FigureFighter, f: Dictionary) -> void:
-	var out := func() -> float: return _bone(v, "blade.3").origin.distance_to(_bone(v, "forearm.R").origin)
-	for i in 40: _pose(v, f, "free")
-	var inside: float = out.call()
-	var short := 9.0
-	var elsewhere: Array[String] = []
-	for id: String in _timing:
-		var bladed := id in ["v_blade", "v_blade_air"]
-		for frame in range(1, _timing[id][2] + 1):
-			_pose(v, f, "attack", id, frame)
-			var now: float = out.call() - inside
-			if bladed and frame > _timing[id][0] and frame <= _timing[id][0] + _timing[id][1]:
-				short = minf(short, now)
-			elif now > 0.02 and (not bladed or frame == _timing[id][2]) and id not in elsewhere:
-				elsewhere.append(id)
-	check("%s: her blade is %.2f m out while R hits, on the ground and in the air, and inside her arm otherwise %s" % [robot, short, elsewhere], short > 0.3 and elsewhere.is_empty())
+	for blade: Array in [["blade.3", "forearm.R", HER_BLADE], ["left_blade.3", "forearm.L", ["v_stab"]]]:
+		var out := func() -> float: return _bone(v, blade[0]).origin.distance_to(_bone(v, blade[1]).origin)
+		for i in 40: _pose(v, f, "free")
+		var inside: float = out.call()
+		var short := 9.0
+		var elsewhere: Array[String] = []
+		for id: String in _timing:
+			var bladed: bool = id in blade[2]
+			for frame in range(1, _timing[id][2] + 1):
+				_pose(v, f, "attack", id, frame)
+				var now: float = out.call() - inside
+				if bladed and frame > _timing[id][0] and frame <= _timing[id][0] + _timing[id][1]:
+					short = minf(short, now)
+				elif now > 0.02 and (not bladed or frame == _timing[id][2]) and id not in elsewhere:
+					elsewhere.append(id)
+		check("%s: %s is %.2f m out while %s can hit, and inside her arm otherwise %s" % [robot, blade[0], short, blade[2], elsewhere], short > 0.3 and elsewhere.is_empty())
+
+
+## Q again: both blades go straight in at the height of a stomach, side by side, on every tick that hits. The fists are
+## closed and turned to the sky, her hips are low, and at the end the forearms are turned back.
+func _stabs_with_both(robot: String, v: FigureFighter, f: Dictionary) -> void:
+	var aside := 0.0
+	var apart := Vector2(9, 0)
+	var height := Vector2(9, 0)
+	var palms := 1.0
+	var open := -1.0
+	var hips := 0.0
+	var first: int = _timing.v_stab[0] + 1
+	for frame in range(1, _timing.v_stab[2] + 1):
+		_pose(v, f, "attack", "v_stab", frame)
+		if frame < first or frame >= first + _timing.v_stab[1]:
+			continue
+		var tips: Array[Vector3] = []
+		for arm: Array in [["blade.3", "R"], ["left_blade.3", "L"]]:
+			var tip := _bone(v, arm[0]).origin
+			var points := (tip - _bone(v, "forearm." + arm[1]).origin).normalized()
+			aside = maxf(aside, rad_to_deg(points.angle_to(Vector3.BACK)))
+			palms = minf(palms, -_bone(v, "wrist." + arm[1]).basis.y.normalized().y)
+			open = maxf(open, _open(v, arm[1]))
+			height = Vector2(minf(height.x, tip.y), maxf(height.y, tip.y))
+			tips.append(tip)
+		apart = Vector2(minf(apart.x, tips[0].distance_to(tips[1])), maxf(apart.y, tips[0].distance_to(tips[1])))
+		hips = maxf(hips, _bone(v, "pelvis").origin.y)
+	var turned := maxf(_bone(v, "wrist.R").basis.get_rotation_quaternion().angle_to(_bone(v, "forearm.R").basis.get_rotation_quaternion()),
+		_bone(v, "wrist.L").basis.get_rotation_quaternion().angle_to(_bone(v, "forearm.L").basis.get_rotation_quaternion()))
+	check("%s: Q again drives both blades straight ahead (at most %.0f degrees aside), %.2f to %.2f m high and %.2f to %.2f m apart, fists closed (%.1f) and turned to the sky (%.2f), hips at %.2f m; then her arms turn back (%.0f degrees left)" % [robot, aside, height.x, height.y, apart.x, apart.y, open, palms, hips, rad_to_deg(turned)],
+		aside < 25.0 and height.x > 0.85 and height.y < 1.2 and apart.x > 0.3 and apart.y < 0.5 and open < -0.8 and palms > 0.75 and hips < 0.55 and turned < 0.05)
 
 
 ## R, on the ground and in the air: one wide level swipe from her right to her left. She twists into it but never turns away.
@@ -1214,27 +1293,41 @@ func _overdrive_shows(robot: String, v: FigureFighter, f: Dictionary) -> void:
 	f.erase("overdrive")
 
 
-## Every skill makes her hair glow for a few seconds, but not her lights: those are for Overdrive and armour. A plain strike
-## doesn't, and nothing is left of it once Overdrive has been on.
+## Every skill makes her hair glow as long as the rules say, but not her lights: those are for Overdrive and armour. A plain
+## strike doesn't, and the skill that is empowered by it puts it out.
 func _hair_glows_after_a_skill(robot: String, v: FigureFighter, f: Dictionary) -> void:
+	var stays := int(_rules(robot).get_slice("glow_ticks: ", 1).get_slice(",", 0))
 	var glow := func() -> float: return v._skin.get_shader_parameter("power")
+	f.glow = 0
+	var go := func(state: String, id := "", frame := 0) -> void:
+		f.glow = maxi(f.glow - 1, 0)
+		if frame == 1 and id != "v_jab": # as the rules do it
+			f.glow = 0 if id in ["v_stab", "v_od_finisher"] else stays
+		_go(v, f, state, id, frame)
 	var use := func(id: String, after: int) -> void:
 		for frame in range(1, _timing[id][2] + 1):
-			_go(v, f, "attack", id, frame)
+			go.call("attack", id, frame)
 		for tick in after:
-			_go(v, f, "free")
+			go.call("free")
 	var wrong: Array[String] = []
 	for id: String in ["v_phase", "v_palm", "v_blade", "v_blade_air"]:
-		for tick in 300: _go(v, f, "free")
+		for tick in 300: go.call("free")
 		var before: float = glow.call()
-		use.call(id, 180)
+		use.call(id, stays - 60 - _timing[id][2])
 		var burning: float = glow.call()
 		var lights: float = v._skin.get_shader_parameter("burn")
-		for tick in 80: _go(v, f, "free")
+		for tick in 65: go.call("free")
 		if before != 0.0 or burning != 1.0 or lights != 0.0 or glow.call() != 0.0:
 			wrong.append("%s %.2f %.2f %.2f %.2f" % [id, before, burning, lights, glow.call()])
 	use.call("v_jab", 5)
-	check("%s: after Q, E, R and R in the air her hair glows for 3 seconds and is dark after 4.4, her lights stay off %s; after L it stays dark" % [robot, wrong], wrong.is_empty() and glow.call() == 0.0)
+	check("%s: after Q, E, R and R in the air her hair glows as long as in the rules (%d ticks), her lights stay off %s; after L it stays dark" % [robot, stays, wrong],
+		stays > 0 and wrong.is_empty() and glow.call() == 0.0)
+	use.call("v_phase", 0)
+	var lit: float = glow.call()
+	for frame in range(1, _timing.v_stab[0] + 1):
+		go.call("attack", "v_stab", frame)
+	check("%s: Q again takes the glow out of her hair (%.2f before, %.2f as the blades go in)" % [robot, lit, glow.call()], lit > 0.8 and glow.call() < 0.3)
+	use.call("v_stab", 0)
 	use.call("v_palm", 0)
 	f.overdrive = 300
 	use.call("v_palm", 30)
@@ -1242,6 +1335,7 @@ func _hair_glows_after_a_skill(robot: String, v: FigureFighter, f: Dictionary) -
 	use.call("v_od_finisher", 0)
 	check("%s: after F again her hair is dark, also with a skill before it (%.2f)" % [robot, glow.call()], glow.call() == 0.0)
 	f.erase("overdrive")
+	f.erase("glow")
 
 
 ## How open a hand is. 1: fingers straight on from the arm, -1: a fist.

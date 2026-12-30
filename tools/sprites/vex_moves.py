@@ -4,7 +4,8 @@ Poses at ticks, joined smoothly, as Striker's are (striker_moves.py). Drawn here
 its landing, both dodges, the leap after a launch and her strikes on the ground and in the air. Her skills are in
 vex_skills.py, guard and reactions in vex_hurt.py.
 
-In a pose `Ro` and `Lo` open the hands: 0 a fist, 1 flat, above 2 the fingers bend back against the floor.
+In a pose `Ro` and `Lo` open the hands: 0 a fist, 1 flat, above 2 the fingers bend back against the floor. `Rw` and `Lw`
+turn the forearms: at 90 the fists face the sky.
 """
 
 from fx import CHEST, HIPS, TRAILING, at, through
@@ -21,7 +22,7 @@ def P(**k):
         **dict(
             wind=(0, -0.45, -0.05), drape=1, fan=0, **WAIST, pel=(0, -0.02, 0.86), py=0, pp=0, pr=0, cy=0, cp=0, cr=0, hp=0, hr=0,
             RH=(0.34, 0.10, 0.96), LH=(-0.30, 0.42, 1.14), RE=(0.7, -0.8, -0.3), LE=(-0.7, -0.4, -0.7), RF=(0.17, -0.38, 0), LF=(-0.13, 0.34, 0),
-            Rt=0, Lt=0, Rp=0, Lp=0, RK=(0.25, 1, 0.1), LK=(-0.25, 1, 0.1), Ro=0.8, Lo=0.8, blade=0, **UPRIGHT,
+            Rt=0, Lt=0, Rp=0, Lp=0, RK=(0.25, 1, 0.1), LK=(-0.25, 1, 0.1), Ro=0.8, Lo=0.8, Rw=0, Lw=0, blade=0, left_blade=0, flat=0, **UPRIGHT,
         ),
         **k,
     }  # fmt: skip

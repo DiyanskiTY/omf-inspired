@@ -72,14 +72,15 @@ Rushdown archetype. SP 100 (regen 25/s after 0.8 s); dodge and Q share it; a per
 | L L L R | v_heel | 10/5/24 | 200 | spinning heel kick, knockdown away |
 | air L L | v_air1/2 | 6/4/14 | 95/105 | juggle |
 | air R / air L R | v_axe(_a) | 9/4/18 | 160 | swinging kick, floor bounce |
-| Q | v_phase | 1/12/8 | — | dash toward WASD, invulnerable 1-9, 20 SP, flows into L/R; 5 s |
+| Q | v_phase | 1/12/8 | — | dash toward WASD, invulnerable 1-9, 20 SP, flows into L, R and every skill, hit or not; 5 s |
+| Q again while Q's glow lasts | v_stab | 9/4/24 | 220 | Twin Blades: both arm blades into the stomach, stun 36, flows into L/R on hit; no SP, starts Q's 5 s anew |
 | E | v_palm | 7/3/16 | 130 | Pulse Palm: hits through super armour, stun 36; 8 s |
 | R | v_blade | 8/5/22 | 170 | Arm Blade: advancing slash, cancels into a skill on hit; 10 s |
 | air R skill | v_blade_air | 7/5/18 | 170 | Arm Blade in the air: quicker, hangs for a moment; same cooldown |
 | F | v_overdrive | 10/6/22 | 200 | armoured strike + 8 s Overdrive (recovery x1.5 speed, dodge x1.3 speed at half cost); 45 s |
 | F in Overdrive | v_od_finisher | 8/5/26 | 320 | knockdown; ends Overdrive |
 
-Routes (tested): A. L L L · B. L L R, R(skill) · C. perfect dodge, L, E, R · D. L L, Q + direction, R · E. L L R, R(skill), F.
+Routes (tested): A. L L L · B. L L R, R(skill) · C. perfect dodge, L, E, R · D. L L, Q + direction, R · E. L L R, R(skill), F · F. L R, Q, Q, L L R, R(skill).
 
 ## Rules
 - Air: one air string per jump — L L, L R (cross slash), a single L or a single R. Air attacks follow the jump arc (normal gravity, no floating); hits ~22 frames apart. After it ends, no more air attacks until landing; you fall and continue the combo from the ground (or with skills). Never lifts the fighter.
@@ -89,6 +90,8 @@ Routes (tested): A. L L L · B. L L R, R(skill) · C. perfect dodge, L, E, R · 
 - Super armour (Striker's power attack, Vex's R) ignores stun hits but not launches/knockdowns.
 - Juggles (values in `assets/rules/combat.ron`): every hit on an airborne fighter counts as an air hit. Air hits lift 5 → 3.5 → 2.5 m/s, and launchers on an airborne fighter are capped to that lift. Each air hit adds 10% gravity. The 4th air hit ends the combo: forced hard knockdown, "COMBO END" on the HUD, no hits until they land and get up (invulnerable). The count resets only after they recover.
 - Skills: never count toward the air-hit limit, reset it when they hit an airborne fighter (so a full L L L L fits after a skill), can hit after COMBO END, and can cancel the recovery of any normal attack. A skill that hit can flow into a normal attack, and skills marked `cancel_into_skills` (Razor Spin) into another skill; a blocked one can do neither (#80). Cooldowns keep each skill to once per combo. No ultimate meter: F is a long cooldown.
+- **Glow (Vex, #83):** Q, E, R and F light her hair for 4 seconds, hit or miss. While it glows her next skill is the empowered one, and that puts the glow out; L and R leave it alone. Built so far: Q again after Q is Twin Blades, once for each dash. After E or R, Q is still the dash. E, R and F have no empowered version yet: they light the glow again. F again in Overdrive puts it out. In Overdrive every skill that has an empowered version is empowered.
+- **Q goes into anything (Vex, #83):** from its 14th tick into L, R or any skill, hit or not; pressed earlier it waits. Pushed towards the enemy of her combo (up to 60 degrees to their side, `dash_stops`) the dash ends in front of them instead of sliding round, with T on or off. Further to the side, or outside a combo, she slips past as before.
 - Tap/hold skills: a skill with a `held` variant waits up to `skill_hold_ticks` (12) — release = tap version, keep holding = hold version.
 - Iaido Rhythm (passive): on moves marked `iaido`, pressing the next attack within 6 ticks after the hit lands = PERFECT cancel, the next move skips 3 startup frames. No meter, no damage bonus.
 - Aerial pursuit: Shift after a move that launched someone (within 45 ticks, 9 m) dashes up next to them; you arrive with a fresh air string and a small hop (5 m/s up) whose arc the air string follows.

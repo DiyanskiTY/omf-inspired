@@ -315,9 +315,8 @@ fn fight(
     // Or slip past it, if a skill can (Phase Step), and strike from the side.
     if threatened
         && me.state == FighterState::Free
-        && let Some(i) = (0..SKILL_BUTTONS.len()).find(|i| {
-            skill_move(me, (*i, false)).is_some_and(|m| m.dash && m.invuln > 0 && ready(me, m, *i))
-        })
+        && let Some(i) = (0..SKILL_BUTTONS.len())
+            .find(|i| skill_move(me, (*i, false)).is_some_and(|m| m.dash && m.invuln > 0))
         && rng.below(100) < rules.skill_chance
     {
         let side = if rng.below(2) == 0 {
@@ -328,14 +327,16 @@ fn fight(
         return use_skill(bot, me, (i, false), flat + side, aim, rules, rng);
     }
 
-    // From a skill that hits into the next one.
+    // From a skill that hits into the next one, or from a dash at its end.
     if bot.skill_to_skill
         && let FighterState::Attack {
             move_index,
-            connected: true,
+            frame,
+            connected,
             ..
         } = me.state
-        && me.robot.moves[move_index as usize].cancel_into_skills
+        && let mv = &me.robot.moves[move_index as usize]
+        && (mv.cancel_into_skills && connected || mv.flow_skills && mv.in_recovery(frame + 1))
     {
         bot.skill_to_skill = false;
         if let Some(skill) = pick_skill(me, e, dist, None, rng) {
@@ -435,7 +436,7 @@ fn pick_skill(
         for held in [true, false] {
             let good = skill_move(me, (i, held)).is_some_and(|m| {
                 let wasted = opening.is_some() && m.projectile.is_some() && dist <= STRING_RANGE;
-                !wasted && ready(me, m, i) && reaches(m, dist - enemy.robot.radius)
+                !wasted && reaches(m, dist - enemy.robot.radius)
             });
             if good && (!held || opening == Some(true) && enemy.grounded) {
                 usable.push((i, held));
@@ -446,22 +447,14 @@ fn pick_skill(
     (!usable.is_empty()).then(|| usable[rng.below(usable.len() as u32) as usize])
 }
 
+/// The move this key gives now, if the bot wants it.
 fn skill_move(me: &Seen, (i, held): Skill) -> Option<&MoveDef> {
-    let found = me
-        .robot
-        .find_skill_in(i, !me.grounded, held, me.meters.overdrive > 0);
-    found.map(|m| &me.robot.moves[m])
-}
-
-fn ready(me: &Seen, mv: &MoveDef, i: usize) -> bool {
-    let waited = if mv.overdrive_finisher {
-        // It ends the overdrive, so the first half is for enjoying it.
-        let whole = me.robot.moves.iter().map(|m| m.overdrive).max();
-        me.meters.overdrive * 2 <= whole.unwrap_or(0)
-    } else {
-        me.meters.cooldowns[i] == 0
-    };
-    waited && me.meters.stamina >= mv.stamina_cost
+    let found = me.meters.skill(&me.robot, i, !me.grounded, held)?;
+    let mv = &me.robot.moves[found];
+    // The finisher ends the overdrive, so the first half is for enjoying it.
+    let whole = me.robot.moves.iter().map(|m| m.overdrive).max();
+    let early = me.meters.overdrive * 2 > whole.unwrap_or(0);
+    (!mv.overdrive_finisher || !early).then_some(mv)
 }
 
 /// `gap`: metres to the nearest side of the enemy.

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use crate::data::{MoveDef, RobotDef};
+use crate::data::{Empowered, MoveDef, RobotDef};
 use crate::input::{ControlInput, PlayerInput};
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -121,6 +121,10 @@ pub struct Meters {
     pub cooldowns: [u16; 4],
     /// Ticks of overdrive left (0 = not in overdrive).
     pub overdrive: u16,
+    /// Ticks the glow of the last skill still lasts (`RobotDef::glow_ticks`),
+    /// and which key (0..4) lit it.
+    pub glow: u16,
+    pub lit_by: u8,
 }
 
 impl Meters {
@@ -133,7 +137,39 @@ impl Meters {
             max_armor: robot.max_armor as f32,
             cooldowns: [0; 4],
             overdrive: 0,
+            glow: 0,
+            lit_by: 0,
         }
+    }
+
+    /// The move that skill key `i` (0..4) gives right now, tapped or `held`:
+    /// none while it is on cooldown or stamina is short. Overdrive and the
+    /// glow decide which version it is.
+    pub fn skill(&self, robot: &RobotDef, i: usize, air: bool, held: bool) -> Option<usize> {
+        let find = |version: fn(&MoveDef) -> bool| robot.find_skill(i, air, held, version);
+        let finisher = (self.overdrive > 0).then(|| find(|m| m.overdrive_finisher));
+        let lit = self.glow > 0 && self.lit_by as usize == i;
+        let again = lit.then(|| find(|m| m.empowered == Empowered::Again));
+        let ready = (self.cooldowns[i] == 0).then(|| {
+            let glows = self.glow > 0 || self.overdrive > 0;
+            let normal = find(|m| !m.is_special());
+            let empowered = find(|m| m.empowered == Empowered::Glowing).filter(|_| glows);
+            // A version made for the air (or the ground) goes first.
+            let fits = |m: &usize| robot.moves[*m].air == air;
+            let better = empowered.filter(|m| fits(m) || !normal.as_ref().is_some_and(fits));
+            better.or(normal)
+        });
+        finisher
+            .flatten()
+            .or(again.flatten())
+            .or(ready.flatten())
+            .filter(|m| self.stamina >= robot.moves[*m].stamina_cost)
+    }
+
+    /// A skill starts: the normal ones light the glow, the others use it up.
+    pub(crate) fn light(&mut self, robot: &RobotDef, i: usize, mv: &MoveDef) {
+        self.glow = if mv.is_special() { 0 } else { robot.glow_ticks };
+        self.lit_by = i as u8;
     }
 
     pub fn spend_stamina(&mut self, amount: f32, delay: u16) {
@@ -357,6 +393,8 @@ pub struct ComboFocus {
     pub(crate) aim_at_hit: f32,
     /// Direction and distance of the target this tick.
     pub(crate) way: Option<(f32, f32)>,
+    /// They stand close enough to touch.
+    pub(crate) touching: bool,
 }
 
 impl ComboFocus {
@@ -366,6 +404,7 @@ impl ComboFocus {
             target: None,
             aim_at_hit: 0.0,
             way: None,
+            touching: false,
         }
     }
 
@@ -373,9 +412,18 @@ impl ComboFocus {
     /// the player aims.
     pub(crate) fn aim(&self, input: &PlayerInput, reach: f32) -> f32 {
         match self.way {
-            Some((yaw, distance)) if distance <= reach => yaw,
+            Some((yaw, distance)) if self.on && distance <= reach => yaw,
             _ => input.aim(),
         }
+    }
+
+    /// The target is in the way of somebody who dashes there, up to this many
+    /// degrees to the side.
+    pub(crate) fn blocks(&self, yaw: f32, degrees: f32) -> bool {
+        self.touching
+            && self
+                .way
+                .is_some_and(|(to, _)| angle_diff(to, yaw).abs().to_degrees() <= degrees)
     }
 }
 

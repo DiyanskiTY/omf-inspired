@@ -8,7 +8,7 @@ between `startup` and `startup + active`. `cuts` are the ticks in which the blad
 stays, give the pose its own, or the elbow jumps to the other side of the arm.
 """
 
-from fx import through
+from fx import AHEAD, through
 from poses import S, in_sheath, sole, two
 from rig import COAT_OPENS, LEGS_FACE, np, nz, v
 from striker_look import HAT, MOUTH, SHEATH
@@ -730,36 +730,46 @@ def _blade_storm():
     return _move((12, 32, 40), keys, [(11.6, 14.6, 1.0), (15.6, 26.6), (27.2, 34.4), (35.4, 37.8), *streaks], span=5.0)
 
 
-# Shift: not a move of the rules' list, but drawn like one. 16 ticks of travel, 8 of braking.
+# Shift: not a move of the rules' list, but drawn like one. 16 ticks of travel, 8 of braking. Both hands trail loosely behind
+# him by the hips, the elbows a little bent, and the blade follows the arm (owner's word, DECISIONS #84).
+# Seen from the chest, no elbow bends backwards and no upper arm goes further back than a shoulder lets it. He straightens up
+# so fast as he brakes that hands left behind would break the arms, so in both dashes they go along with the body.
+ARMS_ALONG = {**AHEAD, **dict.fromkeys(("RH", "RE", "sw", "LH", "LE"), 1.2)}
+BEHIND = dict(RE=(0.4, -0.4, 0.9), LE=(-0.97, 0.22, -0.14))
+BRAKING = dict(RE=(-0.3, -0.9, 0.2), LE=(-0.7, 0.63, -0.34))
+
+
 def _dash():
-    """A long low dash the way he goes: a hard push-off, front knee bent, back leg stretched out, then a short skid."""
+    """A long low dash the way he goes: a hard push-off, the back leg stretched out, the front knee drives up and the leg
+    reaches for the landing, then a short skid. The sword arm goes straight back, the sword turned round in the hand: blade up
+    across his back."""
     fly = P(
-        pel=(0, 0.16, 0.48), py=-24, cy=-12, pp=46, cp=16, hp=-18, RF=(0.24, -0.82, 0.10), LF=(-0.12, 0.60, 0.02), Rt=-20, Lt=0, Rp=-62,
-        RH=(0.64, -0.36, 0.90), sw=(0.66, -0.75, 0.04), LH=(-0.58, -0.30, 1.04), LE=(-0.7, -0.4, 0.4), wind=(0, -1.5, 0.05),
+        pel=(0, 0.16, 0.48), py=-24, cy=-12, pp=46, cp=16, hp=-18, RF=(0.22, -0.80, 0.16), LF=(-0.12, 0.48, 0.20), Rt=-20, Lt=0, Rp=-66, Lp=-14,
+        RH=(0.27, -0.07, 0.60), sw=(-0.52, -0.04, 0.85), LH=(-0.24, 0.08, 0.78), **BEHIND, wind=(0, -1.5, 0.05),
     )  # fmt: skip
     skid = P(
         pel=(0, -0.12, 0.54), py=-40, cy=-18, pp=0, cp=8, RF=(0.22, -0.46, 0), LF=(-0.14, 0.52, 0), Rt=-60, Lt=-8, Lp=16,
-        RH=(0.58, -0.20, 0.92), sw=(0.84, -0.50, -0.16), LH=(-0.42, 0.40, 1.02), wind=(0, 0.4, 0.2),
+        RH=(0.31, -0.48, 0.58), sw=(0.12, -0.87, 0.48), LH=(-0.28, -0.32, 0.67), **BRAKING, wind=(0, 0.4, 0.2),
     )  # fmt: skip
-    return _move((16, 0, 8), [
-        (2.2, but(fly, pel=(0, 0.10, 0.60), pp=36, RF=(0.18, -0.62, 0.0), Rp=-48, LF=(-0.12, 0.40, 0.14), RH=(0.54, -0.32, 0.86))),
-        (6, fly), (13.5, but(fly, pel=(0, 0.12, 0.43), RF=(0.26, -0.88, 0.08), LF=(-0.12, 0.66, 0.0), RH=(0.66, -0.30, 0.82), sw=(0.76, -0.64, 0.06), LH=(-0.62, -0.22, 1.02))),
-        (17.6, skid), (20.4, but(skid, pel=(0, -0.08, 0.60), LF=(-0.14, 0.46, 0), Lp=0)),
-    ], [])  # fmt: skip
+    return dict(_move((16, 0, 8), [
+        (2.2, but(fly, pel=(0, 0.10, 0.60), pp=36, RF=(0.18, -0.62, 0.0), Rp=-48, LF=(-0.12, 0.34, 0.16), RH=(0.40, -0.12, 0.62), sw=(0.18, -0.86, 0.48), LH=(-0.26, 0.11, 0.83), RE=(0.1, -0.7, 0.7), LE=(-0.85, 0.41, 0.34))),
+        (6, fly), (13.5, but(fly, pel=(0, 0.12, 0.45), RF=(0.24, -0.84, 0.14), LF=(-0.12, 0.70, 0.06), Lp=12, RH=(0.28, -0.10, 0.55), sw=(-0.50, -0.14, 0.85), LH=(-0.26, 0.04, 0.72), RE=(0.4, -0.4, 0.9), LE=(-0.87, 0.48, 0.11))),
+        (17.6, skid), (20.4, but(skid, pel=(0, -0.08, 0.60), LF=(-0.14, 0.46, 0), Lp=0, RH=(0.37, -0.36, 0.66), sw=(0.52, -0.85, 0.02), LH=(-0.46, 0.01, 0.71), LE=(-0.76, 0.6, 0.26))),
+    ], []), ahead=ARMS_ALONG)  # fmt: skip
 
 
 def _dash_back():
-    """Shift away from the enemy: he glides back low on one leg, eyes and blade towards them."""
+    """Shift away from the enemy: he glides back low on one leg, eyes on them, both hands behind him and the blade up across his back."""
     glide = P(
         pel=(0.04, -0.20, 0.50), py=-50, cy=-12, pp=10, cp=18, RF=(0.17, -0.34, 0), LF=(-0.12, 0.62, 0.04), Rt=-55, Lt=0, Lp=22, RK=(0.6, 1, 0.1),
-        RH=(0.50, 0.24, 1.04), sw=(0.16, 0.98, 0.10), LH=(-0.50, -0.34, 1.10), LE=(-0.6, -0.6, -0.2), wind=(0, 1.1, 0.10),
+        RH=(0.39, -0.60, 0.56), sw=(-0.62, -0.32, 0.72), LH=(-0.27, -0.28, 0.67), RE=(-0.3, -0.8, 0.5), LE=(-0.75, 0.55, 0.35), wind=(0, 1.1, 0.10),
     )  # fmt: skip
-    dig = but(glide, pel=(0.02, -0.02, 0.48), pp=20, cp=24, RF=(0.22, -0.56, 0), LF=(-0.13, 0.44, 0), Lp=0, RH=(0.60, 0.10, 0.84), sw=(0.80, 0.56, -0.18), LH=(-0.40, 0.18, 0.96), wind=(0, -0.3, 0.2))
-    return _move((16, 0, 8), [
-        (2.4, but(glide, pel=(0.02, -0.14, 0.60), LF=(-0.13, 0.44, 0.06), Lp=0, RH=(0.48, 0.10, 0.92), sw=(0.50, 0.84, -0.16), LH=(-0.40, 0.10, 1.04))),
-        (6.5, glide), (13.5, but(glide, pel=(0.04, -0.24, 0.46), LF=(-0.12, 0.70, 0.02), RH=(0.46, 0.30, 1.10), sw=(0.06, 0.99, 0.06), LH=(-0.54, -0.40, 1.18))),
-        (17.8, dig), (20.4, but(dig, pel=(0, -0.02, 0.58), RF=(0.21, -0.46, 0), RH=(0.52, -0.06, 0.78), sw=(0.80, -0.30, -0.30))),
-    ], [])  # fmt: skip
+    dig = but(glide, pel=(0.02, -0.02, 0.48), pp=20, cp=24, RF=(0.22, -0.56, 0), LF=(-0.13, 0.44, 0), Lp=0, RH=(0.38, -0.36, 0.49), sw=(0.00, -0.80, 0.60), LH=(-0.31, -0.02, 0.76), LE=(-0.83, 0.51, 0.22), wind=(0, -0.3, 0.2))
+    return dict(_move((16, 0, 8), [
+        (2.4, but(glide, pel=(0.02, -0.14, 0.60), LF=(-0.13, 0.44, 0.06), Lp=0, RH=(0.39, -0.45, 0.63), sw=(0.18, -0.86, 0.48), LH=(-0.41, 0.00, 0.75), LE=(-0.5, 0.6, 0.6))),
+        (6.5, glide), (13.5, but(glide, pel=(0.04, -0.24, 0.46), LF=(-0.12, 0.70, 0.02), RH=(0.38, -0.64, 0.53), sw=(-0.60, -0.36, 0.72), LH=(-0.27, -0.35, 0.65))),
+        (17.8, dig), (20.4, but(dig, pel=(0, -0.02, 0.58), RF=(0.21, -0.46, 0), RH=(0.39, -0.31, 0.57), sw=(0.52, -0.85, 0.02), LH=(-0.40, 0.13, 0.78), LE=(-0.45, 0.7, 0.55))),
+    ], []), ahead=ARMS_ALONG)  # fmt: skip
 
 
 # The jump is drawn against his speed, not against time: it leaves the floor at JUMP_SPEED and gravity takes over, both as

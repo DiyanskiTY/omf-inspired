@@ -165,6 +165,20 @@ pub enum SkillCancel {
     Never,
 }
 
+/// Which version of a skill a move is. A fighter with `glow_ticks` glows after
+/// each skill, and an empowered version uses the glow up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Empowered {
+    /// The normal one.
+    #[default]
+    No,
+    /// Takes its place while the fighter glows (or is in overdrive).
+    Glowing,
+    /// The same key again, while the glow lit by that key lasts. Doesn't wait
+    /// for the cooldown of the key; its own starts it anew.
+    Again,
+}
+
 /// A timed power-up state (an ultimate): faster recovery, a better dodge.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct OverdriveDef {
@@ -295,6 +309,12 @@ pub struct MoveDef {
     /// Its recovery can be cancelled into a light or heavy attack, hit or not.
     #[serde(default)]
     pub flow_normals: bool,
+    /// The same into any skill.
+    #[serde(default)]
+    pub flow_skills: bool,
+    /// Skills: the version while the fighter glows, or for the same key again.
+    #[serde(default)]
+    pub empowered: Empowered,
     /// Hits through super armour (the target is interrupted anyway).
     #[serde(default)]
     pub pierce_armor: bool,
@@ -353,6 +373,16 @@ impl MoveDef {
     /// `frame` is 1-based: frame 1 is the first tick of the move.
     pub fn is_active(&self, frame: u16) -> bool {
         frame > self.startup && frame <= self.startup + self.active
+    }
+
+    /// A skill that takes the place of the normal one on its key.
+    pub fn is_special(&self) -> bool {
+        self.overdrive_finisher || self.empowered != Empowered::No
+    }
+
+    /// Its key works even while it is on cooldown.
+    pub fn skips_cooldown(&self) -> bool {
+        self.overdrive_finisher || self.empowered == Empowered::Again
     }
 
     pub fn in_recovery(&self, frame: u16) -> bool {
@@ -528,6 +558,10 @@ pub struct RobotDef {
     /// Overdrive effects, for robots with a move that grants it.
     #[serde(default)]
     pub overdrive: Option<OverdriveDef>,
+    /// Ticks the fighter glows after a skill; the next one is empowered
+    /// (see `Empowered`). 0 = never.
+    #[serde(default)]
+    pub glow_ticks: u16,
     pub guard: GuardDef,
     pub knockdown_ticks: u16,
     /// Shorter knockdown after a launcher's juggle.
@@ -569,36 +603,26 @@ impl RobotDef {
         })
     }
 
-    /// Skill `i` (0..4): the air variant when in the air if there is one,
-    /// otherwise the ground one; `held` picks the hold variant.
-    pub fn find_skill(&self, i: usize, air: bool, held: bool) -> Option<usize> {
-        self.find_skill_in(i, air, held, false)
-    }
-
-    /// Like `find_skill`; during overdrive the key's overdrive finisher (if
-    /// any) takes its place.
-    pub fn find_skill_in(&self, i: usize, air: bool, held: bool, overdrive: bool) -> Option<usize> {
-        let input = AttackInput::SKILLS[i];
-        let matches = |want_air: bool, finisher: bool| {
+    /// Skill `i` (0..4) in this version: the one for the air when in the air
+    /// if there is one, otherwise the one for the ground; `held` picks the
+    /// hold variant. What a key does right now: `Meters::skill`.
+    pub(crate) fn find_skill(
+        &self,
+        i: usize,
+        air: bool,
+        held: bool,
+        version: impl Fn(&MoveDef) -> bool,
+    ) -> Option<usize> {
+        let find = |air: bool| {
             self.moves.iter().position(|m| {
-                m.input == input
+                m.input == AttackInput::SKILLS[i]
                     && m.after.is_none()
                     && m.held == held
-                    && m.air == want_air
-                    && m.overdrive_finisher == finisher
+                    && m.air == air
+                    && version(m)
             })
         };
-        if overdrive && let Some(f) = matches(air, true).or_else(|| matches(!air, true)) {
-            return Some(f);
-        }
-        matches(air, false).or_else(|| matches(!air, false))
-    }
-
-    /// The overdrive finisher on skill key `i`, if this robot has one.
-    pub fn has_overdrive_finisher(&self, i: usize) -> bool {
-        self.moves
-            .iter()
-            .any(|m| m.input == AttackInput::SKILLS[i] && m.overdrive_finisher)
+        find(air).or_else(|| find(!air))
     }
 
     pub fn has_held_skill(&self, i: usize) -> bool {
@@ -639,6 +663,21 @@ impl RobotDef {
                     "move '{}' uses overdrive but the robot has none",
                     m.id
                 ));
+            }
+            if m.empowered != Empowered::No {
+                if self.glow_ticks == 0 {
+                    return err(format!(
+                        "move '{}' is empowered but the robot has no glow_ticks",
+                        m.id
+                    ));
+                }
+                let normal = |o: &MoveDef| o.input == m.input && o.empowered == Empowered::No;
+                if m.input.skill_index().is_none() || !self.moves.iter().any(normal) {
+                    return err(format!(
+                        "move '{}' is empowered but its key has no normal skill",
+                        m.id
+                    ));
+                }
             }
             if m.active == 0 {
                 return err(format!("move '{}' has zero active ticks", m.id));
@@ -681,6 +720,7 @@ impl RobotDef {
                     && o.air == m.air
                     && o.held == m.held
                     && o.overdrive_finisher == m.overdrive_finisher
+                    && o.empowered == m.empowered
             });
             if clash {
                 return err(format!("two moves share input/after/air with '{}'", m.id));

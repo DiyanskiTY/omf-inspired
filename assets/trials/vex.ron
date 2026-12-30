@@ -1,5 +1,5 @@
 // Combo trials for Vex (practice mode, F7 cycles them). Format: see striker.ron.
-// These are the five routes Vex is built around (tested in crates/sim/tests/sim.rs).
+// A to F are the routes Vex is built around (tested in crates/sim/tests/sim.rs).
 [
     (
         name: "A. Basic string",
@@ -44,6 +44,19 @@
             (label: "RMB", moves: ["v_knee"]),
             (label: "R", moves: ["v_blade", "v_blade_air"]),
             (label: "F", moves: ["v_overdrive"]),
+        ],
+    ),
+    (
+        name: "F. Twin Blades",
+        steps: [
+            (label: "LMB", moves: ["v_jab"]),
+            (label: "RMB", moves: ["v_body"]),
+            (label: "Q"),
+            (label: "Q", moves: ["v_stab"]),
+            (label: "LMB", moves: ["v_jab"]),
+            (label: "LMB", moves: ["v_elbow"]),
+            (label: "RMB", moves: ["v_knee"]),
+            (label: "R", moves: ["v_blade", "v_blade_air"]),
         ],
     ),
     (

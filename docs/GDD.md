@@ -30,7 +30,7 @@ A tournament between galaxies. Each galaxy is a faction with its own look and fi
 | fighter | who | class | plays like | state |
 |---|---|---|---|---|
 | **Striker** | quick, agile robot with a katana | Rushdown | long strings, launchers, chasing in the air, a sword wave for range | playable, drawn in 3D |
-| **Vex** | female combat robot, unarmed until her arm blade comes out | Rushdown | jabs and branches, a long palm that breaks guard, dashes through attacks, short power-up | playable; all drawn in 3D |
+| **Vex** | female combat robot, unarmed until her arm blade comes out | Rushdown | jabs and branches, a long palm that breaks guard, dashes through attacks and out of that into anything, a glow that makes the next skill stronger, short power-up | playable; all drawn in 3D |
 
 Classes set health, armor and damage: **Tank** (1950 / 1300, 0.9x), **Zoner** (1650 / 850, 1.0x), **Rushdown** (1550 / 900, 1.05x) (#21). No tank or zoner exists yet, which makes them the natural next fighters.
 

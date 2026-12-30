@@ -9,7 +9,8 @@ from rig import HIDDEN, STRAND, Fig, body, frame, np, nz, rotv, v, whole
 from striker_look import SEG, both, plate, ring
 
 NECK = 0.114  # metres from her neck to the middle of her head; set low, a longer one looks stiff
-BLADE = 4  # pieces the arm blade slides out in
+BLADES = (("R", "blade"), ("L", "left_blade"))  # one in each forearm; only the stab needs both
+BLADE = 4  # pieces an arm blade slides out in
 PIECE = 0.165  # metres each of them comes out further than the one before
 
 
@@ -22,35 +23,41 @@ def _bend(J, s, a, b, pole):
 
 def limbs(q, J, s):
     """How each part of an arm and a leg is turned. All of it follows the knee and the elbow, so no kick and no
-    stretched arm can flip a plate over. In an arm y is the outside, z points back to the shoulder."""
+    stretched arm can flip a plate over. In an arm y is the outside, z points back to the shoulder. `Rw`, `Lw`: how many
+    degrees everything below the elbow is turned on its own axis; at 90 the inside of the fist faces the sky."""
     sg, Rc, Rp = 1 if s == "R" else -1, J["Rc"], J["Rp"]
     P, K, A, S, E, H = (J[s + n] for n in "PKASEH")
     knee = _bend(J, s, "P", "A", q.get(s + "K", (0.25 * sg, 1, 0.1)))
     elbow = _bend(J, s, "S", "H", q.get(s + "E", (0.6 * sg, -0.7, -0.6)))
     over = lambda way, front: frame(-way, nz(front - way * (front @ way)))
     outside = lambda way: frame(-way, nz(np.cross(elbow, way)) * sg)
+    forearm = outside(nz(H - E))
     return dict(
         thigh=over(nz(K - P), knee),
         shin=over(nz(A - K), knee),
         hip=frame(nz(-(K - P) * 0.45 + Rp @ v(0, 0, 0.55)), Rp @ v(sg * 0.9, 0.2, 0)),
         shoulder=frame(nz((S - E) * 0.55 + Rc @ v(-sg * 0.35, 0, 0.75)), nz(Rc @ v(sg, 0, 0))),
         upper_arm=outside(nz(E - S)),
-        forearm=outside(nz(H - E)),
+        forearm=forearm,
+        wrist=forearm @ rotv((0, 0, 1), -sg * np.radians(q.get(s + "w", 0.0))),
     )
 
 
 def carried(q, J):
-    """Fingers that open (`Ro`, `Lo`: 0 a fist, 1 a flat hand) and the pieces of the arm blade (`blade`: 0 in, 1 out)."""
+    """Fingers that open (`Ro`, `Lo`: 0 a fist, 1 a flat hand) and the pieces of the arm blades (`blade` the right one,
+    `left_blade` the other: 0 in, 1 out). `flat`: degrees the blades are turned on their own axis."""
     out = {}
     for s in "RL":
-        T, opened = limbs(q, J, s)["forearm"], q.get(s + "o", 0.0)
+        T, opened = limbs(q, J, s)["wrist"], q.get(s + "o", 0.0)
         first = T @ rotv((1, 0, 0), -(0.12 + (1 - opened) * 1.30))
         knuckles = J[s + "H"] + T @ v(0, 0.010, -0.074)
-        out["fingers." + s] = ("forearm." + s, first, knuckles)
+        out["fingers." + s] = ("wrist." + s, first, knuckles)
         out["tips." + s] = ("fingers." + s, first @ rotv((1, 0, 0), -(0.15 + (1 - opened) * 1.55)), knuckles + first @ v(0, 0, -0.050))
-    T, slid = limbs(q, J, "R")["forearm"], q.get("blade", 0.0)
-    for i in range(BLADE):
-        out["blade.%d" % i] = ("forearm.R", T, (J["RE"] + J["RH"]) / 2 + T @ v(0, 0.036 * min(1.0, slid * 3), 0.050 - slid * (0.130 + PIECE * i)))
+    for s, blade in BLADES:
+        T, slid = limbs(q, J, s)["wrist"], q.get(blade, 0.0)
+        flat = T @ rotv((0, 0, 1), np.radians(q.get("flat", 0.0)))
+        for i in range(BLADE):
+            out["%s.%d" % (blade, i)] = ("wrist." + s, flat, (J[s + "E"] + J[s + "H"]) / 2 + T @ v(0, 0.036 * min(1.0, slid * 3), 0.050 - slid * (0.130 + PIECE * i)))
     return out
 
 
@@ -112,6 +119,7 @@ def arm(F, J, q, s):
     S, E, H = J[s + "S"], J[s + "E"], J[s + "H"]
     turned = limbs(q, J, s)
     U, T, d = turned["upper_arm"], turned["forearm"], nz(H - E)
+    W = turned["wrist"]
     F.grp()
     F.cap("gold", S, E, 0.030, 0.024, k=0.01)
     F.cap("gold", E, H, 0.024, 0.021, k=0.01)
@@ -129,12 +137,12 @@ def arm(F, J, q, s):
     plate(F, "white", E, np.stack([nz(np.cross(point, d)), point, d], 1), [*both((0.022, 0.018, 0.034), (0.024, 0.018, -0.014)), (0, 0.052, -0.012), (0, 0.032, 0.052), (0, 0.024, -0.030), (0, 0, 0)])
     # forearm: a long shell, a second narrow one along it, and a slot of gold between them
     o = (E + H) / 2
-    plate(F, "white", o, T, ring(9, 0.036, 0.036, 0.098, 0.002) + ring(9, 0.047, 0.045, 0.048, 0.002) + ring(9, 0.029, 0.029, -0.094))
-    plate(F, "gold", o, T, [(sg * x, y, z) for x, y, z in ((0.040, -0.016, 0.080), (0.050, -0.012, 0.040), (0.036, -0.010, -0.084), (0.040, 0.012, 0.080), (0.050, 0.012, 0.040), (0.036, 0.010, -0.084), (0.02, 0.0, 0.0))], bevel=0.002)  # fmt: skip
-    plate(F, "white", o, T, [(sg * x, y, z) for x, y, z in ((0.046, -0.010, 0.066), (0.057, -0.007, 0.036), (0.041, -0.005, -0.070), (0.046, 0.006, 0.066), (0.057, 0.006, 0.036), (0.041, 0.005, -0.070), (0.03, 0.0, 0.0))], bevel=0.003)  # fmt: skip
-    flower(F, o, T, 0.043, 0.030, 1.35)
-    disc(F, "glow", o, T, 0.0075, 0.030, 0.036, n=6, z=-0.062, bevel=0.0005)
-    hand(F, H, T, sg, q, J, s)
+    plate(F, "white", o, W, ring(9, 0.036, 0.036, 0.098, 0.002) + ring(9, 0.047, 0.045, 0.048, 0.002) + ring(9, 0.029, 0.029, -0.094))
+    plate(F, "gold", o, W, [(sg * x, y, z) for x, y, z in ((0.040, -0.016, 0.080), (0.050, -0.012, 0.040), (0.036, -0.010, -0.084), (0.040, 0.012, 0.080), (0.050, 0.012, 0.040), (0.036, 0.010, -0.084), (0.02, 0.0, 0.0))], bevel=0.002)  # fmt: skip
+    plate(F, "white", o, W, [(sg * x, y, z) for x, y, z in ((0.046, -0.010, 0.066), (0.057, -0.007, 0.036), (0.041, -0.005, -0.070), (0.046, 0.006, 0.066), (0.057, 0.006, 0.036), (0.041, 0.005, -0.070), (0.03, 0.0, 0.0))], bevel=0.003)  # fmt: skip
+    flower(F, o, W, 0.043, 0.030, 1.35)
+    disc(F, "glow", o, W, 0.0075, 0.030, 0.036, n=6, z=-0.062, bevel=0.0005)
+    hand(F, H, W, sg, q, J, s)
 
 
 def hand(F, H, T, sg, q, J, s):
@@ -158,11 +166,11 @@ def hand(F, H, T, sg, q, J, s):
         plate(F, "white", b, B, [*box(0.0074, -0.007, -0.030 * long, 0.0076), *box(0.0050, -0.02, -0.042 * long, 0.0050)], bevel=0.003)
 
 
-def arm_blade(F, J, q):
+def arm_blade(F, J, q, blade):
     """Hard light in four pieces, each sliding out of the one before. At 0 all of them are inside the forearm."""
     pieces = carried(q, J)
     for i in range(BLADE):
-        _, T, at = pieces["blade.%d" % i]
+        _, T, at = pieces["%s.%d" % (blade, i)]
         wide, tip = 0.028 - 0.004 * i, i == BLADE - 1
         end = [(0, wide * 0.8, -0.070), (0, -wide * 0.8, -0.050), (0, 0.0, -0.140)] if tip else [(0, wide * 0.92, -0.100), (0, -wide * 0.92, -0.085)]
         plate(F, "energy", at, T, [(0, wide, 0.050), (0, -wide, 0.050), *both((0.006, 0.004, 0.050), (0.005, 0.002, -0.075)), *end], bevel=0.0015)
@@ -357,7 +365,8 @@ def vex(q, t, pal):
         shoe(F, J, s)
         shoulder(F, J, q, s)
         arm(F, J, q, s)
-    arm_blade(F, J, q)
+    for _, blade in BLADES:
+        arm_blade(F, J, q, blade)
     vex_face.face(F, J)
     ears(F, J)
     hair(F, J, q, wind, t)

@@ -182,8 +182,9 @@ def joints(kind, q, m={}):
     """The joints of a pose, with the outer and inner end of the streak its strike leaves."""
     J = body(q)
     limb = m.get("strikes", ("",))[0]
-    if m.get("edge"):  # the blade out of her right forearm
-        J["tip"], J["mid"] = (J["RH"] + nz(J["RH"] - J["RE"]) * far for far in (0.57 * m["edge"], 0.10))
+    if m.get("edge"):  # the blade out of her forearm
+        s = limb[0]
+        J["tip"], J["mid"] = (J[s + "H"] + nz(J[s + "H"] - J[s + "E"]) * far for far in (0.57 * m["edge"], 0.10))
     elif limb in ("LH", "RH"):
         J["tip"] = J["mid"] = J[limb] + nz(J[limb] - J[limb[0] + "E"]) * (0.10 - m.get("bare", 0))
     elif limb == "RK":
