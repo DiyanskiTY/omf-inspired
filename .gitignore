@@ -6,3 +6,4 @@
 # Files of Visual Studio and Python, made on every computer anew.
 /.vs/
 __pycache__/
+/.vs/slnx.sqlite
