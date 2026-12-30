@@ -6,7 +6,7 @@ Units: metres, m/s, ticks (60 per second), degrees where the name says so. New n
 
 | file | holds |
 |---|---|
-| `rules/combat.ron` | rules for everyone: combos, juggles, hit stop, burst, archetypes |
+| `rules/combat.ron` | rules for everyone: combos, juggles, hit stop, burst, missed swings (`whiff_delay`), archetypes |
 | `robots/roster.ron` | who can be played, their trials and help text |
 | `robots/<id>.ron` | one fighter: stats and moves |
 | `arenas/<id>.ron` | size and starting places |
@@ -99,6 +99,7 @@ Needed: `id`, `input`, `startup`, `active`, `recovery`, `damage`, `reaction`, `k
 | `charge_walk_speed` | how fast you can walk while holding a power attack or a skill (0 = it holds you on the spot) |
 | `skill_hold_ticks` | the same for skills with a `held` version (12) |
 | `dodge` | `speed`, `ticks`, `invuln_until`, `recovery`, `stamina_cost`, `perfect_refund` |
+| `floor_roll` | rolling away when knocked down: `after` (ticks on the floor before it can start), `speed`, `ticks`, `invuln_until`, `recovery`. `ROLL_SPEED` and the ticks next to it in `tools/sprites/striker_hurt.py` have to say the same, a test checks it |
 | `guard` | `walk_speed` (0 = guarding holds you on the spot), `arc_degrees`, `stamina_per_damage`, `broken_ticks` |
 | `pursuit` | `speed`, `max_ticks`, `stamina_cost`, `range`, `arrive_hop`, `hover_ticks`, `hover_gravity`; leave out for a fighter without one |
 | `overdrive` | `fast_recovery_every` (2 = recovery 1.5x as fast), `dodge_speed`, `dodge_cost` |
@@ -107,7 +108,7 @@ Needed: `id`, `input`, `startup`, `active`, `recovery`, `damage`, `reaction`, `k
 | `model`, `animations` | old client only |
 
 ## Rules for everyone (`MatchRules`)
-Each value is explained by a comment in `assets/rules/combat.ron`, and the behaviour in [SPEC.md](SPEC.md). Lists such as `damage_scaling` go hit by hit, and the last value repeats. `bots` says how often bots that fight back use skills (chances in percent).
+Each value is explained by a comment in `assets/rules/combat.ron`, and the behaviour in [SPEC.md](SPEC.md). Lists such as `damage_scaling` go hit by hit, and the last value repeats. `bots` says how often bots that fight back use skills and roll away on the floor (chances in percent).
 
 The code has the same numbers as defaults, used only where a match starts without the file (some tests). They are meant to be equal, but one is not: `repeat_damage` is 1.0 / 0.8 / 0.65 / 0.5 in the code and 1.0 / 0.7 / 0.5 / 0.35 in the file. The game uses the file.
 

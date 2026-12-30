@@ -66,7 +66,7 @@ func show_state(f: Dictionary, fraction: float) -> void:
 					ticks = -ticks
 			else:
 				clip = "idle"
-		"dodge":
+		"dodge", "floor_roll":
 			clip = "dodge"
 			if flat.length() > 0.1:
 				yaw = View.yaw_of(flat)

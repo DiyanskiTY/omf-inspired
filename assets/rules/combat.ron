@@ -90,15 +90,23 @@ MatchRules(
 
     // ---- Defence ----
     // Burst: press guard while being comboed (3+ hits taken), 50 stamina,
-    // once per combo. Invulnerable 20 ticks; pushes enemies within 3 m away
-    // (about 5.7 m apart afterwards).
+    // once per combo. Invulnerable 20 ticks; throws enemies within 3 m away
+    // (about 4.3 m apart afterwards) and knocks them down (#80). They can still
+    // tech roll. false: they stay on their feet, stunned for burst_stun ticks.
+    // TODO(tune)
     burst_min_hits: 3,
     burst_stamina: 50.0,
     burst_ticks: 20,
     burst_radius: 3.0,
     burst_push: 12.0,
+    burst_knockdown: true,
     burst_stun: 24,
-    // Tech roll: press dodge just before landing from a launch.
+    // A swing that touches nobody: the next attack of the string comes this
+    // many ticks later than after a hit or a block (#80), so whoever dodged or
+    // just got up can strike first. TODO(tune)
+    whiff_delay: 4,
+    // Tech roll: press dodge just before landing from a launch. Later, on the
+    // floor, the roll is free: `floor_roll` of each robot (#81).
     tech_stamina: 10.0,
     // Counter hit: hitting an attack's startup: +15% damage, +50% stun.
     counter_damage: 1.15,
@@ -120,7 +128,7 @@ MatchRules(
     // Floor bounce after a spike (moves marked `ground_bounce`).
     ground_bounce_lift: 6.0,
 
-    // ---- Bots that fight back: how they use their skills (chances in %) ----
+    // ---- Bots that fight back: skills and getting off the floor (chances in %) ----
     bots: BotRules(
         // They think of opening with a skill every 30 to 60 ticks, and do it
         // this often if one is ready and reaches.
@@ -130,5 +138,6 @@ MatchRules(
         hold_chance: 35,           // holding the key, where that is another version
         string_skill_chance: 35,   // a skill at the end of a string that hits
         skill_to_skill_chance: 50, // Razor Spin or Arm Blade hits: straight into another skill
+        floor_roll_chance: 50,     // knocked down: rolls away instead of getting up on the spot
     ),
 )

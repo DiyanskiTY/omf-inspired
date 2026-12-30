@@ -6,6 +6,7 @@ and at the end of a clip play at normal speed. In a fall she faces whoever hit h
 
 from fx import at
 from rig import np
+from striker_hurt import ROLL_TICKS, rolls
 from striker_moves import but, tiptoe
 from vex_moves import FEET, READY, P, _move, moved
 
@@ -207,6 +208,52 @@ def _up():
     ], start=COILED)  # fmt: skip
 
 
+def _on(key, turn):
+    """On from there head first: hands down, over her shoulders and up again in a long step."""
+    return [
+        key(8.5, 1.28, 0.74, 104, 44, 150, (0.86, 0.66), (0.98, 0.74), -110),
+        key(10.5, 1.80, 0.62, 164, 42, 226, (1.52, 1.10), (1.62, 1.14), -190),
+        key(12.5, 2.30, 0.17, 240, 34, 296, (2.36, 0.62), (2.42, 0.66), -290),
+        key(14.5, 2.70, 0.34, 316, 44, 346, (2.94, 0), (3.02, 0), -360),
+        key(16.5, 3.14, 0.52, 366, 34, 360, (2.94, 0), (3.58, 0.14), -360),
+        key(18.5, 3.54, 0.58, 378, 20, 362, tiptoe(0, 2.96, -34)[1:], (0, 0), -394, py=0.6 * turn["py"], cy=turn["cy"], on="L"),
+        key(20, 3.70, 0.59, 375, 18, 363, (3.22, 0.12), (0, 0), -380, py=0.85 * turn["py"], cy=turn["cy"], on="L"),
+        key(21.5, 3.80, 0.60, 372, 17, 364, (0, 0), (0, 0), -360, **turn, on="LR"),
+    ]
+
+
+def _rolls():
+    """Shift on the floor. Drawn like his (striker_hurt.py), but forwards she goes on rolling where he leaps."""
+    free = dict(RE=(0.9, -0.6, 0), LE=(-0.9, -0.4, 0), Ro=1.1, Lo=1.1)
+    palms = dict(RH=(0.30, -0.66, 0.09), LH=(-0.30, -0.66, 0.09), Ro=_FLAT, Lo=_FLAT)
+    near = dict(RE=(1, 0, 0.3), LE=(-1, 0, 0.3), Ro=0.5, Lo=0.5, wind=(0, -0.8, 0.1))
+    over = {
+        0: dict(RH=(0.44, -0.46, 0.20), LH=(-0.36, -0.62, 0.14), RE=(0.6, 0.1, 1), LE=(-0.6, 0.1, 1), Ro=_FLAT, Lo=_FLAT, fan=0.8, wind=(0, 0, -0.3)),
+        2.5: dict(**palms, RE=(0.8, 0.1, 1), LE=(-0.8, 0.1, 1), fan=0.6, wind=(0, 0.2, -0.3)),
+        4.5: dict(**palms, RE=(1, 0.3, 0.4), LE=(-1, 0.3, 0.4), fan=0.5, wind=(0, 0.6, 0)),
+        6.5: dict(**palms, RE=(1, 0.3, 0), LE=(-1, 0.3, 0), fan=0.3, wind=(0, 0.8, 0)),
+        8.5: dict(RH=(0.40, -0.74, 0.42), LH=(-0.40, -0.72, 0.46), RE=(1, -0.2, 0), LE=(-1, -0.2, 0), Ro=1.6, Lo=1.6, fan=0.1, wind=(0, 0.9, 0)),
+        11.5: dict(RH=(0.52, -1.58, 0.90), LH=(-0.50, -1.50, 1.00), **free, wind=(0, 0.8, 0.2)),
+        14.5: dict(RH=(0.52, -2.66, 0.90), LH=(-0.46, -2.42, 1.02), **free, wind=(0, 0.6, 0.3)),
+        17.5: dict(RH=(0.46, -3.44, 0.72), LH=(-0.40, -3.08, 0.90), **free, wind=(0, 0.3, 0.3)),
+        20.5: dict(RH=(0.38, -3.74, 0.74), LH=(-0.33, -3.40, 0.92), RE=(0.8, -0.9, -0.1), LE=(-0.85, -0.2, -0.5)),
+    }  # fmt: skip
+    out = {
+        0: over[0],
+        2.5: dict(RH=(0.36, -0.22, 0.12), RE=(0.9, -0.5, 0.3), LH=(-0.36, -0.20, 0.12), LE=(-0.9, -0.5, 0.3), Ro=_FLAT, Lo=_FLAT, fan=0.3, wind=(0, -0.6, 0.1)),
+        4.5: dict(RH=(0.36, 0.56, 0.50), LH=(-0.36, 0.62, 0.56), RE=(1, 0, 0), LE=(-1, 0, 0), Ro=1.4, Lo=1.4, wind=(0, -0.8, 0.2)),
+        6.5: dict(RH=(0.26, 1.38, 0.50), LH=(-0.26, 1.42, 0.54), RE=(1, 0.2, 0), LE=(-1, 0.2, 0), Ro=1.9, Lo=1.9, wind=(0, -0.9, 0.2)),
+        8.5: dict(RH=(0.28, 1.70, 0.09), LH=(-0.28, 1.72, 0.09), RE=(1, 0.3, 0.3), LE=(-1, 0.3, 0.3), Ro=_FLAT, Lo=_FLAT, wind=(0, -0.8, 0.2)),
+        10.5: dict(RH=(0.28, 1.72, 0.12), LH=(-0.28, 1.74, 0.12), **{**near, "Ro": 1.6, "Lo": 1.6}),
+        12.5: dict(RH=(0.28, 2.20, 0.40), LH=(-0.28, 2.22, 0.42), **near),
+        14.5: dict(RH=(0.34, 3.00, 0.50), LH=(-0.34, 3.04, 0.54), **near),
+        16.5: dict(RH=(0.40, 3.46, 0.70), LH=(-0.38, 3.62, 0.80), **free, wind=(0, -0.7, 0.2)),
+        18.5: dict(RH=(0.42, 3.72, 0.80), LH=(-0.36, 4.02, 0.94), **free, wind=(0, -0.4, 0.3)),
+        21.5: dict(RH=(0.36, 3.86, 0.80), LH=(-0.32, 4.20, 0.96), RE=(0.8, -0.9, -0.1), LE=(-0.85, -0.2, -0.5)),
+    }  # fmt: skip
+    return rolls(P, READY, over, out, _on, 0.13)
+
+
 def _burst():
     """Breaking out of a combo: she gathers herself and whirls once round, both palms thrown out wide, the hair flying."""
     near = dict(Rt=-24, Lt=0)
@@ -228,5 +275,7 @@ def clips():
         "knockdown": knockdown, "knocked_out": knocked_out, "get_up": _up(), "burst": _burst(),
     }  # fmt: skip
     out = {name: (1, 0, [(at(m, t), t / 60) for t in range(int(sum(m["n"])) + 1)]) for name, m in moves.items()}
+    for name, pose in zip(("floor_roll", "floor_roll_front"), _rolls()):
+        out[name] = (1, 0, [(pose(t), t / 60) for t in range(ROLL_TICKS + 1)])
     out["guard"] = (4, 1, [(guard(t / GUARD_TICKS), t / GUARD_TICKS) for t in range(0, GUARD_TICKS, 4)])
     return out

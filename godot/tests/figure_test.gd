@@ -107,6 +107,8 @@ func _run() -> void:
 		_swords_hit_what_they_cross(robot, v, f)
 		_takes_hits(robot, v, f)
 		_reacts_to_the_blow(robot, v, f)
+		_rolls_away(robot, v, f)
+		_rolls_against_a_wall(robot, v, f)
 		_feet_grip_the_floor(robot, v, f, 1.0)
 		_feet_grip_the_floor(robot, v, f, -0.7)
 		await _cloth_swings_and_rests(robot, v, f)
@@ -834,6 +836,115 @@ func _springs_to_her_feet(robot: String, v: FigureFighter, f: Dictionary) -> voi
 	check("%s: and lands on her feet: each comes down once and stays (%.1f cm), and she looks at the enemy (%.0f degrees off)" % [robot, slid.feet * 100.0, looks],
 		landed[0] != Vector3.INF and landed[1] != Vector3.INF and slid.feet < 0.04 and looks < 30.0)
 	check("%s: lying down her hair is spread %.2f m wide over the floor, not in it (%.1f cm)" % [robot, wide, deep * 100.0], wide > 0.6 and deep > -0.02)
+
+
+## Where a wrist is.
+func _hand(v: FigureFighter, side: String) -> Vector3:
+	return _bone(v, "forearm." + side) * Vector3(0, 0, -FOREARM)
+
+
+## Rolling away on the floor, in eight directions, early and late, at the speed in the rules: over his palms or his feet, one
+## flight, down on feet that stand, and he ends in his stance with his eyes on the aim.
+func _rolls_away(robot: String, v: FigureFighter, f: Dictionary) -> void:
+	var rules := _rules(robot).get_slice("floor_roll: FloorRollDef(", 1).get_slice("),", 0)
+	var number := func(name: String) -> float: return float(rules.get_slice(name + ": ", 1))
+	var goes := int(number.call("ticks"))
+	var ends := goes + int(number.call("recovery"))
+	var worst := {"turn": [0.0, ""], "elbow": [0.0, ""], "knee": [0.0, ""], "still": [0, ""], "deep": [9.0, ""], "rim": [9.0, ""], "hat": [0, ""], "stance": [0.0, ""],
+		"palms": [0.0, ""], "glide": [0.0, ""], "air": [0, ""], "off": [0.0, ""], "head": [0.0, ""]}
+	var clips := {}
+	for degrees in range(0, 360, 45):
+		for lies: int in [int(number.call("after")), 45]:
+			_at_rest(v, f)
+			var home := [_hand(v, "R"), _hand(v, "L")]
+			v._fall_yaw = 0.0
+			for t in lies:
+				f.ticks = 50 - t
+				_go(v, f, "knockdown")
+			var way := Vector3(0, 0, -1).rotated(Vector3.UP, deg_to_rad(degrees))
+			var elbows := {}
+			var knees := {}
+			var soles := {}
+			var palms := []
+			var was := _bone(v, "pelvis").basis.orthonormalized()
+			var last := Vector3.ZERO
+			var still := 0
+			var pierced := 0
+			var air := 0
+			var glide := 0.0
+			for frame in range(1, ends + 16):
+				var rolls := frame <= ends
+				f.ticks = frame if rolls else 0
+				f.velocity = way * number.call("speed") if frame <= goes else Vector3.ZERO
+				_go(v, f, "floor_roll" if rolls else "free")
+				clips[v.clip] = true
+				var here := "%d degrees after %d ticks, tick %d" % [degrees, lies, frame]
+				var now := _bone(v, "pelvis").basis.orthonormalized()
+				var turn := rad_to_deg((now * was.inverse()).get_rotation_quaternion().get_angle())
+				_note(worst.turn, minf(turn, 360.0 - turn), here)
+				was = now
+				_note(worst.elbow, _elbow_jump(v, elbows), here)
+				_note(worst.knee, _knee_jump(v, knees), here)
+				still = still + 1 if _hand(v, "R").distance_to(last) < 0.0015 else 0
+				last = _hand(v, "R")
+				_note(worst.still, still, here)
+				var low := 9.0
+				for spot: Vector3 in [_bone(v, "head").origin, _bone(v, "chest").origin, _bone(v, "pelvis").origin, _bone(v, "shin.R").origin, _bone(v, "shin.L").origin, _hand(v, "R"), _hand(v, "L"),
+						_bone(v, "foot.R") * TOE, _bone(v, "foot.L") * TOE, _bone(v, "foot.R") * HEEL, _bone(v, "foot.L") * HEEL]:
+					low = minf(low, spot.y)
+				_note(worst.deep, low, here, -1.0)
+				air = air + 1 if low > 0.13 else 0 # a palm on the floor has its wrist up here
+				_note(worst.air, air, here)
+				if robot == "striker":
+					_note(worst.rim, _hat_rim(v), here, -1.0)
+					pierced = pierced + 1 if _through_the_hat(v) else 0
+					_note(worst.hat, pierced, here)
+				var on_floor := [v._skeleton.global_transform * _hand(v, "R"), v._skeleton.global_transform * _hand(v, "L")]
+				if v.clip == "floor_roll" and frame in [5, 6, 7]:
+					if frame > 5:
+						_note(worst.palms, maxf(on_floor[0].distance_to(palms[0]), on_floor[1].distance_to(palms[1])), here)
+				palms = on_floor
+				var slip := _slip(v, soles)
+				if slip > GRIP and frame > 1:
+					glide += slip
+				_note(worst.glide, glide, here)
+				if frame == ends:
+					_note(worst.off, rad_to_deg(absf(angle_difference(v._shown_yaw, f.facing))), here)
+					_note(worst.head, rad_to_deg(absf(_heading(v, "head"))), here)
+					for i in 2:
+						_note(worst.stance, _hand(v, "RL"[i]).distance_to(home[i]), here)
+	_at_rest(v, f)
+	check("%s: rolling away on the floor, over the shoulders or on ahead, the body turns at most %.0f degrees a tick (%s)" % [robot, worst.turn[0], worst.turn[1]],
+		clips.has("floor_roll") and clips.has("floor_roll_front") and worst.turn[0] < 50.0)
+	check("%s: and no elbow (%.0f cm, %s) and no knee flips (%.0f cm, %s), and nothing stands still (%d ticks)" % [robot, worst.elbow[0] * 100.0, worst.elbow[1], worst.knee[0] * 100.0, worst.knee[1], worst.still[0]],
+		worst.elbow[0] < ELBOW_SNAP and worst.knee[0] < KNEE_SNAP and worst.still[0] <= 3)
+	check("%s: and nothing goes through the floor (%.1f cm, %s)" % [robot, worst.deep[0] * 100.0, worst.deep[1]], worst.deep[0] > -0.03)
+	check("%s: the palms he goes over stay on their spot (%.0f cm a tick, %s), then he flies for %d ticks at most and no foot slides (%.0f cm, %s)" % [robot, worst.palms[0] * 100.0, worst.palms[1], worst.air[0], worst.glide[0] * 100.0, worst.glide[1]],
+		worst.palms[0] < 0.07 and worst.air[0] >= 3 and worst.air[0] <= 9 and worst.glide[0] < GLIDES)
+	check("%s: when the rules let him go he stands in his stance (hands %.0f cm off), turned to the aim (%.0f degrees off), and looks there (%.0f)" % [robot, worst.stance[0] * 100.0, worst.off[0], worst.head[0]],
+		worst.stance[0] < 0.25 and worst.off[0] < 5.0 and worst.head[0] < 30.0)
+	if robot == "striker":
+		check("%s: his hat stays out of the floor (%.1f cm above it, %s) and nothing sticks in it" % [robot, worst.rim[0] * 100.0, worst.rim[1]], worst.rim[0] > 0.0 and worst.hat[0] <= BRUSH)
+
+
+## Right at a wall the rules stop him at once: then he rolls over his shoulders on the spot, as he lies, instead of whirling round.
+func _rolls_against_a_wall(robot: String, v: FigureFighter, f: Dictionary) -> void:
+	var off := 0.0
+	var clips := {}
+	for degrees in range(0, 360, 45):
+		_at_rest(v, f)
+		var lies := deg_to_rad(degrees)
+		v._fall_yaw = lies
+		for t in 20:
+			f.ticks = 50 - t
+			_go(v, f, "knockdown")
+		for frame in range(1, 8): # after that he turns to the aim
+			f.ticks = frame
+			_go(v, f, "floor_roll")
+			clips[v.clip] = true
+			off = maxf(off, rad_to_deg(absf(angle_difference(v._yaw, lies))))
+	_at_rest(v, f)
+	check("%s: rolling right at a wall he keeps lying the way he lies (%.0f degrees off, %s)" % [robot, off, clips.keys()], off < 5.0 and clips.keys() == ["floor_roll"])
 
 
 ## Keeps the largest value seen, or the smallest with `sign` -1, and where it was.

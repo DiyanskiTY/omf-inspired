@@ -80,7 +80,7 @@ The floor has about 68 pixels a metre, one for each pixel on the screen where yo
 ```
 tools/sprites/striker_look.py     his shape and colours (joints: rig.py, angular plates: hulls.py)
 tools/sprites/striker_moves.py    poses at ticks after the press
-tools/sprites/striker_hurt.py     the same for guard, hits, falling down, getting up
+tools/sprites/striker_hurt.py     the same for guard, hits, falling down, getting up, rolling away
         | python tools/figures/export.py striker   (coat and scarf as one piece of cloth: sheets.py)
 godot/figures/striker.glb, .json  model, clips, colours, blade trails, and how Godot has to import it
         | godot --headless --path godot --import

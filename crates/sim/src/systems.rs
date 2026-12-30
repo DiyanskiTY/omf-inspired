@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 
-use crate::data::{AttackInput, Reaction};
+use crate::data::{AttackInput, FloorRollDef, Reaction};
 use crate::fighter::*;
 use crate::input::{Buttons, ControlInput, INPUT_BUFFER_TICKS};
 
@@ -146,6 +146,7 @@ type ActData<'a> = (
 
 struct Seen {
     slot: PlayerSlot,
+    team: Team,
     position: Vec3,
     state: FighterState,
     grounded: bool,
@@ -154,14 +155,16 @@ struct Seen {
 pub(crate) fn act(
     mut q: Query<ActData>,
     rules: Res<MatchRules>,
+    arena: Res<Arena>,
     tick: Res<SimTick>,
     mut perfect_out: MessageWriter<PerfectCancel>,
     mut notes: MessageWriter<CombatNote>,
 ) {
     let mut seen: Vec<Seen> = q
         .iter()
-        .map(|(slot, _, _, _, _, _, body, state, ..)| Seen {
+        .map(|(slot, team, _, _, _, _, body, state, ..)| Seen {
             slot: *slot,
+            team: *team,
             position: body.position,
             state: *state,
             grounded: body.grounded,
@@ -205,6 +208,7 @@ pub(crate) fn act(
                 | FighterState::Charging { .. }
                 | FighterState::SkillCharging { .. }
                 | FighterState::Pursuit { .. }
+                | FighterState::Knockdown { .. }
         );
         input.update_buffer(busy);
 
@@ -274,12 +278,25 @@ pub(crate) fn act(
                 0 | 1 => FighterState::Free,
                 r => FighterState::HitStun { remaining: r - 1 },
             },
-            FighterState::Knockdown { remaining } => match remaining {
+            FighterState::Knockdown { remaining, lying } => match remaining {
                 0 | 1 => FighterState::GetUp {
                     remaining: robot.getup_ticks,
                 },
-                r => FighterState::Knockdown { remaining: r - 1 },
+                r => FighterState::Knockdown {
+                    remaining: r - 1,
+                    lying: lying + 1,
+                },
             },
+            FighterState::FloorRoll { frame, direction } => {
+                if frame >= robot.floor_roll.ticks + robot.floor_roll.recovery {
+                    FighterState::Free
+                } else {
+                    FighterState::FloorRoll {
+                        frame: frame + 1,
+                        direction,
+                    }
+                }
+            }
             FighterState::GetUp { remaining } => match remaining {
                 0 | 1 => FighterState::Free,
                 r => FighterState::GetUp { remaining: r - 1 },
@@ -309,7 +326,7 @@ pub(crate) fn act(
         // - a move that ended keeps only presses from its last few ticks
         //   (the normal buffer), not ones remembered from early on;
         // - while being hit (or getting up) presses are dropped, except guard
-        //   (burst) and dodge (tech roll), and nothing carries over into
+        //   (burst) and dodge (tech and floor roll), and nothing carries over into
         //   the first free tick after recovering.
         if matches!(before, FighterState::Attack { .. })
             && *state == FighterState::Free
@@ -538,10 +555,19 @@ pub(crate) fn act(
             } => {
                 let current = &robot.moves[move_index as usize];
                 let is_skill = current.input.skill_index().is_some();
-                // The next action (skill cancel, pursuit) comes no earlier than
-                // the move's chain window, so strings keep their rhythm.
+                // `connected` is a clean hit; this counts a blocked one too.
+                let touched = hit_frame > 0;
+                // The next action (string, skill cancel, pursuit) comes no
+                // earlier than the move's chain window, so strings keep their
+                // rhythm, and a little later after a miss.
+                let wait = if touched || current.no_hit {
+                    0
+                } else {
+                    rules.whiff_delay
+                };
+                let chains = current.can_chain(frame) && frame >= current.chain_from + wait;
                 let late = if current.chain_from > 0 {
-                    current.can_chain(frame)
+                    chains
                 } else {
                     current.in_recovery(frame)
                 };
@@ -564,7 +590,7 @@ pub(crate) fn act(
                 } else if pursue && connected && late {
                     start_pursuit(&mut meters, &mut body, &mut state, pursuit_target);
                     input.consume(Buttons::DODGE);
-                } else if connected
+                } else if touched
                     && late
                     && body.grounded
                     && !current.air
@@ -576,7 +602,7 @@ pub(crate) fn act(
                     jump(robot, &mut body);
                     *state = FighterState::Free;
                     input.consume(Buttons::JUMP);
-                } else if connected
+                } else if touched
                     && !pursue
                     && frame > hit_frame
                     && body.grounded
@@ -592,8 +618,8 @@ pub(crate) fn act(
                     && current.in_recovery(frame)
                     && buffered.intersects(Buttons::LIGHT | Buttons::HEAVY)
                 {
-                    // A skill that connected (or a move made to flow, like a
-                    // dash) can flow into a normal attack.
+                    // A skill that hit cleanly (or a move made to flow, like
+                    // a dash) can flow into a normal attack.
                     let input_kind = if buffered.contains(Buttons::LIGHT) {
                         AttackInput::Light
                     } else {
@@ -601,7 +627,7 @@ pub(crate) fn act(
                     };
                     start = robot.find_move(input_kind, None, air);
                     input.consume(Buttons::LIGHT | Buttons::HEAVY);
-                } else if current.can_chain(frame) {
+                } else if chains {
                     let after = Some(current.id.as_str());
                     chained = true;
                     if buffered.contains(Buttons::LIGHT) {
@@ -621,6 +647,30 @@ pub(crate) fn act(
                         input.consume(Buttons::DODGE);
                     }
                 }
+            }
+            FighterState::Knockdown { lying, .. }
+                if lying >= robot.floor_roll.after && buffered.contains(Buttons::DODGE) =>
+            {
+                input.consume(Buttons::DODGE);
+                // Where the player pushes, or away from the enemies.
+                let stick = input.current.direction();
+                let direction = if stick.length_squared() > 0.01 {
+                    stick.normalize()
+                } else {
+                    let enemies: Vec<Vec2> = seen
+                        .iter()
+                        .filter(|s| {
+                            s.team != *team && !matches!(s.state, FighterState::KnockedOut { .. })
+                        })
+                        .map(|s| s.position.xz())
+                        .collect();
+                    let free = Vec2::from(arena.0.half_extents) - robot.radius;
+                    roll_away(&body, &robot.floor_roll, free, &enemies)
+                };
+                *state = FighterState::FloorRoll {
+                    frame: 1,
+                    direction,
+                };
             }
             _ => {}
         }
@@ -700,9 +750,9 @@ pub(crate) fn act(
         input.end_tick();
     }
 
-    // Bursts push nearby enemies away and stun them.
+    // Bursts throw nearby enemies away.
     for (b_slot, b_team, b_pos) in bursts {
-        for (slot, team, robot, _, _, _, mut body, mut state, _, mut tempo, _) in &mut q {
+        for (slot, team, robot, _, _, _, mut body, mut state, _, mut tempo, mut combo) in &mut q {
             if *slot == b_slot || *team == b_team || state.is_invulnerable(&robot.0) {
                 continue;
             }
@@ -715,8 +765,17 @@ pub(crate) fn act(
             body.velocity = Vec3::new(away.x, 0.0, away.y) * rules.burst_push + Vec3::Y * 3.0;
             body.grounded = false;
             tempo.hitstop = 0;
-            *state = FighterState::HitStun {
-                remaining: rules.burst_stun,
+            // A way out, not a way in: no wall throws them back into a combo.
+            combo.wall_bounced = true;
+            *state = if rules.burst_knockdown {
+                FighterState::Launched {
+                    full: true,
+                    floaty: false,
+                }
+            } else {
+                FighterState::HitStun {
+                    remaining: rules.burst_stun,
+                }
             };
         }
     }
@@ -946,6 +1005,15 @@ pub(crate) fn integrate(
                     Vec2::ZERO
                 };
             }
+            FighterState::FloorRoll { frame, direction } => {
+                // Comes up facing where the player aims.
+                body.facing = turn_towards(body.facing, aim, turn);
+                flat = if frame <= robot.floor_roll.ticks {
+                    direction * robot.floor_roll.speed
+                } else {
+                    Vec2::ZERO
+                };
+            }
             FighterState::Launched { .. } => {}
             FighterState::Burst { .. } => {
                 flat = Vec2::ZERO;
@@ -1064,6 +1132,7 @@ pub(crate) fn integrate(
                         } else {
                             robot.launch_knockdown_ticks
                         },
+                        lying: 0,
                     };
                     body.velocity.x *= 0.3;
                     body.velocity.z *= 0.3;
@@ -1125,6 +1194,39 @@ fn clamp_to_arena(body: &mut Body, radius: f32, hx: f32, hz: f32) {
         body.position.z = body.position.z.clamp(-lz, lz);
         body.velocity.z = 0.0;
     }
+}
+
+/// Where a floor roll without a direction goes: straight away from the closest
+/// enemy. When a wall would cut that short, along the wall if that ends further
+/// from everybody. `free` is how far from the middle a fighter can stand.
+fn roll_away(body: &Body, roll: &FloorRollDef, free: Vec2, enemies: &[Vec2]) -> Vec2 {
+    let from = body.position.xz();
+    let distance = roll.speed * roll.ticks as f32 * DT;
+    let away = enemies
+        .iter()
+        .map(|e| from - *e)
+        .min_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
+        .unwrap_or_default()
+        .normalize_or(-body.forward().xz());
+    let cut = (from + away * distance).abs().cmpgt(free);
+    let mut ways = vec![away];
+    if cut.x {
+        ways.extend([Vec2::Y, Vec2::NEG_Y]);
+    }
+    if cut.y {
+        ways.extend([Vec2::X, Vec2::NEG_X]);
+    }
+    let ends = |way: Vec2| {
+        let end = (from + way * distance).clamp(-free, free);
+        let nearest = enemies.iter().map(|e| e.distance(end));
+        (nearest.fold(f32::INFINITY, f32::min), end.distance(from))
+    };
+    ways.into_iter()
+        .max_by(|a, b| {
+            let (a, b) = (ends(*a), ends(*b));
+            a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1))
+        })
+        .unwrap_or(away)
 }
 
 /// Fighters push each other apart so they cannot overlap.
@@ -1466,7 +1568,6 @@ pub(crate) fn resolve_hits(
                 let mut new_use = true;
                 if let FighterState::Attack {
                     hit_mask,
-                    connected,
                     frame: f,
                     hit_frame,
                     struck,
@@ -1475,7 +1576,6 @@ pub(crate) fn resolve_hits(
                 {
                     let bit = 1u16 << hit.defender_slot.0.min(15);
                     *hit_mask |= bit;
-                    *connected = true;
                     frame = *f;
                     // One use of the move for each fighter it hits.
                     new_use = *struck & bit == 0;
@@ -1730,9 +1830,13 @@ pub(crate) fn resolve_hits(
         // Hit stop: both freeze (a projectile's owner doesn't).
         tempo.hitstop = tempo.hitstop.max(hitstop);
         if hit.projectile.is_none()
-            && let Ok((.., mut a_tempo)) = q.get_mut(hit.attacker)
+            && let Ok((_, _, _, _, _, mut a_state, .., mut a_tempo)) = q.get_mut(hit.attacker)
         {
             a_tempo.hitstop = a_tempo.hitstop.max(hitstop);
+            // A blocked attack opens no follow-ups that need a hit.
+            if !blocked && let FighterState::Attack { connected, .. } = &mut *a_state {
+                *connected = true;
+            }
         }
 
         hits_out.write(HitLanded {

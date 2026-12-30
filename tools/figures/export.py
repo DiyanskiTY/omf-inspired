@@ -69,7 +69,8 @@ TICK = 1 / 60
 SOFT = 0.018  # metres over which shade fades out on a sculpted face
 SAME = 1e-4  # metres: a point that moves less than this belongs to the bone
 # The drawings had no floor to sink into; here these are lifted until the body rests on it.
-ON_THE_FLOOR = ("land", "dodge", "dodge_back", "knockdown", "knocked_out", "get_up")
+ROLLS = ("floor_roll", "floor_roll_front")
+ON_THE_FLOOR = ("land", "dodge", "dodge_back", "knockdown", "knocked_out", "get_up", *ROLLS)
 # The arm that lights up while a fighter charges, from the hand up: the shaders light these one after the other.
 # 1 to 3 is the right arm, 4 to 6 the left one, which only burns together with it.
 LIGHTS_UP = {"vex": {bone + side: zone + left for side, left in ((".R", 0), (".L", 3)) for bone, zone in (("tips", 1), ("fingers", 1), ("forearm", 2), ("upper_arm", 3))}}
@@ -414,7 +415,8 @@ def to_locals(pose):
 
 def export(kind):
     all_clips = clips(kind)
-    everything = [(q, t) for _, f in all_clips.values() for _, q, t in f]
+    # A ball in a joint could hang on either bone. Without the rolls it stays on the one it always had, and so do the lights.
+    everything = [(q, t) for name, (_, f) in all_clips.items() if name not in ROLLS for _, q, t in f]
     rig = Rig(kind, everything[:: max(1, len(everything) // 60)])
     rest_q, rest_t = all_clips["idle"][1][0][1:]
     pose, P, N, UV, UV2, C, holds, weights, I = mesh(rig, rest_q, rest_t)

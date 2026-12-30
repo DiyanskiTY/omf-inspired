@@ -134,6 +134,10 @@ _Avoid_: escape
 Dodging away on landing instead of lying down. Vex rolls, Striker dashes.
 _Avoid_: recovery
 
+**Floor roll**:
+Rolling away while knocked down, for free; along the wall if one is right behind you.
+_Avoid_: tech roll (that is on landing), wake-up roll
+
 **Counter hit**:
 Hitting an enemy in the startup of their own attack.
 _Avoid_: punish

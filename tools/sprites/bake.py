@@ -1,7 +1,7 @@
 """Bakes a fighter's sprite sheets for the game: every clip in eight directions, packed into pages plus one JSON."""
 
 from fx import *
-from striker_hurt import GUARD_TICKS, HURT, guard
+from striker_hurt import GUARD_TICKS, HURT, ROLL_TICKS, ROLLS, guard
 from striker_moves import AIM, COIL, DASH, DASH_BACK, IDLE_TICKS, JUMP, LAND, LEAP, READY, STRIKER, idle
 import vex_hurt
 import vex_moves
@@ -201,6 +201,8 @@ def states(who):
         C["guard"] = dict(step=4, loop=1, f=[(guard(t / GUARD_TICKS), t / GUARD_TICKS) for t in range(0, GUARD_TICKS, 4)])
         for name, m in HURT.items():
             C[name] = dict(step=1, loop=0, f=[(at(m, t), t / 60) for t in range(int(sum(m["n"])) + 1)])
+        for name, pose in ROLLS.items():
+            C[name] = dict(step=1, loop=0, f=[(pose(t), t / 60) for t in range(ROLL_TICKS + 1)])
     else:
         C.update({name: dict(step=step, loop=loop, f=f) for name, (step, loop, f) in vex_hurt.clips().items()})
     return C

@@ -34,7 +34,7 @@ Inside a tick, sets run in this order (`SimSet`):
 
 ## Data
 - `Body` holds sim position/velocity/facing plus `prev_*` for render interpolation. The renderer never writes it.
-- `FighterState` is the in-match state machine (Free, Attack, Evade, HitStun, Launched, Knockdown, GetUp, KnockedOut).
+- `FighterState` is the in-match state machine (Free, Attack, Evade, HitStun, Launched, Knockdown, FloorRoll, GetUp, KnockedOut).
 - `ComboFocus` is the enemy a fighter is comboing: the leap after a launch goes to them. Only when it is switched on (`on`, off at the start, #78) do attacks turn to them instead of the aim (#76). It works the same for every control source.
 - `Robot(Arc<RobotDef>)` is the content; moves are frame data in `assets/robots/*.ron`.
 - `Arena(ArenaDef)` from `assets/arenas/*.ron`.

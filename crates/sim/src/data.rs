@@ -408,6 +408,33 @@ pub struct DodgeDef {
     pub perfect_refund: f32,
 }
 
+/// Rolling away out of a knockdown (dodge while on the floor). Costs nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FloorRollDef {
+    /// Ticks on the floor before it can start.
+    pub after: u16,
+    pub speed: f32,
+    /// Ticks of movement.
+    pub ticks: u16,
+    /// Invulnerable on frames 1..=invuln_until.
+    pub invuln_until: u16,
+    /// Ticks after the movement before the fighter can act.
+    pub recovery: u16,
+}
+
+impl Default for FloorRollDef {
+    fn default() -> Self {
+        Self {
+            after: 12,
+            speed: 12.0,
+            ticks: 20,
+            invuln_until: 20,
+            recovery: 6,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GuardDef {
     /// Walk speed while guarding, m/s. 0 = guarding holds you on the spot.
@@ -507,6 +534,9 @@ pub struct RobotDef {
     pub launch_knockdown_ticks: u16,
     /// Get-up ticks; the fighter is invulnerable throughout.
     pub getup_ticks: u16,
+    /// The other way up: rolling away.
+    #[serde(default)]
+    pub floor_roll: FloorRollDef,
     pub moves: Vec<MoveDef>,
 }
 

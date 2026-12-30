@@ -38,7 +38,7 @@ var events = host.take_events()      # sparks, sounds, notes
 
 **Projectile:** `owner` (slot), `team`, `position`, `prev_position`, `velocity`, `radius`, `ticks_left`.
 
-**State:** free, guard, charging, attack, skill_charging, pursuit, dodge, block_stun, guard_broken, hit_stun, launched, knockdown, get_up, burst, knocked_out.
+**State:** free, guard, charging, attack, skill_charging, pursuit, dodge, floor_roll, block_stun, guard_broken, hit_stun, launched, knockdown, get_up, burst, knocked_out.
 
 **Hit event:** `kind` "hit", `attacker`, `defender`, `move`, `damage`, `position`, `blocked`, `heavy`, `counter`, `combo_end`, `guard_broken`, `knocked_out`.
 **Note event:** `kind` "note", `slot`, `position`, `note`: Perfect dodge, Break out, Tech, Wall bounce, Floor bounce. Break out also has `reach`, how far it pushes in metres.

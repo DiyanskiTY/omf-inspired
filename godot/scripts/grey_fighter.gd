@@ -10,7 +10,7 @@ const SAFE := Color("6fc4e0")
 const DOWN := Color("5a5f68")
 const HIT_BALL := Color(1.0, 0.45, 0.1, 0.55)
 
-const LEAN := {"launched": -65.0, "knockdown": -90.0, "knocked_out": -90.0, "get_up": -40.0, "guard_broken": -22.0, "hit_stun": -16.0, "pursuit": 35.0, "dodge": 40.0}
+const LEAN := {"launched": -65.0, "knockdown": -90.0, "knocked_out": -90.0, "get_up": -40.0, "guard_broken": -22.0, "hit_stun": -16.0, "pursuit": 35.0, "dodge": 40.0, "floor_roll": 60.0}
 
 var _pose := Node3D.new()
 var _body := MeshInstance3D.new()
@@ -81,7 +81,7 @@ func show_state(f: Dictionary, fraction: float, delta: float) -> void:
 	var yaw := lerp_angle(_prev_yaw, _yaw, fraction)
 	if f.state in ["launched", "knockdown", "get_up", "knocked_out"]:
 		yaw = _fall_yaw
-	elif f.state == "dodge":
+	elif f.state in ["dodge", "floor_roll"]:
 		yaw = atan2(f.velocity.x, f.velocity.z) if Vector2(f.velocity.x, f.velocity.z).length() > 0.1 else yaw
 	_lean = lerpf(_lean, LEAN.get(f.state, 0.0), 1.0 - exp(-22.0 * delta))
 	_pose.rotation = Vector3(deg_to_rad(_lean), yaw, 0.0)

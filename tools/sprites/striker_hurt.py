@@ -5,6 +5,8 @@ normal speed (`FIT`); the game stretches or squeezes only what lies between them
 In a fall he always faces whoever hit him, so he goes over backwards.
 """
 
+from fx import through
+from poses import TOE
 from rig import np, nz, v
 from striker_moves import LOW, READY, P, _move, but, tiptoe
 
@@ -222,6 +224,113 @@ def _up():
     ], [], start=COILED)  # fmt: skip
 
 
+# ---- rolling away on the floor. Both fighters; only what arms, sword and hat do is their own.
+# The rules carry them `ROLL_SPEED` metres a tick. These poses are spots of the arena, seen from where the roll began, so
+# what lies or stands on the floor stays where it is until it is lifted.
+ROLL_SPEED, ROLL_GOES, ROLL_TICKS = 12.0 / 60, 19, 26  # as `floor_roll` in assets/robots; the first tick passes before the first picture
+
+
+def on_toe(spot, up):
+    """Ahead and up for a foot whose toe stays on the floor while its heel comes up by so many degrees."""
+    a = np.radians(up)
+    return spot + TOE[0] * (1 - np.cos(a)) - TOE[1] * np.sin(a), TOE[0] * np.sin(a) + TOE[1] * (1 - np.cos(a))
+
+
+def rolls(P, ready, over, out, legs, wide, rise=(0, 0)):
+    """The two ways to roll. Back over the shoulders: pushed off with both hands, legs first through the air, and down on
+    his feet with his eyes on the enemy. Forwards: up over his feet and on (`legs`). `over` and `out` say what else is in each pose,
+    `rise` how much higher his hips are as he goes over, so that a hat clears the floor."""
+    end = ROLL_SPEED * ROLL_GOES
+
+    def key(t, y, z, pp, cp, hp, right, left, soles, **k):
+        a = np.radians(pp)
+        knee = (np.cos(a), -np.sin(a))  # they bend to the front of his hips
+        feet = dict(RF=(wide, *right), LF=(-wide, *left), Rt=0, Lt=0, Rp=soles, Lp=soles, RK=(0.28, *knee), LK=(-0.28, *knee))
+        return t, dict(pel=(0, y, z), pp=pp, cp=cp, hp=hp, **{**feet, **k})
+
+    def there(way, turned):
+        """His stance where the roll ends, after a full turn over."""
+        far = {n: (ready[n][0], ready[n][1] + way * end, ready[n][2]) for n in ("pel", "RH", "LH", "RF", "LF")}
+        return but(ready, **far, pp=ready["pp"] + turned, hp=ready["hp"] + turned, Rp=ready["Rp"] + turned, Lp=ready["Lp"] + turned)
+
+    def clip(way, turned, body, more):
+        last = there(way, turned)
+        stands = lambda s: {n: last[n] for n in (s + "F", s + "t", s + "p")}
+        for t, q in body:
+            q.update({n: x for s in q.pop("on", "") for n, x in stands(s).items()})
+        names = {n for _, q in body for n in q} | {"hy"}
+        moves = [(t, {n: q[n] for n in names}) for t, q in (*((t, P(**q)) for t, q in body), (ROLL_TICKS, last))]
+        rest = [*((t, P(**q)) for t, q in more.items()), (ROLL_TICKS, last)]
+
+        def pose(t):
+            q, gone = {**through(rest, t), **through(moves, t)}, way * ROLL_SPEED * min(t, ROLL_GOES)
+            return but(q, **{n: (q[n][0], q[n][1] - gone, q[n][2]) for n in ("pel", "RH", "LH", "RF", "LF")})
+
+        return pose
+
+    turn = dict(py=ready["py"], cy=ready["cy"])
+    back = [
+        key(0, 0, 0.15, -96, 12, -76, (0.34, 0.34), (0.30, 0.38), 8),
+        key(2.5, -0.06, 0.38 + rise[0], -146, 40, -84, (-0.30, 0.80), (-0.24, 0.84), 60),
+        key(4.5, -0.44, 0.78 + rise[1], -186, 26, -140, (-0.92, 1.12), (-0.80, 1.22), 150),
+        key(6.5, -0.90, 1.05, -218, 18, -206, (-1.55, 1.00), (-1.45, 1.20), 215),
+        key(8.5, -1.42, 1.00, -254, 8, -290, (-2.10, 0.62), (-2.05, 0.80), 268),
+        key(11.5, -2.12, 0.80, -306, 2, -346, (-2.62, 0.24), (-2.80, 0.22), 330),
+        key(13.4, -2.60, 0.62, -330, 9, -353, (-3.12, 0.22), (-3.44, 0.10), 350, py=0.4 * ready["py"]),
+        key(14.5, -2.84, 0.56, -340, 14, -354, (-3.40, 0.16), (0, 0), 360, py=0.6 * ready["py"], on="L"),
+        key(17.5, -3.46, 0.50, -346, 20, -354, (0, 0), (0, 0), 360, py=0.9 * ready["py"], cy=ready["cy"], on="LR"),
+        key(20.5, -end - 0.10, 0.56, -346, 18, -355, (0, 0), (0, 0), 360, **turn, on="LR"),
+    ]
+    front = [
+        key(0, 0, 0.15, -96, 12, -76, (0.34, 0.34), (0.30, 0.38), 8),
+        key(2.5, 0.02, 0.20, -46, 34, -30, (0.40, 0), (0.34, 0.04), 0),
+        key(4.5, 0.24, 0.42, 4, 40, 10, (0.40, 0), (0.44, 0), 0),
+        key(6.5, 0.78, 0.60, 46, 24, 30, on_toe(0.40, 40), (0.70, 0.26), -40),
+        *legs(key, turn),
+    ]
+    return clip(-1, -360, back, over), clip(1, 360 * round(front[-1][1]["pp"] / 360), front, out)
+
+
+def _leap(key, turn):
+    """On from there in one long low leap, as in his dash."""
+    return [
+        key(9, 1.50, 0.66, 66, 6, 22, (0.72, 0.42), (1.10, 0.34), -70, LK=(-0.28, 0.8, -0.5)),
+        key(12, 2.36, 0.64, 56, 8, 12, (1.72, 0.44), (2.70, 0.30), -40, LK=(-0.28, 0.8, 0.5)),
+        key(14.5, 3.02, 0.58, 34, 12, 6, (2.46, 0.34), (3.74, 0.20), -10, LK=(-0.28, 0.7, 0.7)),
+        key(17, 3.52, 0.50, 18, 20, 4, (3.00, 0.14), (0, 0), -20, py=0.6 * turn["py"], cy=turn["cy"], LK=(-0.28, 0.9, 0.2), on="L"),
+        key(20.5, 3.86, 0.54, 14, 18, 3, (0, 0), (0, 0), 0, **turn, on="LR"),
+    ]
+
+
+def _rolls():
+    flat, loose, back = dict(sheath=_ALONG), dict(sheath=(-0.30, -0.10, -1)), dict(RE=(0.7, -0.7, -0.2), LE=(-0.7, -0.7, -0.2))
+    trails = dict(RE=(0.4, 0.25, 0.9), LE=(-0.7, -0.7, -0.2))  # the sword arm
+    palms = dict(RH=(0.52, -0.66, 0.09), sw=(0.96, -0.26, 0.03), LH=(-0.47, -0.66, 0.09))
+    over = {
+        0: dict(RH=(0.58, -0.50, 0.08), RE=(0.6, -0.1, 1), sw=(0.98, 0.02, 0.01), LH=(-0.50, -0.62, 0.09), LE=(-0.6, 0.2, 1), hat=ON_FACE, **flat, wind=(0, 0, -0.3)),
+        2.5: dict(**palms, RE=(0.6, 0, 1), LE=(-0.6, 0, 1), hat=(32, 0.03, 0.04), **flat, wind=(0, 0.2, -0.3)),
+        4.5: dict(**palms, RE=(1, 0.3, 0.4), LE=(-1, 0.3, 0.4), hat=(30, 0.03, 0.04), **loose, wind=(0, 0.6, 0)),
+        6.5: dict(**palms, RE=(1, 0.3, 0), LE=(-1, 0.3, 0), hat=(20, 0.02, 0.03), **loose, wind=(0, 0.8, 0)),
+        8.5: dict(RH=(0.60, -0.80, 0.46), sw=(0.97, 0.20, 0.06), LH=(-0.54, -0.76, 0.48), RE=(1, -0.2, 0), LE=(-1, -0.2, 0), hat=(10, 0.01, 0.01), **loose, wind=(0, 0.9, 0)),
+        11.5: dict(RH=(0.66, -1.72, 0.86), sw=(0.96, -0.18, 0.20), LH=(-0.58, -1.56, 1.00), **back, sheath=(-0.20, -0.80, -0.60), wind=(0, 0.8, 0.2)),
+        14.5: dict(RH=(0.66, -2.84, 0.86), sw=(0.86, -0.50, 0.08), LH=(-0.52, -2.44, 1.02), **back, wind=(0, 0.6, 0.3)),
+        17.5: dict(RH=(0.58, -3.62, 0.68), sw=(0.76, -0.62, -0.18), LH=(-0.38, -3.02, 0.86), **back, wind=(0, 0.3, 0.3)),
+        20.5: dict(RH=(0.46, -4.02, 0.64), sw=(0.68, -0.67, -0.30), LH=(-0.27, -3.40, 0.74), LE=(-0.7, -0.6, -0.3)),
+    }  # fmt: skip
+    out = {
+        0: over[0],
+        2.5: dict(RH=(0.42, -0.22, 0.13), RE=(0.9, -0.5, 0.3), sw=(0.98, -0.10, 0.02), LH=(-0.38, -0.22, 0.13), LE=(-0.9, -0.5, 0.3), hat=(10, 0.01, 0.01), sheath=(-0.50, -0.60, -0.40), wind=(0, -0.6, 0.1)),
+        4.5: dict(RH=(0.54, 0.22, 0.50), RE=(0.7, -0.3, 0.6), LE=(-0.7, -0.7, -0.2), sw=(0.88, -0.46, 0.06), LH=(-0.40, 0.62, 0.62), wind=(0, -0.8, 0.2)),
+        6.5: dict(RH=(0.52, 0.84, 0.70), **trails, sw=(0.66, -0.74, 0.10), LH=(-0.36, 1.36, 0.86), wind=(0, -1.0, 0.2)),
+        9: dict(RH=(0.50, 1.64, 0.76), **trails, sw=(0.48, -0.87, 0.06), LH=(-0.40, 2.12, 0.92), wind=(0, -1.0, 0.2)),
+        12: dict(RH=(0.50, 2.50, 0.78), **trails, sw=(0.52, -0.85, 0), LH=(-0.44, 2.90, 0.94), wind=(0, -1.0, 0.2)),
+        14.5: dict(RH=(0.52, 3.10, 0.76), **trails, sw=(0.60, -0.79, -0.08), LH=(-0.44, 3.44, 0.96), wind=(0, -0.8, 0.3)),
+        17: dict(RH=(0.52, 3.50, 0.66), RE=(0.5, -0.4, 0.5), LE=(-0.7, -0.7, -0.2), sw=(0.68, -0.70, -0.20), LH=(-0.36, 3.94, 0.84), wind=(0, -0.4, 0.4)),
+        20.5: dict(RH=(0.46, 3.64, 0.64), sw=(0.70, -0.66, -0.28), LH=(-0.27, 4.24, 0.74), LE=(-0.7, -0.6, -0.3)),
+    }  # fmt: skip
+    return rolls(P, READY, over, out, _leap, 0.15, rise=(0.08, 0.24))
+
+
 def _burst():
     """Breaking out of a combo: he balls up and throws everything open at once."""
     return _reel((4, 0, 16), [
@@ -238,5 +347,7 @@ HURT = {
     "block_stun": _blocked(1), "block_stun_2": _blocked(-1), "guard_down": _lowered(), **_hits(), "guard_broken": _broken(), "launched": _launched(), "falling": _falling(),
     "knockdown": _knockdown, "knocked_out": _knocked_out, "get_up": _up(), "burst": _burst(),
 }  # fmt: skip
+_back, _front = _rolls()
+ROLLS = {"floor_roll": _back, "floor_roll_front": _front}  # functions of the tick
 # Ticks at the start and at the end of a clip that always play at normal speed.
 FIT = {"block_stun": (4, 5), "hit_stun": (9, 6), "guard_broken": (14, 10), "knockdown": (16, 10)}

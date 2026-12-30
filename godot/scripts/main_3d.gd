@@ -155,6 +155,8 @@ func _physics_process(_delta: float) -> void:
 			_show_hit(event)
 		else:
 			_effects.add_note(event, _effects.BLOCK if fighters[event.slot].team == fighters[LOCAL_SLOT].team else _effects.ENEMY_WAVE)
+			if event.note == "Break out":
+				_throw_from(event)
 	_effects.on_tick(fighters)
 	surprises.tick(LOCAL_SLOT, fighters, hits, func(f: Dictionary) -> bool: return camera.from_front or camera.is_position_in_frustum(f.position + Vector3.UP))
 
@@ -174,6 +176,14 @@ func _show_hit(event: Dictionary) -> void:
 		_views[event.defender].take_hit(fighters[event.attacker], fighters[event.defender])
 	if LOCAL_SLOT in [event.attacker, event.defender]:
 		_shake = minf(_shake + (0.25 if event.blocked else 0.9 if event.heavy else 0.45), 1.0)
+
+
+## Whoever stood too close to somebody breaking out falls away from them.
+func _throw_from(event: Dictionary) -> void:
+	for i in _views.size():
+		var near: bool = fighters[i].position.distance_to(event.position) < event.reach + 1.0
+		if near and fighters[i].state == "launched" and fighters[i].team != fighters[event.slot].team:
+			_views[i].take_hit(fighters[event.slot], fighters[i])
 
 
 func _process(delta: float) -> void:

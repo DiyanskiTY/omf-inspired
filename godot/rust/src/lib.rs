@@ -120,6 +120,7 @@ fn state_name(state: &FighterState) -> &'static str {
         FighterState::SkillCharging { .. } => "skill_charging",
         FighterState::Pursuit { .. } => "pursuit",
         FighterState::Dodge { .. } => "dodge",
+        FighterState::FloorRoll { .. } => "floor_roll",
         FighterState::BlockStun { .. } => "block_stun",
         FighterState::GuardBroken { .. } => "guard_broken",
         FighterState::HitStun { .. } => "hit_stun",
@@ -140,11 +141,12 @@ fn state_ticks(state: &FighterState) -> u16 {
         FighterState::Attack { frame, .. }
         | FighterState::Pursuit { frame, .. }
         | FighterState::Dodge { frame, .. }
+        | FighterState::FloorRoll { frame, .. }
         | FighterState::Burst { frame } => frame,
         FighterState::BlockStun { remaining }
         | FighterState::GuardBroken { remaining }
         | FighterState::HitStun { remaining }
-        | FighterState::Knockdown { remaining }
+        | FighterState::Knockdown { remaining, .. }
         | FighterState::GetUp { remaining } => remaining,
         FighterState::Free | FighterState::Guard | FighterState::Launched { .. } => 0,
     }

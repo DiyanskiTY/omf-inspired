@@ -553,6 +553,13 @@ fn pick_clip<'a>(
             "dodge",
             Timing::Progress(frac(frame, robot.dodge.ticks + robot.dodge.recovery)),
         ),
+        FighterState::FloorRoll { frame, .. } => st(
+            "dodge",
+            Timing::Progress(frac(
+                frame,
+                robot.floor_roll.ticks + robot.floor_roll.recovery,
+            )),
+        ),
         FighterState::HitStun { .. } => st("hit_stun", Timing::Once),
         FighterState::Launched { .. } => st("launched", Timing::Once),
         FighterState::Knockdown { .. } => st("knockdown", Timing::Once),
@@ -664,7 +671,10 @@ fn animate_models(
         // The roll clip rolls forward: face the dodge direction while rolling.
         if let Ok(mut tr) = roots.get_mut(anim.root) {
             tr.rotation = match *state {
-                FighterState::Dodge { direction, .. } if direction.length_squared() > 0.01 => {
+                FighterState::Dodge { direction, .. }
+                | FighterState::FloorRoll { direction, .. }
+                    if direction.length_squared() > 0.01 =>
+                {
                     // Yaw of the roll direction, relative to the fighter.
                     Quat::from_rotation_y(direction.x.atan2(direction.y) - body.facing)
                 }
@@ -943,7 +953,7 @@ fn target_pose(
             p.torso_drop = -0.1;
             speed = 30.0;
         }
-        FighterState::Dodge { frame, .. } => {
+        FighterState::Dodge { frame, .. } | FighterState::FloorRoll { frame, .. } => {
             let moving = frame <= robot.dodge.ticks;
             p.torso_drop = if moving { -0.35 } else { -0.1 };
             p.torso_pitch = if moving { 0.6 } else { 0.15 };

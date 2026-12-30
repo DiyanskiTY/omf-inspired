@@ -53,6 +53,10 @@ RobotDef(
     knockdown_ticks: 50,
     launch_knockdown_ticks: 30,
     getup_ticks: 22,
+    // Shift on the floor: rolls 4 m away for free (12 m/s for 20 ticks), from
+    // 12 ticks after landing. Can't be hit until the last 6 ticks, on the feet
+    // again but not ready to act. TODO(tune)
+    floor_roll: FloorRollDef(after: 12, speed: 12.0, ticks: 20, invuln_until: 20, recovery: 6),
     moves: [
         // ---- Draw and slash: L, L, L, L (stop after L L to launch with Q) ----
         MoveDef(

@@ -18,8 +18,9 @@ const DEFENCE := [
 	["Shift", "Dodge", "Nothing can hit you at its start. Costs stamina."],
 	["Shift", "Perfect dodge", "Just before a hit lands: freezes the attacker."],
 	["hold Ctrl", "Guard", "Blocks from the front. You can't walk, and it costs stamina."],
-	["Ctrl", "Break out", "While you are being comboed. Costs a lot of stamina."],
+	["Ctrl", "Break out", "While comboed: knocks them down. Costs half your stamina."],
 	["Shift", "Tech roll", "Just before you land after a launch: no knockdown."],
+	["Shift", "Floor roll", "Knocked down: roll away for free, where you push."],
 	["Space", "Jump cancel", "After a ground attack that hit: jump out of it."],
 ]
 const PURSUIT := ["Shift", "Pursuit", "Right after you launched them: leap up to them."]

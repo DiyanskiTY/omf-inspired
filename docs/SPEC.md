@@ -18,7 +18,7 @@ All fighters share the same combat rules and controls; they differ in moves, sta
 | light | LMB | X / RT |
 | heavy | RMB tap; **hold** = power attack | Y |
 | guard | hold Ctrl (or C, mouse back); press while being comboed = burst | LB / LT |
-| dodge | Shift (+ direction): 4.3 m dash (Vex: roll), invulnerable frames 1-10 | B |
+| dodge | Shift (+ direction): 4.3 m dash (Vex: roll), invulnerable frames 1-10; knocked down: roll away for free | B |
 | jump | Space | A |
 | skills 1–4 | Q E R F (tap; some have a hold version) | D-pad |
 
@@ -83,12 +83,12 @@ Routes (tested): A. L L L · B. L L R, R(skill) · C. perfect dodge, L, E, R · 
 
 ## Rules
 - Air: one air string per jump — L L, L R (cross slash), a single L or a single R. Air attacks follow the jump arc (normal gravity, no floating); hits ~22 frames apart. After it ends, no more air attacks until landing; you fall and continue the combo from the ground (or with skills). Never lifts the fighter.
-- Strings: a press during a move starts the next move in the string when its chain window opens; hits of a string land ~17-22 frames apart however fast you press (skill cancels and pursuit also wait for the chain window). Chain windows open whether or not the move hit. Strings end; enders have long recovery.
+- Strings: a press during a move starts the next move in the string when its chain window opens; hits of a string land ~17-22 frames apart however fast you press (skill cancels and pursuit also wait for the chain window). Chain windows open whether or not the move hit, but after a swing that touched nobody the next attack comes 4 ticks later (`whiff_delay`, #80); a hit and a block keep the rhythm. Strings end; enders have long recovery.
 - Rock-paper-scissors: **guard** beats normal attacks from the front (±70°) but roots you to the spot: you can turn, not walk; **guard break** (power attack) beats guard and staggers 50 ticks; **dodge** (invulnerable frames 1–10, Vex 1–9) beats everything if timed.
 - Holding heavy (or a skill with a hold version) roots you to the spot, like guarding: you can turn, not walk. In the air you go on along your jump. A power attack comes out by itself at full charge: Striker 18 ticks, Vex 30.
 - Super armour (Striker's power attack, Vex's R) ignores stun hits but not launches/knockdowns.
 - Juggles (values in `assets/rules/combat.ron`): every hit on an airborne fighter counts as an air hit. Air hits lift 5 → 3.5 → 2.5 m/s, and launchers on an airborne fighter are capped to that lift. Each air hit adds 10% gravity. The 4th air hit ends the combo: forced hard knockdown, "COMBO END" on the HUD, no hits until they land and get up (invulnerable). The count resets only after they recover.
-- Skills: never count toward the air-hit limit, reset it when they hit an airborne fighter (so a full L L L L fits after a skill), can hit after COMBO END, and can cancel the recovery of any normal attack. A skill that connected can flow into a normal attack, and skills marked `cancel_into_skills` (Razor Spin) into another skill. Cooldowns keep each skill to once per combo. No ultimate meter: F is a long cooldown.
+- Skills: never count toward the air-hit limit, reset it when they hit an airborne fighter (so a full L L L L fits after a skill), can hit after COMBO END, and can cancel the recovery of any normal attack. A skill that hit can flow into a normal attack, and skills marked `cancel_into_skills` (Razor Spin) into another skill; a blocked one can do neither (#80). Cooldowns keep each skill to once per combo. No ultimate meter: F is a long cooldown.
 - Tap/hold skills: a skill with a `held` variant waits up to `skill_hold_ticks` (12) — release = tap version, keep holding = hold version.
 - Iaido Rhythm (passive): on moves marked `iaido`, pressing the next attack within 6 ticks after the hit lands = PERFECT cancel, the next move skips 3 startup frames. No meter, no damage bonus.
 - Aerial pursuit: Shift after a move that launched someone (within 45 ticks, 9 m) dashes up next to them; you arrive with a fresh air string and a small hop (5 m/s up) whose arc the air string follows.
@@ -100,20 +100,21 @@ Routes (tested): A. L L L · B. L L R, R(skill) · C. perfect dodge, L, E, R · 
 - Damage = move base × archetype multiplier (Tank 0.9 / Zoner 1.0 / Rushdown 1.05) × 1.5 for a back hit that opens a combo × combo scaling (100/95/90/85/80/75/70%, then 62/54/46/38/32/27/23/20%). Striker's main route (L L Q, Shift, air L, E, R) ≈ 1025: ~3.2 combos to kill a tank; with F as the ender ≈ 1130: ~2.9. Longest all-in routes ≈ 1400 (43% of a tank).
 - Combo stun decay: each extra hit shortens stun by 8%, down to 40%.
 - Repeat penalty: the same move used again in one combo does 70% / 50% / 35% damage on its 2nd / 3rd / 4th+ use, with 90% / 80% stun and air lift (a multi-hit move is one use, and each enemy hit by one swing counts their own). Varied routes beat looping the string.
-- Jump-cancel: Space during a ground attack that connected jumps out of it, from the move's chain window (or recovery); not on whiff; a string press made first goes first. L R, Space, air L L, then a ground L on landing is one combo.
+- Jump-cancel: Space during a ground attack that hit or was blocked jumps out of it, from the move's chain window (or recovery); not on whiff; a string press made first goes first. L R, Space, air L L, then a ground L on landing is one combo.
 - Air attacks: follow the jump arc (the jump's momentum is kept); you can steer only a little (up to 20% of walk speed), only the first way you push that jump.
 - Each move instance hits each defender once; no friendly fire by default.
 - Practice: refill (F4 in the old client, always on in 2D, off in 3D) restores HP and armor whenever a fighter is idle; KO revives after 2 s with full bars.
 - Practice, 3D game (#77): L locks your health and armor, B the bots'; hits land as always, but the bars stay full. 0 to 9 sets the number of bots and starts again.
-- Bots that fight back use their skills: to open, also from further away; to end a string that hits; and after a skill that flows into another one. Vex slips past attacks with Q. How often: `bots` in `combat.ron`, TODO(tune). They never jump and never hold heavy.
+- Bots that fight back use their skills: to open, also from further away; to end a string that hits; and after a skill that flows into another one. Vex slips past attacks with Q. Knocked down they roll away half of the time (#81), at a moment you can't know. How often: `bots` in `combat.ron`, TODO(tune). They never jump and never hold heavy.
 - Practice: instant cooldowns (N in the 3D game, off at the start) make every skill ready again at once, for everyone in the match. Stamina costs stay. Only for trying skills out: a skill that cancels into skills (Razor Spin) can then follow itself, so combos have no limit.
 
 ## Feel and depth (values in combat.ron)
 - **Hit stop:** both fighters freeze 2 ticks on a light hit, 3 on a heavy (launch / knockdown / heavy button), 1 per non-final hit of a multi-hit skill, 2 when blocked; counter hits +2. The defender shakes.
-- **Presses:** while attacking (or charging, pursuing, frozen) presses wait until the move allows the next action; when a move ends, only presses from its last 8 ticks carry over. While being hit, knocked down or getting up, presses are dropped (except guard for burst and dodge for tech) and nothing carries into the first free tick, so neither side can mash through the end of a combo. Otherwise the buffer is 8 ticks.
+- **Presses:** while attacking (or charging, pursuing, frozen) presses wait until the move allows the next action; when a move ends, only presses from its last 8 ticks carry over. While being hit, knocked down or getting up, presses are dropped (except guard for burst, and dodge for the tech roll and the floor roll) and nothing carries into the first free tick, so neither side can mash through the end of a combo. Otherwise the buffer is 8 ticks.
 - **Air reach:** ground attacks also hit an airborne target 0.7 m higher than their hitbox.
-- **Burst:** Ctrl while being comboed (3+ hits taken, 50 stamina, once per combo): invulnerable 20 ticks, enemies within 3 m are pushed away (12 m/s, ending ~5.7 m apart) and stunned 24 ticks.
+- **Burst:** Ctrl while being comboed (3+ hits taken, 50 stamina, once per combo): invulnerable 20 ticks, enemies within 3 m are thrown away (12 m/s, ending ~4.3 m apart) and knocked down (#80). You can act about a second before they are up again. They can tech roll before they land, and a wall behind them does not throw them back.
 - **Tech roll:** Shift within the buffer before landing from a launch: a dodge instead of the knockdown; 10 stamina. Not possible on a floor bounce.
+- **Floor roll (#81):** Shift while you lie on the floor, from 12 ticks after you hit it (pressed earlier it comes then): 4 m in 20 ticks where you push, or without a direction straight away from the closest enemy, and you come up facing your aim. If a wall would cut that short, a roll without a direction goes along the wall instead, to the side that ends further from everybody (#82); whoever pushes into a wall stays there. Costs nothing. Nothing can hit you until the last 6 ticks, in which you stand but can't act yet. It gives no perfect dodge, does not go through bodies, and is not possible once you are getting up. `floor_roll` of each robot, TODO(tune).
 - **Counter hit:** hitting a fighter in their attack's startup (or charging): +15% damage, +50% stun, "COUNTER".
 - **No parry (#79):** a guard blocks the same whenever it goes up. It always costs stamina and never stuns the attacker; what you get is the first move after a blocked string ender.
 - **Perfect dodge:** an attack overlaps you in dodge frames 1-6: the attacker freezes 12 ticks and that swing can't hit you; your next attack within 40 ticks starts 3 frames in and is a counter hit.
@@ -127,7 +128,7 @@ Routes (tested): A. L L L · B. L L R, R(skill) · C. perfect dodge, L, E, R · 
 - F7 combo trials for your character (`assets/trials/<robot>.ron`; done steps turn green; CLEAR when finished).
 - P (3D game): move list of your fighter; the fight waits while it is open.
 - F8 / F9 change your / the dummy's character (roster in `assets/robots/roster.ron`).
-- F2 dummy modes now include "Escape": it bursts out after 3 hits and tech-rolls.
+- F2 dummy modes now include "Escape": it bursts out after 3 hits, tech-rolls, and rolls away on the floor.
 
 ## Open questions
 - Further characters' kits.

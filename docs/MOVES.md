@@ -52,6 +52,8 @@ He stands low and side-on on springy legs, both arms hanging loose, the katana h
 | falling | `falling` | On his back in the air, legs up, the sword arm flung out, the hat sliding forward. |
 | knocked down | `knockdown` | Hits the floor with his back and the hat slips over his face. He bounces once, lies limp, stirs, and draws his knees up to his chest. |
 | getting up | `get_up` | Out of that he springs off his shoulders straight onto his feet, the hat falling back into place, and rises into his stance. |
+| Shift while lying | `floor_roll` | Away from where his feet point, or to the side: his knees whip up over his head, he pushes off with both fists, flies feet first and lands low with his eyes on the enemy, the sword trailing. His head never touches the floor, so the hat stays on. |
+| Shift while lying, on ahead | `floor_roll_front` | The way his feet point: he rocks up onto them and goes on in one long low leap, as in his dash. |
 | knocked out | `knocked_out` | Falls the same way, then goes limp and stays flat on his back, the hat over his face. |
 | Ctrl while being hit | burst | Throws both arms wide and stands up tall out of the blows, then sinks back into his stance. |
 
@@ -110,5 +112,7 @@ At the end of each strike in the air both legs reach for the floor again, and wh
 | coming down | `falling` | On her back, limbs loose above her, her hair fanned out. |
 | knocked down | `knockdown` | Her legs fly up and drop, she bounces once and lies with her hair spread over the floor. Then she stirs, draws both knees up and rolls back onto her shoulders, palms beside her head. |
 | getting up | `get_up` | One spring: both legs whip up, her palms push the floor away, she flies for a moment with her back arched, hair and silk streaming, and lands low with each foot where it stands in her stance. Then she rises; no foot moves again. (Striker springs up too, but lands on both feet at once and steps back.) |
+| Shift while lying | `floor_roll` | Like Striker's, but she really rolls over her shoulders before her palms push off, hair and silk after her. |
+| Shift while lying, on ahead | `floor_roll_front` | She sits up, dives over her hands into a forward roll and comes up out of it in one long step. |
 | knocked out | `knocked_out` | Falls the same way, goes limp and stays flat on her back. |
 | Ctrl while being hit | burst | Gathers herself, then one full turn with both palms thrown wide, hair and silk flying. |

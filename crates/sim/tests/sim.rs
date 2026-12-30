@@ -618,6 +618,298 @@ fn sweep_knocks_down_then_fighter_gets_up() {
     assert_eq!(state(&app, d), FighterState::Free);
 }
 
+/// Knocked down by L L R; the attacker stands still. Runs until the floor.
+fn floored(d_robot: Arc<RobotDef>) -> (App, Entity, Entity) {
+    let mut app = app();
+    let a = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+    let d = spawn_robot(&mut app, 1, 1, Vec3::Z * 1.5, PI, d_robot);
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::NONE);
+    for (b, wait) in [
+        (Buttons::LIGHT, 17),
+        (Buttons::LIGHT, 17),
+        (Buttons::HEAVY, 0),
+    ] {
+        tap(&mut app, a, 0.0, b);
+        run(&mut app, wait);
+    }
+    for _ in 0..90 {
+        if matches!(state(&app, d), FighterState::Knockdown { .. }) {
+            drain_hits(&mut app);
+            return (app, a, d);
+        }
+        step(&mut app);
+    }
+    panic!("never knocked down: {:?}", state(&app, d));
+}
+
+fn rolls(s: FighterState) -> bool {
+    matches!(s, FighterState::FloorRoll { .. })
+}
+
+#[test]
+fn shift_on_the_floor_rolls_away_for_free() {
+    for r in [robot(), vex()] {
+        // Pressed the moment they land, a little later, and just before they
+        // would get up by themselves.
+        for press in [0u16, 11, 12, 30, r.knockdown_ticks - 2] {
+            let (mut app, a, d) = floored(r.clone());
+            let roll = r.floor_roll;
+            // Not even with an empty bar.
+            app.world_mut().get_mut::<Meters>(d).unwrap().stamina = 0.0;
+            run(&mut app, press as u32);
+            let from = body(&app, d).position;
+            tap(&mut app, d, PI, Buttons::DODGE);
+            let mut waited = 1;
+            while !rolls(state(&app, d)) {
+                step(&mut app);
+                waited += 1;
+                assert!(waited < 20, "{} after {press}: no roll", r.id);
+            }
+            // An early press waits until the roll is possible.
+            assert_eq!(press + waited, roll.after.max(press + 1), "{}", r.id);
+            let mut ticks = 0;
+            while rolls(state(&app, d)) {
+                ticks += 1;
+                let safe = state(&app, d).is_invulnerable(&r);
+                assert_eq!(safe, ticks <= roll.invuln_until, "{} tick {ticks}", r.id);
+                step(&mut app);
+            }
+            assert_eq!(ticks, roll.ticks + roll.recovery);
+            assert_eq!(state(&app, d), FighterState::Free);
+            let gone = body(&app, d).position - from;
+            // Away from whoever knocked them down.
+            assert!(gone.z > 3.5 && gone.x.abs() < 0.3, "{}: {gone}", r.id);
+            assert!(body(&app, a).position.distance(body(&app, d).position) > 4.5);
+            // Nothing was spent: the bar only went up, without a pause.
+            let m = *app.world().get::<Meters>(d).unwrap();
+            let earned = r.stamina_regen * (press + waited + ticks) as f32 / 60.0;
+            assert!(
+                (m.stamina - earned).abs() < 1.0,
+                "{} of {earned}",
+                m.stamina
+            );
+        }
+    }
+}
+
+#[test]
+fn a_floor_roll_goes_where_you_push_it() {
+    for (x, z) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.7, 0.7)] {
+        let (mut app, _, d) = floored(robot());
+        run(&mut app, 15);
+        let from = body(&app, d).position;
+        let way = Vec2::new(x, z);
+        // Aims somewhere else meanwhile, and comes up facing that.
+        input(&mut app, d, way, PI / 2.0, Buttons::DODGE);
+        run(&mut app, 30);
+        let gone = (body(&app, d).position - from).xz();
+        assert!(gone.dot(way.normalize()) > 3.5, "{way}: {gone}");
+        assert!(gone.perp_dot(way.normalize()).abs() < 0.3, "{way}: {gone}");
+        assert!(angle_diff(body(&app, d).facing, PI / 2.0).abs() < 0.05);
+    }
+}
+
+#[test]
+fn a_floor_roll_without_a_direction_flees_the_closest_enemy() {
+    // Looking away from them, with another enemy further off on the other side.
+    // Closer still: somebody of your own team, and an enemy who is knocked out.
+    let (mut app, a, d) = floored(robot());
+    let at = body(&app, d).position;
+    spawn(&mut app, 2, 0, at + Vec3::Z * 6.0, PI);
+    spawn(&mut app, 3, 1, at + Vec3::new(-0.9, 0.0, -1.1), 0.0);
+    let out = spawn(&mut app, 4, 0, at + Vec3::Z * 1.4, PI);
+    app.world_mut().get_mut::<Health>(out).unwrap().current = 0;
+    *app.world_mut().get_mut::<FighterState>(out).unwrap() = FighterState::KnockedOut { ticks: 0 };
+    app.world_mut().get_mut::<Body>(d).unwrap().facing = 0.0;
+    app.world_mut().get_mut::<Body>(a).unwrap().position = at + Vec3::NEG_X * 1.5;
+    run(&mut app, 14);
+    tap(&mut app, d, 0.0, Buttons::DODGE);
+    run(&mut app, 24);
+    let gone = body(&app, d).position - at;
+    assert!(gone.x > 3.5 && gone.z.abs() < 0.3, "{gone}");
+}
+
+/// The defender lies at `at` with enemies around, presses Shift and maybe a
+/// direction. Returns the way they went.
+fn rolled_from(r: &Arc<RobotDef>, at: Vec3, enemies: &[Vec3], push: Vec2) -> Vec3 {
+    let (mut app, a, d) = floored(r.clone());
+    app.world_mut().get_mut::<Body>(d).unwrap().position = at;
+    app.world_mut().get_mut::<Body>(a).unwrap().position = enemies[0];
+    for (i, e) in enemies.iter().enumerate().skip(1) {
+        spawn(&mut app, i as u8 + 1, 0, *e, 0.0);
+    }
+    run(&mut app, 14);
+    let from = body(&app, d).position;
+    input(&mut app, d, push, PI, Buttons::DODGE);
+    step(&mut app);
+    assert!(rolls(state(&app, d)));
+    run(&mut app, r.floor_roll.ticks as u32 + 2);
+    body(&app, d).position - from
+}
+
+#[test]
+fn a_floor_roll_without_a_direction_goes_along_a_wall_behind_you() {
+    let half = ArenaDef::from_ron(ARENA).unwrap().half_extents.1;
+    for r in [robot(), vex()] {
+        let edge = half - r.radius;
+        for wall in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+            let side = wall.cross(Vec3::Y);
+            for gap in [0.0, 1.0, 2.0] {
+                let at = wall * (edge - gap);
+                // Right in front, and a little to each side: then the other way.
+                for off in [0.0, 0.5, -0.5] {
+                    let foe = at - wall * 1.5 + side * off;
+                    let gone = rolled_from(&r, at, &[foe], Vec2::ZERO);
+                    let along = gone.dot(side);
+                    let hint = format!("{} {gap} m from {wall}, {off}: {gone}", r.id);
+                    assert!(along.abs() > 3.5, "{hint}");
+                    assert!(along * off <= 0.0, "{hint}");
+                    assert!((at + gone).distance(foe) > 4.0, "{hint}");
+                }
+                // Another enemy waits on one side: to the other one.
+                for off in [4.0, -4.0] {
+                    let foes = [at - wall * 1.5, at + side * off];
+                    let along = rolled_from(&r, at, &foes, Vec2::ZERO).dot(side);
+                    assert!(along * off < 0.0 && along.abs() > 3.5, "{along} from {off}");
+                }
+            }
+            // Room enough: straight away from the closest, as anywhere else,
+            // also with somebody else over there.
+            let at = wall * (edge - 4.2);
+            let foes = [at - wall * 1.5, at + wall * 4.0 + side * 2.0];
+            let gone = rolled_from(&r, at, &foes, Vec2::ZERO);
+            assert!(gone.dot(wall) > 3.5, "{} {wall}: {gone}", r.id);
+            // Whoever pushes into the wall gets the wall.
+            let (at, push) = (wall * edge, wall.xz());
+            let gone = rolled_from(&r, at, &[at - wall * 1.5], push);
+            assert!(gone.length() < 0.3, "{} {wall}: {gone}", r.id);
+        }
+        // In a corner, cut off across it or along one of its walls.
+        let at = Vec3::new(edge, 0.0, edge);
+        for foe in [Vec3::new(1.1, 0.0, 1.1), Vec3::X * 1.5, Vec3::Z * 1.5] {
+            let gone = rolled_from(&r, at, &[at - foe], Vec2::ZERO);
+            assert!(gone.length() > 3.5, "{} {foe}: {gone}", r.id);
+            assert!(
+                (at + gone).distance(at - foe) > 2.9,
+                "{} {foe}: {gone}",
+                r.id
+            );
+        }
+    }
+}
+
+#[test]
+fn a_floor_roll_with_no_enemy_left_takes_the_free_way_out_of_a_corner() {
+    let (mut app, a, d) = floored(robot());
+    let edge = ArenaDef::from_ron(ARENA).unwrap().half_extents.1 - robot().radius;
+    app.world_mut().get_mut::<Health>(a).unwrap().current = 0;
+    *app.world_mut().get_mut::<FighterState>(a).unwrap() = FighterState::KnockedOut { ticks: 0 };
+    for corner in [Vec3::new(1.0, 0.0, 1.0), Vec3::new(-1.0, 0.0, -1.0)] {
+        let mut body_d = app.world_mut().get_mut::<Body>(d).unwrap();
+        body_d.position = corner * edge;
+        // On his back, head towards the corner.
+        body_d.facing = (-corner.x).atan2(-corner.z);
+        *app.world_mut().get_mut::<FighterState>(d).unwrap() = FighterState::Knockdown {
+            remaining: 30,
+            lying: robot().floor_roll.after,
+        };
+        tap(&mut app, d, 0.0, Buttons::DODGE);
+        run(&mut app, 30);
+        let gone = body(&app, d).position.distance(corner * edge);
+        assert!(gone > 3.5, "{corner}: {gone}");
+    }
+}
+
+#[test]
+fn a_bot_with_its_back_to_a_wall_rolls_clear_of_it() {
+    let edge = ArenaDef::from_ron(ARENA).unwrap().half_extents.1 - robot().radius;
+    for seed in 0..60 {
+        let (mut app, a, d) = floored(robot());
+        app.insert_resource(SimRng::new(seed * 77 + 5));
+        app.world_mut()
+            .resource_mut::<MatchRules>()
+            .bots
+            .floor_roll_chance = 100;
+        let bot = Bot {
+            mode: BotMode::Fight,
+            ..default()
+        };
+        app.world_mut().entity_mut(d).insert(bot);
+        app.world_mut().get_mut::<Body>(d).unwrap().position = Vec3::Z * edge;
+        app.world_mut().get_mut::<Body>(a).unwrap().position = Vec3::Z * (edge - 1.5);
+        while !rolls(state(&app, d)) {
+            step(&mut app);
+        }
+        let from = body(&app, d).position;
+        run(&mut app, robot().floor_roll.ticks as u32);
+        let gone = body(&app, d).position.distance(from);
+        assert!(gone > 2.3, "seed {seed}: {gone}");
+    }
+}
+
+#[test]
+fn no_roll_before_the_floor_and_none_while_getting_up_or_knocked_out() {
+    let (mut app, _, d) = floored(robot());
+    run(&mut app, robot().knockdown_ticks as u32 + 2);
+    assert!(matches!(state(&app, d), FighterState::GetUp { .. }));
+    for _ in 0..40 {
+        tap(&mut app, d, PI, Buttons::NONE);
+        // Getting up can't be cut short; once up, Shift is a dodge again.
+        let b = if matches!(state(&app, d), FighterState::GetUp { .. }) {
+            Buttons::DODGE
+        } else {
+            Buttons::NONE
+        };
+        tap(&mut app, d, PI, b);
+        assert!(!rolls(state(&app, d)));
+        assert!(!matches!(state(&app, d), FighterState::Dodge { .. }));
+    }
+    let (mut app, _, d) = floored(robot());
+    app.world_mut().get_mut::<Health>(d).unwrap().current = 0;
+    *app.world_mut().get_mut::<FighterState>(d).unwrap() = FighterState::KnockedOut { ticks: 0 };
+    for _ in 0..30 {
+        tap(&mut app, d, PI, Buttons::DODGE);
+        step(&mut app);
+        assert!(!rolls(state(&app, d)));
+    }
+}
+
+#[test]
+fn a_floor_roll_gets_away_but_can_be_caught_at_its_end() {
+    // Striking right on top of them: the roll slips out, and it is no perfect
+    // dodge, which would freeze the attacker for free.
+    let slash = mv("slash1");
+    for early in 0..=slash.startup as u32 + 2 {
+        let (mut app, a, d) = floored(robot());
+        let at = body(&app, d).position;
+        app.world_mut().get_mut::<Body>(a).unwrap().position = at + Vec3::NEG_Z * 1.2;
+        run(&mut app, 45 - early);
+        tap(&mut app, a, 0.0, Buttons::LIGHT);
+        run(&mut app, early);
+        tap(&mut app, d, PI, Buttons::DODGE);
+        run(&mut app, 30);
+        assert!(drain_hits(&mut app).is_empty(), "{early}");
+        assert!(notes(&mut app).is_empty(), "{early}");
+    }
+    // Somebody who waits where it ends hits them before they can act.
+    let (mut app, a, d) = floored(robot());
+    let at = body(&app, d).position;
+    run(&mut app, 14);
+    tap(&mut app, d, PI, Buttons::DODGE);
+    app.world_mut().get_mut::<Body>(a).unwrap().position = at + Vec3::Z * 5.3;
+    let roll = robot().floor_roll;
+    run(&mut app, (roll.ticks - slash.startup) as u32);
+    tap(&mut app, a, PI, Buttons::LIGHT);
+    for _ in 0..roll.recovery + slash.startup {
+        if !rolls(state(&app, d)) {
+            break;
+        }
+        step(&mut app);
+    }
+    assert_eq!(drain_hits(&mut app).len(), 1);
+    assert!(matches!(state(&app, d), FighterState::HitStun { .. }));
+}
+
 #[test]
 fn practice_refills_after_a_combo() {
     let (mut app, a, d) = duel(1);
@@ -896,7 +1188,8 @@ fn bots_throw_the_flying_blade_at_whoever_keeps_away() {
             let m = &robot().moves[move_index as usize];
             if m.projectile.is_some() {
                 let gap = body(&app, a).position.distance(body(&app, d).position);
-                close += (gap < 1.5) as u32;
+                let comboed = app.world().get::<ComboTaken>(d).unwrap().hits > 0;
+                close += (gap < 1.5 && !comboed) as u32;
                 *thrown.entry(m.held).or_default() += 1;
             }
         }
@@ -906,20 +1199,21 @@ fn bots_throw_the_flying_blade_at_whoever_keeps_away() {
             .filter(|h| blades.contains(&h.move_id.as_str()))
             .count();
     }
-    // Both versions, seldom close up (at the end of a combo, or he runs into
-    // it), and somebody who runs on gets hit now and then.
+    // Both versions, never close up unless it ends a combo, and somebody who
+    // runs on gets hit now and then.
     assert!(
         thrown.len() == 2 && thrown.values().sum::<u32>() >= 12,
         "{thrown:?}"
     );
     assert!(hits >= 3, "{hits} hits of {thrown:?}");
-    assert!(close * 4 <= thrown.values().sum(), "{close} of {thrown:?}");
+    assert_eq!(close, 0, "of {thrown:?}");
 }
 
 #[test]
 fn a_vex_bot_slips_past_attacks_with_her_dash() {
     let mut app = app();
-    let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, vex());
+    let r = vex();
+    let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, r.clone());
     let d = spawn(&mut app, 1, 1, Vec3::Z * 1.5, PI);
     app.world_mut().entity_mut(a).insert(Bot {
         mode: BotMode::Fight,
@@ -942,14 +1236,50 @@ fn a_vex_bot_slips_past_attacks_with_her_dash() {
         let mut dashed = false;
         for _ in 0..20 {
             step(&mut app);
-            dashed |= matches!(state(&app, a), FighterState::Attack { .. });
+            let s = state(&app, a);
+            dashed |= s.current_move(&r).is_some_and(|(m, _)| m.id == "v_phase");
         }
         dashes += dashed as u32;
-        caught += (dashed && !drain_hits(&mut app).is_empty()) as u32;
+        let hit = drain_hits(&mut app).iter().any(|h| h.defender.0 == 0);
+        caught += (dashed && hit) as u32;
         run(&mut app, 60);
     }
     assert!(dashes >= 8, "dashed {dashes} times of 40");
     assert_eq!(caught, 0, "of {dashes} dashes");
+}
+
+#[test]
+fn bots_roll_away_on_the_floor_as_often_as_the_rules_say() {
+    for (chance, least, most) in [(0, 0, 0), (50, 60, 140), (100, 200, 200)] {
+        let mut rolled = 0;
+        for seed in 0..200 {
+            let (mut app, a, d) = floored(robot());
+            app.insert_resource(SimRng::new(seed * 77 + 5));
+            app.world_mut()
+                .resource_mut::<MatchRules>()
+                .bots
+                .floor_roll_chance = chance;
+            app.world_mut().entity_mut(d).insert(Bot {
+                mode: BotMode::Fight,
+                ..default()
+            });
+            let before = body(&app, a).position.distance(body(&app, d).position);
+            while state(&app, d) != FighterState::Free {
+                step(&mut app);
+                if let FighterState::FloorRoll { frame, .. } = state(&app, d) {
+                    rolled += (frame == 1) as u32;
+                    if frame == robot().floor_roll.ticks {
+                        let now = body(&app, a).position.distance(body(&app, d).position);
+                        assert!(now > before + 2.0, "away from the enemy: {before} {now}");
+                    }
+                }
+            }
+        }
+        assert!(
+            (least..=most).contains(&rolled),
+            "{chance}%: {rolled} of 200"
+        );
+    }
 }
 
 #[test]
@@ -1091,6 +1421,8 @@ fn rules_file_matches_code_defaults() {
     assert_eq!(file.damage_scaling, code.damage_scaling);
     assert_eq!(file.juggle_lift, code.juggle_lift);
     assert_eq!(file.bots, code.bots);
+    assert_eq!(file.burst_knockdown, code.burst_knockdown);
+    assert_eq!(file.whiff_delay, code.whiff_delay);
 }
 
 fn jump_apex() -> f32 {
@@ -2030,8 +2362,35 @@ fn ground_attacks_reach_a_higher_airborne_target() {
 }
 
 #[test]
-fn burst_breaks_a_combo_and_pushes_the_attacker_away() {
-    let (mut app, a, d) = duel(1);
+fn burst_breaks_a_combo_and_knocks_the_attacker_down() {
+    let (mut app, a, d) = burst(Vec3::ZERO);
+    assert!(
+        matches!(state(&app, d), FighterState::Burst { .. }),
+        "{:?}",
+        state(&app, d)
+    );
+    assert!(notes(&mut app).iter().any(|n| n.kind == NoteKind::Burst));
+    run(&mut app, 30);
+    assert!(
+        matches!(state(&app, a), FighterState::Knockdown { .. }),
+        "attacker on the floor: {:?}",
+        state(&app, a)
+    );
+    // Too far away to be hit before they are up, unless you go after them.
+    let apart = body(&app, a).position.distance(body(&app, d).position);
+    assert!(apart > 4.0, "{apart}");
+    assert!(
+        matches!(state(&app, d), FighterState::Free),
+        "whoever broke out can act first: {:?}",
+        state(&app, d)
+    );
+}
+
+/// Three hits land and the defender breaks out; the attacker stood at `at`.
+fn burst(at: Vec3) -> (App, Entity, Entity) {
+    let mut app = app();
+    let a = spawn(&mut app, 0, 0, at, 0.0);
+    let d = spawn(&mut app, 1, 1, at + Vec3::Z * 1.5, PI);
     for _ in 0..3 {
         tap(&mut app, a, 0.0, Buttons::LIGHT);
         run(&mut app, 18);
@@ -2040,23 +2399,147 @@ fn burst_breaks_a_combo_and_pushes_the_attacker_away() {
     assert!(taken >= 3, "three hits in: {taken}");
     tap(&mut app, d, PI, Buttons::GUARD);
     run(&mut app, 1);
-    assert!(
-        matches!(state(&app, d), FighterState::Burst { .. }),
-        "{:?}",
-        state(&app, d)
-    );
-    assert!(notes(&mut app).iter().any(|n| n.kind == NoteKind::Burst));
-    run(&mut app, 10);
-    assert!(
-        matches!(state(&app, a), FighterState::HitStun { .. }),
-        "attacker interrupted: {:?}",
-        state(&app, a)
-    );
-    assert!(body(&app, a).position.distance(body(&app, d).position) > 2.5);
-    // Once the push settles they end up well out of reach.
-    run(&mut app, 30);
-    let apart = body(&app, a).position.distance(body(&app, d).position);
-    assert!(apart > 5.0, "{apart}");
+    (app, a, d)
+}
+
+#[test]
+fn whoever_is_thrown_by_a_burst_can_tech_roll() {
+    let (mut app, a, _) = burst(Vec3::ZERO);
+    let mut teched = false;
+    for t in 0..40 {
+        let b = if t % 4 == 0 {
+            Buttons::DODGE
+        } else {
+            Buttons::NONE
+        };
+        input(&mut app, a, Vec2::ZERO, 0.0, b);
+        step(&mut app);
+        teched |= notes(&mut app).iter().any(|n| n.kind == NoteKind::Tech);
+        assert!(!matches!(state(&app, a), FighterState::Knockdown { .. }));
+    }
+    assert!(teched);
+}
+
+#[test]
+fn a_burst_next_to_a_wall_gives_no_free_combo() {
+    // The attacker has the wall 1 m behind them: they stay down there.
+    let half = ArenaDef::from_ron(ARENA).unwrap().half_extents.1;
+    let (mut app, a, d) = burst(Vec3::NEG_Z * (half - 1.0));
+    for _ in 0..40 {
+        step(&mut app);
+        assert!(
+            !notes(&mut app)
+                .iter()
+                .any(|n| n.kind == NoteKind::WallBounce)
+        );
+    }
+    assert!(matches!(state(&app, a), FighterState::Knockdown { .. }));
+    // Later on the wall throws them back again as always: L L L L.
+    run(&mut app, 120);
+    for (e, from_wall, yaw) in [(a, 2.0, 0.0), (d, 3.5, PI)] {
+        let at = Vec3::NEG_Z * (half - from_wall);
+        app.world_mut().entity_mut(e).insert(Body::at(at, yaw));
+    }
+    let mut bounced = 0;
+    for t in 0..120u32 {
+        let b = if t.is_multiple_of(18) && t < 80 {
+            Buttons::LIGHT
+        } else {
+            Buttons::NONE
+        };
+        input(&mut app, d, Vec2::ZERO, PI, b);
+        step(&mut app);
+        let notes = notes(&mut app);
+        bounced += (notes.iter())
+            .filter(|n| n.kind == NoteKind::WallBounce)
+            .count();
+    }
+    assert_eq!(bounced, 1);
+}
+
+#[test]
+fn a_missed_swing_delays_the_next_of_the_string() {
+    // Ticks between the first and the second attack while mashing L.
+    let gap = |distance: f32, guards: bool| {
+        let mut app = app();
+        let a = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+        let d = spawn(&mut app, 1, 1, Vec3::Z * distance, PI);
+        if guards {
+            input(&mut app, d, Vec2::ZERO, PI, Buttons::GUARD);
+        }
+        let mut frames = 0;
+        for t in 0..60 {
+            let b = if t % 4 == 0 {
+                Buttons::LIGHT
+            } else {
+                Buttons::NONE
+            };
+            input(&mut app, a, Vec2::ZERO, 0.0, b);
+            step(&mut app);
+            match state(&app, a).current_move(&robot()) {
+                Some((m, frame)) if m.id == "slash1" => frames = frame,
+                Some((m, _)) if m.id == "slash2" => return frames,
+                _ => {}
+            }
+        }
+        panic!("no second attack");
+    };
+    let hit = gap(1.5, false);
+    assert_eq!(gap(1.5, true), hit, "blocked: the same rhythm");
+    assert_eq!(gap(8.0, false), hit + rules().whiff_delay, "missed: later");
+    assert!(rules().whiff_delay > 0);
+}
+
+#[test]
+fn a_blocked_skill_does_not_flow_on_but_a_clean_one_does() {
+    // Vex's Arm Blade, then L as soon as it goes.
+    let follows = |guards: bool| {
+        let mut app = app();
+        let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, vex());
+        let d = spawn(&mut app, 1, 1, Vec3::Z * 1.8, PI);
+        if guards {
+            input(&mut app, d, Vec2::ZERO, PI, Buttons::GUARD);
+        }
+        run(&mut app, 2);
+        tap(&mut app, a, 0.0, Buttons::SKILL3);
+        let blade = vex().moves[vex().move_index("v_blade").unwrap()].total_ticks() as u32;
+        let mut hits = Vec::new();
+        let mut early = false;
+        for t in 0..blade - 2 {
+            let b = if t % 4 == 0 {
+                Buttons::LIGHT
+            } else {
+                Buttons::NONE
+            };
+            input(&mut app, a, Vec2::ZERO, 0.0, b);
+            step(&mut app);
+            hits.extend(drain_hits(&mut app));
+            early |= state(&app, a)
+                .current_move(&vex())
+                .is_some_and(|(m, _)| m.id == "v_jab");
+        }
+        assert_eq!(hits[0].blocked, guards);
+        early
+    };
+    assert!(follows(false));
+    assert!(!follows(true));
+}
+
+#[test]
+fn a_blocked_attack_can_still_be_cancelled_into_a_dodge_or_a_jump() {
+    for (button, chain) in [(Buttons::DODGE, false), (Buttons::JUMP, true)] {
+        let (mut app, a, d) = duel(1);
+        input(&mut app, d, Vec2::ZERO, PI, Buttons::GUARD);
+        run(&mut app, 2);
+        tap(&mut app, a, 0.0, Buttons::LIGHT);
+        run(&mut app, if chain { 18 } else { 12 });
+        tap(&mut app, a, 0.0, button);
+        run(&mut app, 2);
+        assert!(drain_hits(&mut app)[0].blocked);
+        let s = state(&app, a);
+        let out = matches!(s, FighterState::Dodge { .. }) || !body(&app, a).grounded;
+        assert!(out, "{button:?}: {s:?}");
+    }
 }
 
 #[test]
@@ -3335,7 +3818,10 @@ fn guarding_in_a_combo_faces_where_you_really_aim() {
 
 #[test]
 fn no_combo_help_on_the_floor_far_away_or_after_a_blocked_hit() {
-    let down = FighterState::Knockdown { remaining: 60 };
+    let down = FighterState::Knockdown {
+        remaining: 60,
+        lying: 0,
+    };
     for (what, metres, s) in [
         ("recovered", 1.6, FighterState::Free),
         ("on the floor", 1.6, down),

@@ -220,8 +220,16 @@ pub enum FighterState {
         full: bool,
         floaty: bool,
     },
+    /// On the floor. Can't be hit, but can roll away (`RobotDef::floor_roll`).
     Knockdown {
         remaining: u16,
+        /// Ticks on the floor so far.
+        lying: u16,
+    },
+    /// Rolling away out of a knockdown.
+    FloorRoll {
+        frame: u16,
+        direction: Vec2,
     },
     GetUp {
         remaining: u16,
@@ -249,6 +257,7 @@ impl FighterState {
     pub fn is_invulnerable(&self, robot: &RobotDef) -> bool {
         match *self {
             FighterState::Dodge { frame, .. } => frame <= robot.dodge.invuln_until,
+            FighterState::FloorRoll { frame, .. } => frame <= robot.floor_roll.invuln_until,
             FighterState::Attack {
                 move_index, frame, ..
             } => robot

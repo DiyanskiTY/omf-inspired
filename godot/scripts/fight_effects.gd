@@ -121,7 +121,7 @@ func on_tick(fighters: Array) -> void:
 			_dust(f.position, 8, 2.6)
 		if f.grounded and flat.length() > SKIDS_FROM and not f.frozen and _ticks % 3 == 0:
 			_dust(f.position, 2 if f.state != was.state else 1, 0.8)
-		elif f.state == "dodge" and was.state != "dodge" or was.grounded and f.velocity.y > 2.0 and not f.grounded:
+		elif f.state in ["dodge", "floor_roll"] and was.state != f.state or was.grounded and f.velocity.y > 2.0 and not f.grounded:
 			_dust(f.position, 4, 1.6)
 	_before = fighters
 

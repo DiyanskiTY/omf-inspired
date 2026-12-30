@@ -31,6 +31,9 @@ const HIPS_TURN := 0.6
 ## In these his feet hold the floor and step after his body.
 const STANDING := ["free", "guard", "charging", "skill_charging", "attack"]
 const FALLING := ["launched", "knockdown", "get_up", "knocked_out"]
+## Rolling away on the floor: the ticks in which he turns from the way he rolls to the aim, and from when his feet stand.
+const ROLL_TURNS := {"floor_roll": [7.0, 15.0], "floor_roll_front": [14.0, 24.0]}
+const ROLL_STANDS := 14.0
 ## These last as long as the rules say. A clip with a `fit` is stretched in its middle to end together with them.
 const COUNTED := ["block_stun", "hit_stun", "guard_broken", "knockdown", "get_up"]
 ## Coming down faster than this he falls back first, in metres per second.
@@ -63,7 +66,7 @@ const EMBERS_STAY := 240.0
 ## A dodge going further away from the aim than this (cosine) glides back facing the enemy.
 const BACK := -0.5
 ## Moves and states that leave fading copies behind, and ticks between two copies.
-const GHOSTLY := ["razor_spin", "razor_spin_air", "rising_blade", "rising_spin", "blade_storm", "dodge", "pursuit", "v_phase", "v_od_finisher"]
+const GHOSTLY := ["razor_spin", "razor_spin_air", "rising_blade", "rising_spin", "blade_storm", "dodge", "floor_roll", "pursuit", "v_phase", "v_od_finisher"]
 const GHOST_EVERY := 4
 const MY_GHOSTS := 3
 ## How cloth swings, by the bone it hangs on: pull back to its drawn place, how much a swing dies down, thickness in
@@ -126,6 +129,9 @@ var _yaw_shift := 0.0
 ## Towards whoever hit last: a falling fighter falls away from them, while its
 ## facing in the rules stays as it was.
 var _fall_yaw := 0.0
+## How he lies while he rolls away on the floor: feet first, or over his shoulders with the feet behind him.
+var _roll_yaw := 0.0
+var _roll := "floor_roll"
 var _hips := 0.0
 
 ## The pose at the last change of clip and how it was moving (per second), to flow out of.
@@ -176,6 +182,8 @@ func on_tick(f: Dictionary) -> void:
 	_frame = f.frame
 	_combo_hits = f.combo_hits
 	_flash = maxi(_flash - 1, 0)
+	if _state == "floor_roll" and began:
+		_choose_roll(_flat_speed(f))
 	_face(_yaw_for(f), began)
 	_prev_ticks = _ticks
 	if not f.frozen:
@@ -255,7 +263,8 @@ func show_state(f: Dictionary, fraction: float, delta: float) -> void:
 	_hips = lerpf(_hips, _hips_for(f), 1.0 - exp(-14.0 * delta))
 	_turn_hips()
 	_flow_from_old_pose(delta)
-	_feet.hold(delta, f.grounded and _state in STANDING and clip != "run")
+	var stands := _state in STANDING or _state == "floor_roll" and shown_ticks > ROLL_STANDS
+	_feet.hold(delta, f.grounded and stands and clip != "run")
 	_glow(delta)
 	_draw_trail()
 	_light_the_arm(delta)
@@ -269,6 +278,7 @@ func _clip_for(f: Dictionary) -> String:
 		"launched": wanted = _in_the_air(f)
 		"knocked_out": wanted = "knocked_out" if f.grounded else _in_the_air(f)
 		"dodge": wanted = "dodge_back" if _glides_back(f) else "dodge"
+		"floor_roll": wanted = _roll
 		"free": wanted = "jump" if not f.grounded else "run" if _flat_speed(f).length() > RUNS_FROM else _after()
 	for name: String in [wanted, f.state, "knockdown" if f.state == "knocked_out" else "idle"]:
 		if _info.clips.has(name):
@@ -328,10 +338,22 @@ func _jump_tick(f: Dictionary) -> float:
 func _yaw_for(f: Dictionary) -> float:
 	if f.state in FALLING:
 		return _fall_yaw
+	if f.state == "floor_roll":
+		return lerp_angle(_roll_yaw, f.facing, smoothstep(ROLL_TURNS[_roll][0], ROLL_TURNS[_roll][1], f.ticks))
 	if f.state != "dodge" or _glides_back(f):
 		return f.facing
 	var way := _flat_speed(f)
 	return atan2(way.x, way.y) if way.length() > 0.1 else lerp_angle(_yaw, f.facing, 0.3)
+
+
+## On his back he goes the way his feet point, or over his shoulders; to the side the shoulders are closer.
+## Pushed against a wall he goes nowhere, and rolls over his shoulders the way he lies.
+func _choose_roll(way: Vector2) -> void:
+	if way.length() < 0.05:
+		way = -Vector2(sin(_yaw), cos(_yaw))
+	var ahead := way.dot(Vector2(sin(_yaw), cos(_yaw))) > 0.3 * way.length()
+	_roll = "floor_roll_front" if ahead else "floor_roll"
+	_roll_yaw = atan2(way.x, way.y) if ahead else atan2(-way.x, -way.y)
 
 
 func _glides_back(f: Dictionary) -> bool:

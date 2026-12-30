@@ -146,13 +146,18 @@ pub struct MatchRules {
 
     /// Burst (press guard while being comboed): needs this many hits taken,
     /// costs stamina, once per combo. Invulnerable for `burst_ticks`; enemies
-    /// within `burst_radius` are pushed away and stunned.
+    /// within `burst_radius` are thrown away.
     pub burst_min_hits: u16,
     pub burst_stamina: f32,
     pub burst_ticks: u16,
     pub burst_radius: f32,
     pub burst_push: f32,
+    /// Thrown enemies are knocked down; if not, stunned for `burst_stun`.
+    pub burst_knockdown: bool,
     pub burst_stun: u16,
+    /// After a swing that touched nobody the next attack of the string comes
+    /// this many ticks later than after a hit or a block.
+    pub whiff_delay: u16,
     /// Tech roll (dodge just before landing from a launch): stamina cost.
     pub tech_stamina: f32,
 
@@ -179,11 +184,12 @@ pub struct MatchRules {
     /// Ground bounce lift (moves marked `ground_bounce`).
     pub ground_bounce_lift: f32,
 
-    /// How bots that fight back use their skills.
+    /// How bots that fight back use their skills and get off the floor.
     pub bots: BotRules,
 }
 
-/// How often a bot that fights back uses its skills. Chances in percent.
+/// How often a bot that fights back uses its skills and rolls away on the
+/// floor. Chances in percent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct BotRules {
@@ -200,6 +206,8 @@ pub struct BotRules {
     pub string_skill_chance: u32,
     /// Goes from a skill that hits into another one, where the rules let it.
     pub skill_to_skill_chance: u32,
+    /// Rolls away when knocked down, instead of waiting to get up.
+    pub floor_roll_chance: u32,
 }
 
 impl Default for BotRules {
@@ -211,6 +219,7 @@ impl Default for BotRules {
             hold_chance: 35,
             string_skill_chance: 35,
             skill_to_skill_chance: 50,
+            floor_roll_chance: 50,
         }
     }
 }
@@ -258,7 +267,9 @@ impl Default for MatchRules {
             burst_ticks: 20,
             burst_radius: 3.0,
             burst_push: 12.0,
+            burst_knockdown: true,
             burst_stun: 24,
+            whiff_delay: 4,
             tech_stamina: 10.0,
             counter_damage: 1.15,
             counter_hitstun: 1.5,

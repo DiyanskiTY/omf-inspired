@@ -32,7 +32,8 @@ pub enum BotMode {
     /// Walks up to the nearest enemy, attacks with strings and skills,
     /// sometimes guards.
     Fight,
-    /// Stands, but breaks out of combos (burst) and tech-rolls on landing.
+    /// Stands, but breaks out of combos (burst), tech-rolls on landing and
+    /// rolls away if that fails.
     Escape,
     /// Plays back a recorded sequence of inputs in a loop.
     Replay,
@@ -122,6 +123,8 @@ pub struct Bot {
     pub hold_ticks: u16,
     /// Ticks left holding guard.
     pub guard_ticks: u16,
+    /// Knocked down: rolls away after this many ticks on the floor.
+    pub roll_at: Option<u16>,
     /// Recorded inputs for Replay mode, and the playback position.
     pub recording: Arc<Vec<RelativeInput>>,
     pub replay_at: usize,
@@ -233,7 +236,7 @@ pub(crate) fn drive_bots(
                     && me.position.y < 0.6;
                 let buttons = if me.state.is_reeling() && me.combo_hits >= 3 && !landing {
                     Buttons::GUARD
-                } else if landing {
+                } else if landing || matches!(me.state, FighterState::Knockdown { .. }) {
                     Buttons::DODGE
                 } else {
                     Buttons::NONE
@@ -274,6 +277,24 @@ fn fight(
     let to = e.position - me.position;
     let flat = Vec2::new(to.x, to.z);
     let dist = flat.length();
+
+    // On the floor: rolls away from them, straight or to one side, sooner or
+    // later, or gets up where it is.
+    if let FighterState::Knockdown { remaining, lying } = me.state {
+        if lying == 0 {
+            bot.hold_ticks = 0;
+            let rolls = rng.below(100) < rules.floor_roll_chance;
+            bot.roll_at = rolls.then(|| rng.below((remaining - 1).max(1).into()) as u16);
+        }
+        // Straight is left to the rules, which know where the walls are.
+        let way = [Vec2::ZERO, flat.perp() - flat, -flat.perp() - flat][rng.below(3) as usize];
+        let press = if bot.roll_at == Some(lying) {
+            Buttons::DODGE
+        } else {
+            Buttons::NONE
+        };
+        return PlayerInput::new(way, aim, press);
+    }
 
     if bot.hold_ticks > 0 {
         bot.hold_ticks -= 1;

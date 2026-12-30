@@ -24,7 +24,7 @@ A tournament between galaxies. Each galaxy is a faction with its own look and fi
 - **Moment to moment:** move and aim, open with a string or a skill, launch, follow with Shift, finish with a skill. Or wait, block, dodge, and punish.
 - **Triangle:** guard beats normal attacks from the front but you can't walk while guarding or charging, the power attack beats guard, a timed dodge beats everything.
 - **Resources:** health, armor in front of it (does not come back), stamina for dodge and guard, a cooldown per skill. No ultimate meter (#25).
-- **Counterplay:** burst out of a combo, roll on landing, hit someone in their wind-up. No parry (#79).
+- **Counterplay:** burst out of a combo and knock them down (#80), strike after the last cut of a blocked string or after a dodge, roll on landing or off the floor (#81), hit someone in their wind-up. No parry (#79).
 
 ## Fighters
 | fighter | who | class | plays like | state |

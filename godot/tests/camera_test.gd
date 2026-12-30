@@ -98,6 +98,7 @@ func _run() -> void:
 	_bar_rules()
 	_rival_rules()
 	await _effect_checks()
+	await _floor_roll_checks()
 	await _juggle_checks()
 	await _overdrive_checks()
 	await _fight()
@@ -674,6 +675,8 @@ func _effect_checks() -> void:
 	main.set_bot_mode("Escape (burst / tech)")
 	await walk_up_to_foe(1.7)
 	var ring := 0.0
+	var fell := 0.0
+	main._views[0]._fall_yaw = main.fighters[0].facing + 2.0 # as if somebody else had hit you before
 	for i in 100:
 		if i % 18 == 0:
 			_press = LIGHT
@@ -681,7 +684,11 @@ func _effect_checks() -> void:
 		for p: Effects.Piece in main._effects._pieces:
 			if p.kind == K.RING:
 				ring = p.way.y
+		if main.fighters[0].state == "knockdown":
+			var there: Vector3 = main.fighters[1].position - main.fighters[0].position
+			fell = 180.0 - rad_to_deg(absf(angle_difference(main._views[0]._fall_yaw, atan2(there.x, there.z))))
 	check("breaking out opens a ring as wide as it pushes (%.1f m)" % ring, is_equal_approx(ring, 3.0))
+	check("whoever was hitting them is knocked down and falls away from them (%d degrees)" % fell, fell > 175.0)
 	main._effects.add_note({"note": "Floor bounce", "position": Vector3.ZERO}, Effects.BLOCK)
 	main.start_match()
 	check("a new match starts with a clean floor", main._effects.count(K.CRACK) == 0)
@@ -690,6 +697,39 @@ func _effect_checks() -> void:
 
 
 ## Nine enemies close in: every one has a bar or an arrow, and none covers another.
+## Knocked down by an enemy who stays next to you: Shift rolls you away, for nothing.
+func _floor_roll_checks() -> void:
+	var usual: PackedStringArray = main.robots
+	for robot: String in ["striker", "vex"]:
+		main.robots = PackedStringArray([robot, "striker"])
+		main.start_match()
+		main.set_bot_mode("Stand")
+		await walk_up_to_foe(1.5)
+		for button: int in [LIGHT, LIGHT, HEAVY]:
+			main._host.set_input(1, Vector2.ZERO, yaw_to(foe()) + PI, button)
+			await wait(14)
+		for i in 60:
+			if me().state == "knockdown":
+				break
+			await physics_frame
+		var down: bool = me().state == "knockdown"
+		await wait(20)
+		var stamina: float = me().stamina
+		var from := distance()
+		_press = DODGE
+		var clips := {}
+		var hittable := 0
+		for i in 45:
+			await physics_frame
+			if me().state == "floor_roll":
+				clips[main._views[0].clip] = true
+				hittable += 0 if me().invulnerable else 1
+		check("%s: knocked down, Shift rolls you from %.1f to %.1f m away from the enemy (drawn as %s), costs nothing, and only the last %d ticks can be hit" % [robot, from, distance(), clips.keys(), hittable],
+			down and distance() > from + 3.5 and me().stamina >= stamina and clips.keys() == ["floor_roll"] and me().state == "free" and hittable > 0 and hittable < 10)
+	main.robots = usual
+	main.start_match()
+
+
 func _crowd_checks() -> void:
 	var usual: PackedStringArray = main.robots.duplicate()
 	main.robots = PackedStringArray(["striker", "vex", "striker", "vex", "striker", "vex", "striker", "vex", "striker", "vex"])
