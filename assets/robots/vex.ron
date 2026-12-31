@@ -82,6 +82,9 @@ RobotDef(
             name: "Elbow", about: "Swings in from the side. A hit goes into any skill.",
             startup: 6, active: 3, recovery: 16, chain_from: 16,
             damage: 105, reaction: Stun, hitstun: 28, blockstun: 13,
+            // In a second L L L or L L R of one combo the enemy got out 2 ticks
+            // before the last strike. TODO(tune)
+            second_stun: Some(1.0),
             knockback: (forward: 1.2, up: 0.0), lunge: 2.0,
             hitbox: (forward: 1.0, up: 1.4, radius: 0.5, arc: 25),
             skill_cancel: OnHit,

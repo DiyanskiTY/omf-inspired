@@ -60,6 +60,7 @@ Needed: `id`, `input`, `startup`, `active`, `recovery`, `damage`, `reaction`, `k
 | `jams` | ticks for which the last hit jams their arms: no skills, counted from when they can act again; not through a guard | 0 |
 | `hurls` | until they land, the body of whoever the last hit throws hits everybody of their team it touches, once each, and knocks them down: `damage`, `knockback`, `radius` of the ball round the middle of the body | none |
 | `one_blow` | all hits of the move together shorten the stun of the combo once, not each of them | no |
+| `second_stun` | how much of its stun is left the second time it is used in one combo, 1.0 is all of it (Vex's elbow) | `repeat_hitstun` in `combat.ron` |
 | `floaty` | launched enemies hang longer | no |
 | `ground_bounce` | spikes an airborne enemy into a bounce, once per combo | no |
 | `projectile` | fires instead of hitting: `speed`, `radius`, `lifetime`, `forward`, `up`, `pitch_degrees` | melee |

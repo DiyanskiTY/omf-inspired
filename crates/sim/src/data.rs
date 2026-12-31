@@ -339,6 +339,10 @@ pub struct MoveDef {
     /// once (normally each of them does).
     #[serde(default)]
     pub one_blow: bool,
+    /// How much of its stun is left the second time it is used in one combo,
+    /// in place of `MatchRules::repeat_hitstun` (1.0 = all of it).
+    #[serde(default)]
+    pub second_stun: Option<f32>,
     /// The last hit slows their legs: for this many ticks, counted from when
     /// they can act again, they walk at `MatchRules::slowed_walk` speed.
     #[serde(default)]

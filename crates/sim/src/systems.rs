@@ -1873,7 +1873,10 @@ pub(crate) fn resolve_hits(
             let scale = (1.0 - rules.hitstun_decay * (combo.wear.saturating_sub(1)) as f32)
                 .max(rules.min_hitstun_scale)
                 * if counter { rules.counter_hitstun } else { 1.0 }
-                * repeat_stun;
+                * match mv.second_stun {
+                    Some(second) if uses == 2 => second,
+                    _ => repeat_stun,
+                };
             // A spike can bounce them off the floor (once per combo).
             if mv.ground_bounce && airborne && !combo_end && !combo.ground_bounced {
                 combo.ground_bounce_pending = true;

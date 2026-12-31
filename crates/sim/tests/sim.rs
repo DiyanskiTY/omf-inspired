@@ -4923,6 +4923,78 @@ fn vex_goes_on_with_a_whole_string_after_her_empowered_skills() {
     assert!(dropped.is_empty(), "{dropped:#?}");
 }
 
+/// Her light string a second time in one combo: jab and elbow are repeats
+/// then, and the enemy got out just before the kick or the knee (#94).
+#[test]
+fn vex_goes_through_her_light_string_a_second_time() {
+    use Buttons as B;
+    let after = [0, 3, 6, 8].map(Rhythm::After);
+    let mash = [2, 3, 5, 7].map(Rhythm::Mash);
+    let mut dropped = Vec::new();
+    for (skill, id) in [(B::SKILL2, "v_palm"), (B::SKILL3, "v_blade")] {
+        for (last, end) in [(B::LIGHT, "v_kick"), (B::HEAVY, "v_knee")] {
+            let keys = [B::LIGHT, B::LIGHT, skill, B::LIGHT, B::LIGHT, last];
+            let want = ["v_jab", "v_elbow", id, "v_jab", "v_elbow", end];
+            for rhythm in after.into_iter().chain(mash) {
+                let hits = vex_presses(&keys, rhythm);
+                let counts: Vec<_> = hits.iter().map(|h| h.combo_hits).collect();
+                if ids(&hits) != want || counts != [1, 2, 3, 4, 5, 6] {
+                    dropped.push(format!("{rhythm:?}: {:?} {counts:?}", ids(&hits)));
+                }
+            }
+        }
+    }
+    assert!(dropped.is_empty(), "{dropped:#?}");
+}
+
+#[test]
+fn only_her_second_elbow_in_a_combo_keeps_its_stun() {
+    // The stun of a strike as the `hit`th hit of a combo in which it was used
+    // `before` already.
+    let stun = |id: &str, hit: u16, before: u8| {
+        let r = vex();
+        let index = r.move_index(id).unwrap();
+        let (mut app, a, d) = vex_duel();
+        let mut combo = ComboTaken {
+            hits: hit - 1,
+            wear: hit - 1,
+            ..default()
+        };
+        for _ in 0..before {
+            combo.note_use(0, index as u8, true);
+        }
+        app.world_mut().entity_mut(d).insert((combo, REELING));
+        *app.world_mut().get_mut::<FighterState>(a).unwrap() = FighterState::Attack {
+            move_index: index as u8,
+            frame: 1,
+            hit_mask: 0,
+            connected: false,
+            chained: false,
+            suspended: false,
+            hit_frame: 0,
+            struck: 0,
+        };
+        for _ in 0..20 {
+            step(&mut app);
+            if !drain_hits(&mut app).is_empty() {
+                let FighterState::HitStun { remaining } = state(&app, d) else {
+                    panic!("{:?}", state(&app, d));
+                };
+                return remaining;
+            }
+        }
+        panic!("{id} never hit");
+    };
+    // By how much the fifth hit of a combo is shorter anyway.
+    let part = 1.0 - 4.0 * rules().hitstun_decay;
+    let elbow = vex().moves[vex().move_index("v_elbow").unwrap()].hitstun as f32;
+    let jab = vex().moves[vex().move_index("v_jab").unwrap()].hitstun as f32;
+    assert_eq!(stun("v_elbow", 5, 0), (elbow * part).round() as u16);
+    assert_eq!(stun("v_elbow", 5, 1), (elbow * part).round() as u16);
+    assert_eq!(stun("v_elbow", 5, 2), (elbow * part * 0.8).round() as u16);
+    assert_eq!(stun("v_jab", 5, 1), (jab * part * 0.9).round() as u16);
+}
+
 #[test]
 fn her_dash_stops_at_the_enemy_of_the_combo_and_passes_everybody_else() {
     // Where she ends up: metres past the enemy (less than 0 = in front).
