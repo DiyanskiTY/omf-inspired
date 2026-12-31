@@ -62,8 +62,8 @@ Rushdown archetype. SP 100 (regen 25/s after 0.8 s); dodge and Q share it; a per
 | input | move | startup/active/recovery | dmg | effect |
 |---|---|---|---|---|
 | L | v_jab | 5/3/14 (chain from 15) | 95 | stun 24; skill cancel on hit |
-| L L | v_elbow | 6/3/16 (chain from 16) | 105 | stun 24; skill cancel on hit |
-| L L L | v_kick | 9/4/20 (chain from 16) | 150 | stun 26, push 3.5; no skill cancel |
+| L L | v_elbow | 6/3/16 (chain from 16) | 105 | stun 28; skill cancel on hit |
+| L L L | v_kick | 9/4/20 (chain from 16) | 150 | stun 30, push 3.5; no skill cancel |
 | R | v_heavy | 12/4/20 (chain from 20) | 180 | turning elbow, super armour |
 | R R | v_heavy2 | 16/4/28 | 220 | double palm, blockstun 26 (guard pressure) |
 | hold R (30 ticks) | v_reach | 14/4/26 | 280 | long palm lunge (hits from 4.4 m away): guard break, knockdown; no armour. Let go early = v_heavy |
@@ -80,7 +80,7 @@ Rushdown archetype. SP 100 (regen 25/s after 0.8 s); dodge and Q share it; a per
 | F | v_overdrive | 10/6/22 | 200 | armoured strike + 8 s Overdrive (recovery x1.5 speed, dodge x1.3 speed at half cost); 45 s |
 | F in Overdrive | v_od_finisher | 8/5/26 | 320 | knockdown; ends Overdrive |
 
-Routes (tested): A. L L L · B. L L R, R(skill) · C. perfect dodge, L, E, R · D. L L, Q + direction, R · E. L L R, R(skill), F · F. L R, Q, Q, L L R, R(skill).
+Routes (tested): A. L L L · B. L L R, R(skill) · C. perfect dodge, L, E, R · D. L L, Q + direction, R · E. L L R, R(skill), F · F. L R, Q, Q, L L R, R(skill) · L R, Q, Q, L L L R (#87).
 
 ## Rules
 - Air: one air string per jump — L L, L R (cross slash), a single L or a single R. Air attacks follow the jump arc (normal gravity, no floating); hits ~22 frames apart. After it ends, no more air attacks until landing; you fall and continue the combo from the ground (or with skills). Never lifts the fighter.

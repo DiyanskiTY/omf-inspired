@@ -3844,6 +3844,107 @@ fn vex_dash_carries_a_combo_into_her_skills() {
     }
 }
 
+/// When a player presses the next button of a combo.
+#[derive(Clone, Copy, Debug)]
+enum Rhythm {
+    /// Once, this many ticks after the last hit (or after the dash began).
+    After(u32),
+    /// Over and over, this many ticks apart, until the move comes out.
+    Mash(u32),
+}
+
+/// Vex presses these one after the other at somebody who only stands there.
+fn vex_presses(keys: &[Buttons], rhythm: Rhythm) -> Vec<HitLanded> {
+    let r = vex();
+    let (mut app, a, d) = vex_duel();
+    let mut hits = Vec::new();
+    // Moves begun so far, the last one and its frame, ticks since it began or
+    // since the last hit.
+    let (mut begun, mut last, mut since) = (0, None, 0);
+    for t in 0..300 {
+        let now = state(&app, a);
+        let done = matches!(
+            now,
+            FighterState::Attack {
+                connected: true,
+                ..
+            }
+        ) || now.current_move(&r).is_some_and(|(m, _)| m.no_hit);
+        let go = match rhythm {
+            _ if begun == 0 => true,
+            Rhythm::After(ticks) => done && since == ticks,
+            Rhythm::Mash(every) => t % every == 0,
+        };
+        let pressed = keys.get(begun).filter(|_| go).copied();
+        let to = body(&app, d).position - body(&app, a).position;
+        let walk = if to.xz().length() > 1.4 {
+            to.xz().normalize()
+        } else {
+            Vec2::ZERO
+        };
+        let yaw = yaw_towards(Vec3::ZERO, to).unwrap_or(0.0);
+        input(&mut app, a, walk, yaw, pressed.unwrap_or(Buttons::NONE));
+        step(&mut app);
+        since += 1;
+        let now = state(&app, a)
+            .current_move(&r)
+            .map(|(m, f)| (m.id.clone(), f));
+        if let Some((id, frame)) = &now
+            && last.as_ref().is_none_or(|(i, f)| i != id || frame < f)
+        {
+            begun += 1;
+            since = 0;
+        }
+        last = now;
+        let landed = drain_hits(&mut app);
+        if !landed.is_empty() {
+            since = 0;
+        }
+        hits.extend(landed);
+    }
+    hits
+}
+
+/// By the fifth and sixth hit the stun is a third shorter. Her elbow and front
+/// kick have to stun long enough even then, and not only for somebody who
+/// presses each button on the very tick (#87).
+#[test]
+fn vex_goes_on_with_a_whole_string_after_twin_blades() {
+    use Buttons as B;
+    let (l, h, q, blade) = (B::LIGHT, B::HEAVY, B::SKILL1, B::SKILL3);
+    let after = [0, 3, 6, 8].map(Rhythm::After);
+    let mash = [2, 3, 5, 7].map(Rhythm::Mash);
+    let routes: [(&[Buttons], &[&str]); 3] = [
+        (
+            &[l, h, q, q, l, l, l, h],
+            &[
+                "v_jab", "v_body", "v_stab", "v_jab", "v_elbow", "v_kick", "v_heel",
+            ],
+        ),
+        (
+            &[l, h, q, q, l, l, h, blade],
+            &[
+                "v_jab", "v_body", "v_stab", "v_jab", "v_elbow", "v_knee", "v_blade",
+            ],
+        ),
+        (
+            &[l, h, q, l, l, l, h],
+            &["v_jab", "v_body", "v_jab", "v_elbow", "v_kick", "v_heel"],
+        ),
+    ];
+    let mut dropped = Vec::new();
+    for (keys, want) in routes {
+        for rhythm in after.into_iter().chain(mash) {
+            let hits = vex_presses(keys, rhythm);
+            let counts: Vec<_> = hits.iter().map(|h| h.combo_hits as usize).collect();
+            if ids(&hits) != want || counts != (1..=want.len()).collect::<Vec<_>>() {
+                dropped.push(format!("{rhythm:?}: {:?} {counts:?}", ids(&hits)));
+            }
+        }
+    }
+    assert!(dropped.is_empty(), "{dropped:#?}");
+}
+
 #[test]
 fn her_dash_stops_at_the_enemy_of_the_combo_and_passes_everybody_else() {
     // Where she ends up: metres past the enemy (less than 0 = in front).
@@ -4273,7 +4374,7 @@ fn combos_hold_with_your_own_aim() {
     let jump = (Buttons::JUMP, 1);
     let (s, v) = (robot(), vex());
     // On the ground first, then in the air. The number: degrees past them.
-    let routes: [(Route, f32); 26] = [
+    let routes: [(Route, f32); 27] = [
         (("Striker L L L L", s.clone(), vec![L, L, L, L]), 40.0),
         (("Striker L L R", s.clone(), vec![L, L, R]), 40.0),
         (
@@ -4337,6 +4438,14 @@ fn combos_hold_with_your_own_aim() {
                 vec![L, R, Q, Q, L, L, R, RS],
             ),
             30.0,
+        ),
+        (
+            (
+                "Vex L R Q Q L L L R",
+                v.clone(),
+                vec![L, R, Q, Q, L, L, L, R],
+            ),
+            25.0,
         ),
         (("Vex L L R Q Q", v.clone(), vec![L, L, R, Q, Q]), 25.0),
         (("Vex L R Q F", v.clone(), vec![L, R, Q, F]), 20.0),
