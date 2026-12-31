@@ -8,7 +8,7 @@ See a move in pictures: `godot --path godot --fixed-fps 60 -s res://tests/look.g
 
 Colours of a grey fighter: yellow = winding up, orange ball = the attack hits here, blue = can't be hit, blue plate = guarding. The ring shows where a fighter in the air is; the line on the floor is your aim.
 
-Extra keys: P move list of your fighter (the fight waits; P or Esc closes it), mouse wheel distance, Up / Down tilt, - / + mouse speed, T combos follow the enemy (off at the start), N instant cooldowns (skills without waiting), hold V to see your fighter from the front, Esc frees the mouse, F2 bot behaviour, 0 to 9 how many bots (starts again), L lock your health, B lock the bots' health (hits land, bars stay full), F8 change your fighter.
+Extra keys: P move list of your fighter (the fight waits; P or Esc closes it), mouse wheel distance, Up / Down tilt, - / + mouse speed, T combos follow the enemy (off at the start), N instant cooldowns (skills without waiting), K shock panels in the floor (off at the start), hold V to see your fighter from the front, Esc frees the mouse, F2 bot behaviour, 0 to 9 how many bots (starts again), L lock your health, B lock the bots' health (hits land, bars stay full), F8 change your fighter.
 
 Everything below is about the 2D version, which stays until the 3D one has caught up.
 

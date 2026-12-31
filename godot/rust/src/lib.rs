@@ -10,16 +10,16 @@ use std::sync::Arc;
 
 use bevy::app::App;
 use bevy::ecs::message::Messages;
-use bevy::ecs::prelude::{Entity, IntoScheduleConfigs, Query, Res, ResMut, Resource, With};
+use bevy::ecs::prelude::{IntoScheduleConfigs, Query, Res, ResMut, Resource};
 use bevy::math::Vec2;
 use bevy::utils::default;
 use godot::prelude::*;
 use sim::bot::{Bot, BotMode};
 use sim::{
-    ArenaDef, AttackInput, Body, Buttons, CombatNote, ComboFocus, ComboTaken, ControlInput,
-    Empowered, FighterState, Health, HitLanded, MatchRules, Meters, NoteKind, PlayerInput,
-    PlayerSlot, Projectile, Robot, RobotDef, RosterDef, SimSchedule, SimSet, Team, Tempo,
-    active_hitbox, fighter_bundle,
+    Arena, ArenaDef, AttackInput, Body, Buttons, CombatNote, ComboFocus, ComboTaken, ControlInput,
+    Empowered, FighterState, Health, HitLanded, MatchMode, MatchRules, MatchState, Meters,
+    NoteKind, Panels, Phase, PlayerInput, PlayerSlot, Projectile, Robot, RobotDef, RosterDef,
+    Shocked, SimRng, SimSchedule, SimSet, Team, Tempo, active_hitbox, fighter_bundle,
 };
 
 struct OmfExtension;
@@ -80,9 +80,18 @@ impl Content {
     }
 }
 
-/// Builds the match app: slot 0 takes input from Godot, every other fighter
-/// is a training dummy on the other team.
-fn build_match(content: &Content, robot_ids: &[String]) -> Result<App, String> {
+/// Builds the match app: slot 0 takes input from Godot, every other fighter is
+/// a bot. With one entry in `teams` for each fighter it is a match in rounds;
+/// without any it is practice, everybody else on the other team.
+fn build_match(content: &Content, robot_ids: &[String], teams: &[Team]) -> Result<App, String> {
+    if !teams.is_empty() && teams.len() != robot_ids.len() {
+        return Err(format!(
+            "{} fighters but {} teams",
+            robot_ids.len(),
+            teams.len()
+        ));
+    }
+    let line_up = content.arena.line_up(teams);
     let mut app = sim::headless_app(content.arena.clone());
     app.insert_resource(content.rules.clone())
         .init_resource::<HostInputs>()
@@ -92,6 +101,9 @@ fn build_match(content: &Content, robot_ids: &[String]) -> Result<App, String> {
                 .chain()
                 .in_set(SimSet::Input),
         );
+    if !teams.is_empty() {
+        app.world_mut().resource_mut::<MatchRules>().mode = MatchMode::Rounds;
+    }
     for (i, id) in robot_ids.iter().enumerate() {
         let robot = content
             .roster
@@ -99,9 +111,10 @@ fn build_match(content: &Content, robot_ids: &[String]) -> Result<App, String> {
             .find(|r| r.id == *id)
             .ok_or_else(|| format!("no robot called {id} in robots/roster.ron"))?
             .clone();
-        let spawn = content.arena.spawn_for(i);
+        let spawn = line_up.get(i).copied();
+        let spawn = spawn.unwrap_or_else(|| content.arena.spawn_for(i));
         let slot = PlayerSlot(i as u8);
-        let team = Team(u8::from(i > 0));
+        let team = teams.get(i).copied().unwrap_or(Team(u8::from(i > 0)));
         let bundle = fighter_bundle(slot, team, robot, spawn.position(), spawn.yaw);
         let mut fighter = app.world_mut().spawn(bundle);
         if i > 0 {
@@ -180,18 +193,26 @@ struct SimHost {
 impl SimHost {
     /// Load the data files and start a match. `robots` lists the robot id for
     /// each slot; slot 0 is the local fighter. `arena` is a file in
-    /// `assets/arenas`. Returns "" or what went wrong.
+    /// `assets/arenas`. With `teams`, one number for each slot, it is a match in
+    /// rounds, without it practice. `seed` decides everything that is left to
+    /// chance, 0 = always the same. Returns "" or what went wrong.
     #[func]
     fn start(
         &mut self,
         assets_dir: GString,
         robots: PackedStringArray,
         #[opt(default = "practice_bay")] arena: GString,
+        #[opt(default = &PackedInt32Array::new())] teams: PackedInt32Array,
+        #[opt(default = 0)] seed: i64,
     ) -> GString {
         let ids: Vec<String> = robots.as_slice().iter().map(|s| s.to_string()).collect();
+        let teams: Vec<Team> = teams.as_slice().iter().map(|t| Team(*t as u8)).collect();
         let dir = assets_dir.to_string();
         let result = Content::load(Path::new(&dir), &arena.to_string()).and_then(|content| {
-            let app = build_match(&content, &ids)?;
+            let mut app = build_match(&content, &ids, &teams)?;
+            if seed != 0 {
+                app.insert_resource(SimRng::new(seed as u64));
+            }
             Ok((content, app))
         });
         match result {
@@ -313,6 +334,40 @@ impl SimHost {
         out
     }
 
+    /// How the match stands: `phase` ("practice", or countdown, fight, pause,
+    /// over), `left` (ticks of it), `clock` (ticks the fight can still last, 0
+    /// once it is decided), `round`, `to_win`, `wins` (rounds won by each of
+    /// `teams`), `round_won_by` and `winners` (teams; more than one = a draw) and
+    /// `time_up` (the clock decided the last round).
+    #[func]
+    fn match_state(&self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(app) = &self.app else { return d };
+        let state = app.world().resource::<MatchState>();
+        let rules = app.world().resource::<MatchRules>();
+        let (phase, left, clock) = match state.phase {
+            _ if rules.mode == MatchMode::Practice => ("practice", 0, 0),
+            Phase::Countdown { left } => ("countdown", left, rules.rounds.fight_ticks),
+            Phase::Fight { left } => ("fight", left, left),
+            Phase::Pause { left } => ("pause", left, 0),
+            Phase::Over => ("over", 0, 0),
+        };
+        let numbers = |of: &[Team]| -> PackedInt32Array { of.iter().map(|t| t.0 as i32).collect() };
+        let (teams, wins): (Vec<Team>, Vec<i32>) =
+            state.wins.iter().map(|(t, won)| (*t, *won as i32)).unzip();
+        d.set("phase", phase);
+        d.set("left", left as i64);
+        d.set("clock", clock as i64);
+        d.set("round", state.round as i64);
+        d.set("to_win", rules.rounds.to_win as i64);
+        d.set("teams", &numbers(&teams));
+        d.set("wins", &PackedInt32Array::from(wins));
+        d.set("round_won_by", &numbers(&state.round_won_by));
+        d.set("winners", &numbers(&state.winners()));
+        d.set("time_up", state.time_up);
+        d
+    }
+
     /// Projectiles in flight.
     #[func]
     fn projectiles(&mut self) -> Array<VarDictionary> {
@@ -332,6 +387,36 @@ impl SimHost {
             out.push(&d);
         }
         out
+    }
+
+    /// The panels in the floor: `lit` = the middles (x, z) of those that glow
+    /// or shock now, `left` = ticks until they shock, 0 while they do, `warn` =
+    /// ticks they glow before that, `live` = ticks they shock, `tile` = from side
+    /// to side of one of the seven hexagons of each. Empty if this arena has none.
+    #[func]
+    fn panels(&self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(world) = self.app.as_ref().map(|app| app.world()) else {
+            return d;
+        };
+        if let Some(def) = world.resource::<Arena>().0.panels {
+            let panels = world.resource::<Panels>();
+            let lit: PackedVector2Array =
+                panels.lit.iter().map(|m| Vector2::new(m.x, m.y)).collect();
+            d.set("lit", &lit);
+            d.set("left", panels.warning(&def) as i64);
+            d.set("warn", def.warn as i64);
+            d.set("live", def.live as i64);
+            d.set("tile", def.tile);
+        }
+        d
+    }
+
+    /// Whether the walls of this arena have a wire on them that shocks.
+    #[func]
+    fn arena_wired(&self) -> bool {
+        let arena = self.app.as_ref().map(|app| app.world().resource::<Arena>());
+        arena.is_some_and(|a| a.0.wire.is_some())
     }
 
     /// Hits and notable moments since the last call, oldest first.
@@ -386,6 +471,18 @@ impl SimHost {
                     NoteKind::GroundBounce => "Floor bounce",
                 },
             );
+            out.push(&d);
+        }
+        let shocks: Vec<Shocked> = world.resource_mut::<Messages<Shocked>>().drain().collect();
+        for s in shocks {
+            let mut d = VarDictionary::new();
+            d.set("kind", "shock");
+            d.set("slot", s.slot.0 as i64);
+            d.set("damage", s.damage as i64);
+            d.set("position", vec3(s.position));
+            d.set("holds", s.holds as i64);
+            d.set("wire", s.wire);
+            d.set("knocked_out", s.knocked_out);
             out.push(&d);
         }
         world
@@ -455,6 +552,15 @@ impl SimHost {
         }
     }
 
+    /// Practice: panels in the floor that glow and then shock (off at the
+    /// start of a match). Rounds always have them, if the arena does.
+    #[func]
+    fn set_panels(&mut self, on: bool) {
+        if let Some(app) = &mut self.app {
+            app.world_mut().resource_mut::<Panels>().on = on;
+        }
+    }
+
     /// Whether this fighter's attacks turn to the enemy they are comboing
     /// (off at the start of a match).
     #[func]
@@ -479,34 +585,11 @@ impl SimHost {
         }
     }
 
-    /// Put everyone back at their spawn point with full bars.
+    /// Put everyone back at the start with full bars.
     #[func]
     fn reset(&mut self) {
-        let (Some(app), Some(content)) = (&mut self.app, &self.content) else {
-            return;
-        };
-        let world = app.world_mut();
-        let mut query = world
-            .query_filtered::<(Entity, &PlayerSlot, &Robot, &Health, &ComboFocus), With<Body>>();
-        let rows: Vec<_> = query
-            .iter(world)
-            .map(|(e, s, r, h, f)| (e, s.0, r.0.clone(), h.locked, f.on))
-            .collect();
-        for (entity, slot, robot, locked, follow) in rows {
-            let spawn = content.arena.spawn_for(slot as usize);
-            world.entity_mut(entity).insert((
-                Body::at(spawn.position(), spawn.yaw),
-                FighterState::Free,
-                Health {
-                    locked,
-                    ..Health::full(robot.max_health)
-                },
-                Meters::for_robot(&robot),
-                ControlInput::default(),
-                ComboTaken::default(),
-                ComboFocus::new(follow),
-                Tempo::default(),
-            ));
+        if let Some(app) = &mut self.app {
+            sim::back_to_start(app.world_mut());
         }
     }
 

@@ -16,7 +16,7 @@ Double-click `godot/play_3d.bat`. It builds the Rust part, prepares the models a
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\check.ps1
 ```
-Runs format, lint, all rule tests, the bridge build and the three Godot tests side by side, about 20 seconds when little changed. `-Only rules` or `-Only godot` for half. The output of each is in `target/check/`. Close the game first.
+Runs format, lint, all rule tests, the bridge build and the five Godot tests side by side, about a minute when little changed. `-Only rules` or `-Only godot` for half. The output of each is in `target/check/`. Close the game first.
 
 GitHub runs the same checks on every push (`.github/workflows/ci.yml`), without the old Bevy client.
 
@@ -35,7 +35,7 @@ Prints how many pictures a second ten fighters get, the figures alone and in the
 ## Where things are
 | folder | what |
 |---|---|
-| `crates/sim` | the rules, in Rust; `tests/sim.rs` has their tests |
+| `crates/sim` | the rules, in Rust; `tests/` has theirs: `sim.rs`, `defence.rs`, `rounds.rs`, `hazards.rs` |
 | `assets` | all gameplay numbers ([DATA.md](DATA.md)) |
 | `godot` | the game: `main_3d.tscn` is current, `main.tscn` the 2D version |
 | `godot/rust` | the bridge between them ([BRIDGE.md](BRIDGE.md)) |

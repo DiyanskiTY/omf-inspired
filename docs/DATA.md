@@ -6,10 +6,10 @@ Units: metres, m/s, ticks (60 per second), degrees where the name says so. New n
 
 | file | holds |
 |---|---|
-| `rules/combat.ron` | rules for everyone: combos, juggles, hit stop, burst, missed swings (`whiff_delay`), archetypes |
+| `rules/combat.ron` | rules for everyone: combos, juggles, hit stop, burst, missed swings (`whiff_delay`), rounds, archetypes |
 | `robots/roster.ron` | who can be played, their trials and help text |
 | `robots/<id>.ron` | one fighter: stats and moves |
-| `arenas/<id>.ron` | size and starting places |
+| `arenas/<id>.ron` | size, starting places, what hurts in it |
 | `trials/<id>.ron` | combo exercises |
 | `robots/<id>_anims.ron` | clips for the old Bevy client only; tests still need a line per move |
 
@@ -117,10 +117,12 @@ Needed: `id`, `input`, `startup`, `active`, `recovery`, `damage`, `reaction`, `k
 | `model`, `animations` | old client only |
 
 ## Rules for everyone (`MatchRules`)
-Each value is explained by a comment in `assets/rules/combat.ron`, and the behaviour in [SPEC.md](SPEC.md). Lists such as `damage_scaling` go hit by hit, and the last value repeats. `bots` says how often bots that fight back use skills and roll away on the floor (chances in percent). `dash_stops` is how far to their side (degrees) a dash still ends at the enemy of the combo.
+Each value is explained by a comment in `assets/rules/combat.ron`, and the behaviour in [SPEC.md](SPEC.md). Lists such as `damage_scaling` go hit by hit, and the last value repeats. `bots` says how often bots that fight back use skills and roll away on the floor (chances in percent), and how many ticks they need to see that a panel glows (`panel_notice`). `dash_stops` is how far to their side (degrees) a dash still ends at the enemy of the combo. `rounds` is a match: `to_win` (rounds), `countdown_ticks` (you can turn but not act), `fight_ticks` (the longest a round lasts) and `pause_ticks` (from the end of a round to the next).
 
 The code has the same numbers as defaults, used only where a match starts without the file (some tests). They are meant to be equal, but one is not: `repeat_damage` is 1.0 / 0.8 / 0.65 / 0.5 in the code and 1.0 / 0.7 / 0.5 / 0.35 in the file. The game uses the file.
 
 ## Arena and trials
-- `ArenaDef`: `half_extents` (half the size in x and z), `spawns` with `position` and `yaw`. The 3D game loads `orbit.ron` (60 x 60 m), everything else `practice_bay.ron` (30 x 30 m). Orbit has ten starting places, enough for 5v5, Practice Bay four; place 0 is yours. After changing the size of Orbit its floor has to be painted again, see [ART.md](ART.md).
+- `ArenaDef`: `half_extents` (half the size in x and z), `spawns` with `position` and `yaw` for practice, `line_up` for a match in rounds: `apart` (metres between the two rows) and `beside` (from one fighter of a row to the next). The first of a team stands in the middle of its row. The 3D game loads `orbit.ron` (45 x 45 m), everything else `practice_bay.ron` (30 x 30 m). Orbit has ten starting places, enough for 5v5, Practice Bay four; place 0 is yours. After changing the size of Orbit its floor has to be painted again, see [ART.md](ART.md).
+- `wire` of an arena (optional): `damage`, and `hold`, the ticks somebody hangs in it before they bounce off.
+- `panels` of an arena (optional): `tile` (metres from side to side of a hexagon) and `border` (metres of plain floor along the walls), both as `tools/arenas/orbit.py` paints the floor · `every` (ticks from one wave to the next), `warn` and `live` (ticks they glow and shock; together shorter than `every`) · `near` (metres from a fighter at most) · `damage`, `stun` (ticks).
 - `TrialDef`: a `name` and `steps`, each with a `label` and the `moves` that count for it.

@@ -112,6 +112,7 @@ func _run() -> void:
 		_swords_hit_what_they_cross(robot, v, f)
 		_takes_hits(robot, v, f)
 		_reacts_to_the_blow(robot, v, f)
+		_is_shocked(robot, v, f)
 		_rolls_away(robot, v, f)
 		_rolls_against_a_wall(robot, v, f)
 		_feet_grip_the_floor(robot, v, f, 1.0)
@@ -648,6 +649,92 @@ func _takes_hits(robot: String, v: FigureFighter, f: Dictionary) -> void:
 	check("%s: and the sword %.0f degrees a tick (%s)" % [robot, worst.blade[0], worst.blade[1]], worst.blade[0] < 60.0)
 	check("%s: and his hat stays out of the floor (%.1f cm above it, %s)" % [robot, worst.rim[0] * 100.0, worst.rim[1]], worst.rim[0] > 0.0)
 	check("%s: and sword and arms brush through its brim for %d ticks at most (%s)" % [robot, worst.hat[0], worst.hat[1]], worst.hat[0] <= BRUSH)
+
+
+## A shock on his feet (a panel) and in the wire: stiff, arms wide, trembling, and back in his stance when it lets go.
+func _is_shocked(robot: String, v: FigureFighter, f: Dictionary) -> void:
+	var worst := {"turn": [0.0, ""], "elbow": [0.0, ""], "knee": [0.0, ""], "still": [0, ""], "deep": [9.0, ""], "slip": [0.0, ""], "stance": [0.0, ""], "narrow": [9.0, ""], "low": [9.0, ""], "feet": [9.0, ""]}
+	for lasts: int in [40, 26, 60]:
+		_at_rest(v, f)
+		var home := ["R", "L"].map(func(side: String) -> Vector3: return _hand_at(v, side))
+		var before := {}
+		var knees := {}
+		var feet := {}
+		_elbow_jump(v, before)
+		_knee_jump(v, knees)
+		_slip(v, feet)
+		var was := _bone(v, "pelvis").basis.orthonormalized()
+		var places: Array[Vector3] = []
+		var still := 0
+		for t in lasts + 10:
+			f.state = "hit_stun" if t < lasts else "free"
+			f.ticks = lasts - t if t < lasts else 0
+			if t == 0: # as the game does it: the tick first, then what the arena did
+				f.combo_hits += 1
+			v.on_tick(f)
+			if t == 0:
+				v.take_shock({"knocked_out": false, "holds": lasts}, f, Vector3.ZERO)
+			v.show_state(f, 1.0, 1.0 / 60.0)
+			var here := "tick %d of %d" % [t + 1, lasts]
+			var now := _bone(v, "pelvis").basis.orthonormalized()
+			var turn := rad_to_deg((now * was.inverse()).get_rotation_quaternion().get_angle())
+			_note(worst.turn, minf(turn, 360.0 - turn), here)
+			was = now
+			_note(worst.elbow, _elbow_jump(v, before), here)
+			_note(worst.knee, _knee_jump(v, knees), here)
+			_note(worst.slip, _slip(v, feet), here)
+			var hands: Array[Vector3] = [_hand_at(v, "R"), _hand_at(v, "L")]
+			var at: Array[Vector3] = hands + ([_bone(v, "head").origin, _bone(v, "pelvis").origin] as Array[Vector3])
+			var moved := INF if places.is_empty() else 0.0
+			for i in places.size():
+				moved = maxf(moved, at[i].distance_to(places[i]))
+			still = still + 1 if moved < 0.0015 else 0
+			_note(worst.still, still, here)
+			places = at
+			for foot: String in ["foot.R", "foot.L"]:
+				_note(worst.deep, (_bone(v, foot) * TOE).y, here, -1.0)
+			if t in range(6, lasts - 16):
+				_note(worst.narrow, hands[0].distance_to(hands[1]), here, -1.0)
+				_note(worst.low, minf(hands[0].y, hands[1].y) - _bone(v, "chest").origin.y, here, -1.0)
+			if t == lasts:
+				for i in 2:
+					_note(worst.stance, hands[i].distance_to(home[i]), here)
+	check("%s: shocked, his arms are wide (%.2f m apart) and up (%.2f m above the middle of his chest) until it lets go" % [robot, worst.narrow[0], worst.low[0]], worst.narrow[0] > 0.9 and worst.low[0] > 0.0)
+	check("%s: and he trembles (still for %d ticks at most, %s) but nothing flips (body %.0f degrees a tick, elbow %.0f cm at %s, knee %.0f cm)" % [robot, worst.still[0], worst.still[1], worst.turn[0], worst.elbow[0] * 100.0, worst.elbow[1], worst.knee[0] * 100.0],
+		worst.still[0] <= 1 and worst.turn[0] < 50.0 and worst.elbow[0] < ELBOW_SNAP and worst.knee[0] < ELBOW_SNAP)
+	check("%s: and his feet stay where they stand (%.1f cm a tick, %s) and out of the floor (%.1f cm)" % [robot, worst.slip[0] * 100.0, worst.slip[1], worst.deep[0] * 100.0], worst.slip[0] < 0.03 and worst.deep[0] > -0.03)
+	check("%s: and when the rules let him go, his hands are back in his stance (%.0f cm off, %s)" % [robot, worst.stance[0] * 100.0, worst.stance[1]], worst.stance[0] < 0.25)
+
+	_at_rest(v, f)
+	f.state = "launched"
+	f.grounded = false
+	f.frozen = true
+	f.position = Vector3(0, 0.6, 0)
+	f.prev_position = f.position
+	v.on_tick(f)
+	v.take_shock({"knocked_out": false, "holds": 24}, f, Vector3(1, 0, 0))
+	var clips := {}
+	for t in 24:
+		v.on_tick(f)
+		v.show_state(f, 1.0, 1.0 / 60.0)
+		clips[v.clip] = true
+		for foot: String in ["foot.R", "foot.L"]:
+			_note(worst.feet, (_bone(v, foot) * TOE).y, "tick %d" % t, -1.0)
+	check("%s: in the wire he hangs with his back to it (%.0f degrees off), feet off the floor (%.0f cm)" % [robot, rad_to_deg(absf(angle_difference(v._shown_yaw, -PI / 2.0))), (worst.feet[0] + 0.6) * 100.0],
+		clips.keys() == ["wired"] and absf(angle_difference(v._shown_yaw, -PI / 2.0)) < 0.01 and worst.feet[0] > -0.05)
+	f.frozen = false
+	v.on_tick(f)
+	check("%s: and falls once it lets go" % robot, v._shock == "" and v.clip == "launched")
+	f.grounded = true
+	_at_rest(v, f)
+	for i in 30:
+		v.show_state(f, 1.0, 1.0 / 60.0)
+	check("%s: and stops glowing" % robot, v._shock_glow == 0.0)
+
+
+## Where the middle of a closed hand is.
+func _hand_at(v: FigureFighter, side: String) -> Vector3:
+	return _bone(v, "forearm." + side) * Vector3(0, 0, -FOREARM)
 
 
 ## Down on his back the hat lies over his face with its rim on the floor, in his moves nothing stays stuck in it.

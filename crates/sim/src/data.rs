@@ -3,8 +3,13 @@
 //! The sim never reads files itself: callers (the game, tests, a future
 //! server) hand it the text, so the same code works with any content source.
 
-use bevy::math::Vec3;
+use std::f32::consts::TAU;
+
+use bevy::math::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
+
+use crate::fighter::Team;
+use crate::hazards::{PanelsDef, WireDef};
 
 /// Which attack button starts or continues a string.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -809,13 +814,28 @@ impl SpawnPoint {
     }
 }
 
+/// Teams start in rows round the middle, facing it. Metres.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LineUp {
+    /// From one row to the one across.
+    pub apart: f32,
+    /// From one fighter to the next in a row.
+    pub beside: f32,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ArenaDef {
     pub id: String,
     pub name: String,
     /// Half size of the walkable floor on X and Z, centred on the origin.
     pub half_extents: (f32, f32),
+    /// Starting places in practice, by slot.
     pub spawns: Vec<SpawnPoint>,
+    /// How teams line up for a match in rounds.
+    pub line_up: LineUp,
+    /// What hurts you here: a wire on the walls, panels in the floor.
+    pub wire: Option<WireDef>,
+    pub panels: Option<PanelsDef>,
 }
 
 impl ArenaDef {
@@ -823,6 +843,11 @@ impl ArenaDef {
         let def: ArenaDef = ron::from_str(text).map_err(|e| e.to_string())?;
         if def.spawns.is_empty() {
             return Err(format!("arena '{}': no spawn points", def.id));
+        }
+        if let Some(panels) = &def.panels {
+            panels
+                .check()
+                .map_err(|e| format!("arena '{}': {e}", def.id))?;
         }
         Ok(def)
     }
@@ -835,6 +860,36 @@ impl ArenaDef {
         let mut p = base;
         p.position.0 += lap * 1.5;
         p
+    }
+
+    /// Where everybody starts a round, one place for each entry of `teams`.
+    /// Every team gets the same row, turned round the middle; its first fighter
+    /// stands in the middle of it, the next ones by turns on both sides.
+    pub fn line_up(&self, teams: &[Team]) -> Vec<SpawnPoint> {
+        let mut order = teams.to_vec();
+        order.sort();
+        order.dedup();
+        let place = |(i, team): (usize, &Team)| {
+            let nth = order.iter().position(|t| t == team).unwrap_or(0);
+            let size = teams.iter().filter(|t| *t == team).count();
+            let before = teams[..i].iter().filter(|t| *t == team).count();
+            let yaw = TAU * nth as f32 / order.len() as f32;
+            let (ahead, left) = (
+                Vec2::new(yaw.sin(), yaw.cos()),
+                Vec2::new(yaw.cos(), -yaw.sin()),
+            );
+            let side = if before % 2 == 1 { 1.0 } else { -1.0 };
+            let from_middle = before.div_ceil(2) as f32 * side;
+            // Two or four have nobody in the middle: half a place to the side.
+            let shift = if size % 2 == 0 { 0.5 } else { 0.0 };
+            let along = (from_middle - shift) * self.line_up.beside;
+            let at = left * along - ahead * self.line_up.apart / 2.0;
+            SpawnPoint {
+                position: (at.x, 0.0, at.y),
+                yaw,
+            }
+        };
+        teams.iter().enumerate().map(place).collect()
     }
 }
 

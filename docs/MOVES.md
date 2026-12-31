@@ -50,6 +50,8 @@ He stands low and side-on on springy legs, both arms hanging loose, the katana h
 | being hit | `hit_stun` | The blow whips head and chest the way the enemy's blade goes, to his right or left; hit from behind, his hips are knocked forward. Then he doubles over and comes up into his stance. |
 | launched | `launched` | Goes up limp, arms and legs trailing, slowly tipping over backwards. Each hit in the air jolts him upright again. |
 | falling | `falling` | On his back in the air, legs up, the sword arm flung out, the hat sliding forward. |
+| shocked by a panel | `shocked` | Stiff where he stands, both arms thrown up and wide, head back, trembling; then his knees give and he catches himself. |
+| in the electric wire | `wired` | Hangs with his back to the wall, off the floor, arms and legs wide, trembling, until it throws him off. |
 | knocked down | `knockdown` | Hits the floor with his back and the hat slips over his face. He bounces once, lies limp, stirs, and draws his knees up to his chest. |
 | getting up | `get_up` | Out of that he springs off his shoulders straight onto his feet, the hat falling back into place, and rises into his stance. |
 | Shift while lying | `floor_roll` | Away from where his feet point, or to the side: his knees whip up over his head, he pushes off with both fists, flies feet first and lands low with his eyes on the enemy, the sword trailing. His head never touches the floor, so the hat stays on. |
@@ -114,6 +116,8 @@ At the end of each strike in the air both legs reach for the floor again, and wh
 | being hit | `hit_stun` | The blow whips her head and chest round the way the enemy's blade goes, hair flying after; hit from behind, her hips are thrown forward. She folds over it and flows back up. |
 | thrown up | `launched` | A long arch with arms, legs, silk and hair trailing, tipping over backwards. |
 | coming down | `falling` | On her back, limbs loose above her, her hair fanned out. |
+| shocked by a panel | `shocked` | Stiff where she stands, arms up and wide, fingers spread, hair standing out; then her knees give and she catches herself. |
+| in the electric wire | `wired` | Hangs with her back to the wall, off the floor, arms and legs wide, hair standing out, until it throws her off. |
 | knocked down | `knockdown` | Her legs fly up and drop, she bounces once and lies with her hair spread over the floor. Then she stirs, draws both knees up and rolls back onto her shoulders, palms beside her head. |
 | getting up | `get_up` | One spring: both legs whip up, her palms push the floor away, she flies for a moment with her back arched, hair and silk streaming, and lands low with each foot where it stands in her stance. Then she rises; no foot moves again. (Striker springs up too, but lands on both feet at once and steps back.) |
 | Shift while lying | `floor_roll` | Like Striker's, but she really rolls over her shoulders before her palms push off, hair and silk after her. |

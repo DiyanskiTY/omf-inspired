@@ -8,7 +8,9 @@
 pub mod bot;
 pub mod data;
 pub mod fighter;
+pub mod hazards;
 pub mod input;
+pub mod rounds;
 mod systems;
 
 use bevy::ecs::schedule::ScheduleLabel;
@@ -20,7 +22,9 @@ pub use data::{
     Swing, TrialDef, TrialStep,
 };
 pub use fighter::*;
+pub use hazards::{Panels, PanelsDef, Shocked, WireDef};
 pub use input::{Buttons, ControlInput, PlayerInput};
+pub use rounds::{MatchState, Phase, RoundRules, back_to_start};
 
 /// Simulation rate. TODO(measure): the original's internal tick rate.
 pub const TICK_HZ: f64 = 60.0;
@@ -57,6 +61,8 @@ pub struct Arena(pub ArenaDef);
 pub enum MatchMode {
     /// No rounds, no winner. Fighters revive after a knockout.
     Practice,
+    /// Knocked out is out until the next round, see `rounds`.
+    Rounds,
 }
 
 /// Match and combo rules. Loaded from `assets/rules/combat.ron` by the
@@ -194,6 +200,9 @@ pub struct MatchRules {
     /// Ground bounce lift (moves marked `ground_bounce`).
     pub ground_bounce_lift: f32,
 
+    /// How long a match in rounds and its parts last.
+    pub rounds: RoundRules,
+
     /// How bots that fight back use their skills and get off the floor.
     pub bots: BotRules,
 }
@@ -218,6 +227,8 @@ pub struct BotRules {
     pub skill_to_skill_chance: u32,
     /// Rolls away when knocked down, instead of waiting to get up.
     pub floor_roll_chance: u32,
+    /// Ticks a panel in the floor glows before it walks off or round it.
+    pub panel_notice: u16,
 }
 
 impl Default for BotRules {
@@ -230,6 +241,7 @@ impl Default for BotRules {
             string_skill_chance: 35,
             skill_to_skill_chance: 50,
             floor_roll_chance: 50,
+            panel_notice: 25,
         }
     }
 }
@@ -294,6 +306,7 @@ impl Default for MatchRules {
             wall_bounce_lift: 5.0,
             wall_bounce_keep: 0.4,
             ground_bounce_lift: 6.0,
+            rounds: RoundRules::default(),
             bots: BotRules::default(),
             archetypes: vec![
                 ArchetypeStats {
@@ -458,10 +471,13 @@ impl Plugin for SimPlugin {
         app.init_schedule(SimSchedule)
             .init_resource::<SimTick>()
             .init_resource::<MatchRules>()
+            .init_resource::<MatchState>()
+            .init_resource::<Panels>()
             .insert_resource(SimRng::new(0x5EED))
             .add_message::<HitLanded>()
             .add_message::<PerfectCancel>()
             .add_message::<CombatNote>()
+            .add_message::<Shocked>()
             .configure_sets(
                 SimSchedule,
                 (
@@ -476,7 +492,13 @@ impl Plugin for SimPlugin {
             .add_systems(SimSchedule, bot::drive_bots.in_set(SimSet::Input))
             .add_systems(
                 SimSchedule,
-                (systems::begin_tick, systems::follow_combo, systems::act)
+                (
+                    // First after `Input`: whoever writes inputs is done by now.
+                    rounds::hold_still.run_if(not(rounds::fighting)),
+                    systems::begin_tick,
+                    systems::follow_combo,
+                    systems::act,
+                )
                     .chain()
                     .in_set(SimSet::Act),
             )
@@ -495,14 +517,20 @@ impl Plugin for SimPlugin {
                 (
                     systems::spawn_projectiles,
                     systems::move_projectiles,
-                    systems::resolve_hits,
+                    hazards::wire.run_if(rounds::fighting),
+                    systems::resolve_hits.run_if(rounds::fighting),
+                    hazards::panels,
                 )
                     .chain()
                     .in_set(SimSet::Combat),
             )
             .add_systems(
                 SimSchedule,
-                (systems::practice_rules, systems::advance_tick)
+                (
+                    systems::practice_rules,
+                    rounds::match_flow,
+                    systems::advance_tick,
+                )
                     .chain()
                     .in_set(SimSet::Rules),
             );

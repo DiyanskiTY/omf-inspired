@@ -34,6 +34,36 @@ _Avoid_: class, role
 A fighter steered by the computer. A **dummy** is a bot in practice.
 _Avoid_: AI, NPC, CPU
 
+### A match
+
+**Match**:
+A fight in rounds between teams. It is over when a team has won 3 rounds. Practice is not a match.
+_Avoid_: game, battle
+
+**Round**:
+From "Round 1" on the screen until only one team is standing or the time is up.
+_Avoid_: set, stage
+
+**Out**:
+Knocked out in a match: no part in it until the next round.
+_Avoid_: dead, eliminated
+
+**Wire**:
+The live one on the walls of an arena. Whoever bounces off a wall that has it hangs there for a moment and takes more damage.
+_Avoid_: fence, rope
+
+**Panel**:
+Seven hexagons of the floor that glow and then shock whoever stands on them.
+_Avoid_: trap, tile (that is one hexagon)
+
+**Shocked**:
+Hit by the wire or a panel.
+_Avoid_: electrocuted, stunned (that comes from strikes too)
+
+**Draw**:
+A round nobody won, so both teams get it, or a match both teams end with the same number of rounds.
+_Avoid_: tie, double KO
+
 ### Time
 
 **Tick**:

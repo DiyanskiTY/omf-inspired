@@ -50,6 +50,13 @@ func on_tick() -> void:
 		_paints[i].set_shader_parameter("alpha", _strength * (1.0 - _ages[i] / FADE))
 
 
+## No copy is left.
+func clear() -> void:
+	_wanted = false
+	_ages.fill(FADE)
+	on_tick()
+
+
 func _copy_pose() -> void:
 	if not _wanted:
 		return

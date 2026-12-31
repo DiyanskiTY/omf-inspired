@@ -41,6 +41,9 @@ const FALLS_FROM := 2.5
 ## An attacker further round than this (cosine) hits him in the back.
 const BEHIND := -0.35
 const SHAKING := ["hit_stun", "launched", "guard_broken", "block_stun"]
+## A shock: how blue-white the body gets, and seconds until that has gone.
+const SHOCK_GLOWS := 0.75
+const SHOCK_FADES := 0.3
 ## Blade trail: how much of the blade it covers, and ticks to fade.
 const TRAIL_WIDTH := 0.55
 const TRAIL_FADE := 4.5
@@ -100,6 +103,9 @@ var _state := ""
 var _frame := 0
 var _combo_hits := 0
 var _flash := 0
+## What the shock that holds him looks like: "shocked" on his feet, "wired" on a wall, "" for none.
+var _shock := ""
+var _shock_glow := 0.0
 ## Ticks the rules leave him in a counted state, and how many it had at its start.
 var _left := 0
 var _lasts := 0
@@ -143,6 +149,8 @@ var _turns_off: Array[Vector3] = []
 var _places_off: Array[Vector3] = []
 var _blend := 0.0
 var _blend_left := 0.0
+## Put somewhere else: feet and cloth must not follow from the old place.
+var _moved := false
 
 
 static func exists_for(robot: String) -> bool:
@@ -181,11 +189,13 @@ func on_tick(f: Dictionary) -> void:
 	_frame = f.frame
 	_combo_hits = f.combo_hits
 	_flash = maxi(_flash - 1, 0)
+	if _shock == "shocked" and (f.state != "hit_stun" or began) or _shock == "wired" and not f.frozen:
+		_shock = ""
 	if _state == "floor_roll" and began:
 		_choose_roll(_flat_speed(f))
 	_face(_yaw_for(f), began)
 	_prev_ticks = _ticks
-	if not f.frozen:
+	if not f.frozen or _shock == "wired":
 		_ticks = _fitted() if _lasts > 0 and _info.clips[clip].has("fit") else _ticks + _pace(f)
 	if _state == "attack":
 		_ticks = maxf(f.frame - 1.0, 0.0)
@@ -217,6 +227,36 @@ func take_hit(from: Dictionary, me: Dictionary) -> void:
 		_face(_fall_yaw, true)
 
 
+## The arena has shocked him: a panel under his feet (`to_wire` zero), or the wire on the wall in that direction.
+func take_shock(event: Dictionary, me: Dictionary, to_wire: Vector3) -> void:
+	_flash = 3
+	_shock_glow = SHOCK_GLOWS
+	if to_wire or event.knocked_out:
+		_fall_yaw = atan2(-to_wire.x, -to_wire.z) if to_wire else float(me.facing)
+		_face(_fall_yaw, true)
+	if event.holds == 0:
+		return
+	_shock = "wired" if to_wire else "shocked"
+	clip = _clip_for(me)
+	_prev_clip = clip
+	_ticks = 0.0
+	_prev_ticks = 0.0
+
+
+## Back at the start: nothing of what he just did goes along. After `on_tick`.
+func start_over(f: Dictionary) -> void:
+	_moved = true
+	_blend_left = 0.0
+	_yaw = _yaw_for(f)
+	_prev_yaw = _yaw
+	_yaw_shift = 0.0
+	_fall_yaw = f.facing
+	_flash = 0
+	_shock = ""
+	_shock_glow = 0.0
+	_ghosts.clear()
+
+
 ## Before `take_hit`, for blocked blows too: `way` is where the blade was going. He is thrown the same way.
 func feel_blow(from: Dictionary, me: Dictionary, way: Vector3) -> void:
 	var ahead := Vector3(sin(me.facing), 0.0, cos(me.facing))
@@ -241,9 +281,10 @@ func _strikes(f: Dictionary) -> bool:
 ## Every drawn frame. `fraction` blends the last two ticks.
 func show_state(f: Dictionary, fraction: float, delta: float) -> void:
 	position = f.prev_position.lerp(f.position, fraction)
-	if f.prev_position.distance_to(f.position) > 1.0:
-		_springs.reset() # put somewhere else: the cloth doesn't fly after him
+	if _moved or f.prev_position.distance_to(f.position) > 1.0:
+		_springs.reset()
 		_feet.reset()
+		_moved = false
 	for air: Node3D in _airs:
 		air.position = position * _airs[air]
 	_ring.position.y = 0.03 - position.y
@@ -268,9 +309,12 @@ func show_state(f: Dictionary, fraction: float, delta: float) -> void:
 	_glow(delta)
 	_draw_trail()
 	_light_the_arm(delta)
+	_show_shock(delta)
 
 
 func _clip_for(f: Dictionary) -> String:
+	if _info.clips.has(_shock):
+		return _shock
 	var wanted: String = f.state
 	match f.state:
 		"attack": wanted = "move_" + String(f.move)
@@ -543,6 +587,16 @@ func _light_the_arm(delta: float) -> void:
 	for paint: ShaderMaterial in [_skin, _outline]:
 		paint.set_shader_parameter("charge", _charge)
 		paint.set_shader_parameter("charge_left", _charge if _both_arms else 0.0)
+
+
+## Blue-white all over while a shock holds him, and it fades when that lets go. Steady, because a body that flickers hurts the eyes.
+func _show_shock(delta: float) -> void:
+	if _shock:
+		_shock_glow = SHOCK_GLOWS
+	else:
+		_shock_glow = maxf(_shock_glow - delta / SHOCK_FADES, 0.0)
+	for paint: ShaderMaterial in [_skin, _outline]:
+		paint.set_shader_parameter("shock", _shock_glow)
 
 
 ## `age` runs from 0 to 1. It opens fast, slows down and fades, with a wide faint one inside it.

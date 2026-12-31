@@ -413,8 +413,9 @@ func _arena_checks() -> void:
 	arena._process(0.0)
 	var fits := true
 	for way: Vector3 in [Vector3(half.x, 0, 0), Vector3(-half.x, 0, 0), Vector3(0, 0, half.y), Vector3(0, 0, -half.y)]:
-		var wall: Variant = hit.call(Vector3.UP * 0.5, way * 1.2 + Vector3.UP * 0.5)
-		fits = fits and wall != null and wall.distance_to(way + Vector3.UP * 0.5) < 0.05
+		var at := Vector3.UP * 0.7 + way.normalized().cross(Vector3.UP) * 2.0 # between two posts of the wire
+		var wall: Variant = hit.call(at, way * 1.2 + at)
+		fits = fits and wall != null and wall.distance_to(way + at) < 0.05
 	for x: float in [-0.99, 0.0, 0.99]:
 		for z: float in [-0.99, 0.0, 0.99]:
 			var ground: Variant = hit.call(Vector3(x * half.x, 1, z * half.y), Vector3(x * half.x, -1, z * half.y))
@@ -468,7 +469,7 @@ func _arena_checks() -> void:
 	_stick = Vector2(0, -1)
 	await wait(360)
 	_stick = Vector2.ZERO
-	check("you can run to a wall 30 m from the middle, no further (%.1f)" % -me().position.z, half == Vector2(30, 30) and absf(-me().position.z - (half.y - me().radius)) < 0.01)
+	check("you can run to a wall 22.5 m from the middle, no further (%.1f)" % -me().position.z, half == Vector2(22.5, 22.5) and absf(-me().position.z - (half.y - me().radius)) < 0.01)
 	var count := arena.find_children("*", "", true, false).size()
 	main.start_match()
 	await wait(2)

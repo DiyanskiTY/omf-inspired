@@ -13,15 +13,25 @@ const WALL: Texture2D = preload("res://arenas/orbit_wall.png")
 const GLASS := preload("res://arenas/glass.gdshader")
 const SPACE := preload("res://arenas/space.gdshader")
 const PLANET := preload("res://arenas/planet.gdshader")
+const WIRE := preload("res://arenas/wire.gdshader")
 
 const WALL_HEIGHT := 1.2
 const WALL_PIECE := 5.0 ## metres of wall in the picture
 const OUT: Array[Vector3] = [Vector3.BACK, Vector3.RIGHT, Vector3.FORWARD, Vector3.LEFT]
+## The live wire round the arena: how high it runs (metres), how far inside the wall, how much it hangs through
+## between two posts, and how long one of its pieces is. The strip on the floor below shows it from outside as well.
+const WIRES: Array[float] = [0.5, 0.95, 1.4, 1.85]
+const WIRE_INSIDE := 0.1
+const HANGS := 0.05
+const WIRE_PIECE := 1.0 / 6.0
+const STRIP_INSIDE := 0.3
+const BLAZE_FADES := 0.35 ## seconds
 
 const BRONZE := Color("a59c8e")
 const STONE := Color("6d675e")
 const SHADE := Color("4a463f")
 const VIOLET := Color("9a78d8")
+const ELECTRIC := Color("73e0ff")
 const WINDOWS: Array[Color] = [Color("c9b6f2"), Color("8f78d0"), Color("e6d7b8")]
 
 const BEHIND := 23.0 ## metres from the corners to the ring of spectators; the camera comes as far as 16
@@ -31,16 +41,21 @@ var _half := Vector2.ZERO
 var _corner := 0.0 ## metres from the middle to a corner
 var _stands := 0.0 ## and to the ring of spectators
 var _walls: Array[Node3D] = [] ## each with all that stands on it, in the order of OUT
+var _wired := false
+var _live: Array[ShaderMaterial] = [] ## the wire of each wall, in the same order
+var _blaze: PackedFloat32Array = [0.0, 0.0, 0.0, 0.0]
 ## What is being built: one mesh that takes light, one that glows.
 var _lit: SurfaceTool
 var _glow: SurfaceTool
 
 
-## Builds the arena for these half extents, once.
-func setup(half: Vector2) -> void:
-	if half == _half:
+## Builds the arena for these half extents, once. `wired`: there is a wire on the walls that shocks.
+func setup(half: Vector2, wired := false) -> void:
+	if half == _half and wired == _wired:
 		return
 	_half = half
+	_wired = wired
+	_live.clear()
 	_corner = half.length()
 	_stands = _corner + BEHIND
 	_walls.clear()
@@ -57,11 +72,29 @@ func setup(half: Vector2) -> void:
 	_finish(self)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	for i in _live.size():
+		if _blaze[i] > 0.0:
+			_blaze[i] = maxf(_blaze[i] - delta / BLAZE_FADES, 0.0)
+			_live[i].set_shader_parameter("blaze", Vector2(_live[i].get_shader_parameter("blaze").x, _blaze[i]))
 	var eye := get_viewport().get_camera_3d()
 	if eye:
 		for i in _walls.size():
-			_walls[i].visible = eye.global_position.dot(OUT[i]) < _reach(i)
+			_walls[i].visible = eye.global_position.dot(OUT[i]) < _reach(i) - 2.0 * WIRE_INSIDE # the posts stand a little inside
+
+
+## Somebody hangs on the wire here: it blazes there as long as this is called.
+func blaze(at: Vector3) -> void:
+	if _live.is_empty():
+		return
+	var i := nearest_wall(at)
+	_blaze[i] = 1.0
+	_live[i].set_shader_parameter("blaze", Vector2((_walls[i].basis.inverse() * at).x, 1.0))
+
+
+func nearest_wall(at: Vector3) -> int:
+	var to_wall := range(4).map(func(i: int) -> float: return _reach(i) - at.dot(OUT[i]))
+	return to_wall.find(to_wall.min())
 
 
 ## From the middle to this wall.
@@ -80,7 +113,9 @@ func _floor() -> void:
 	paint.roughness = 1.0
 	paint.metallic_specular = 0.0
 	_plane(0.0, _half * 2.0, paint)
-	_plane(-0.04, _half * 1.98, _shader(GLASS))
+	var glass := _shader(GLASS)
+	glass.render_priority = -1 # see _sky
+	_plane(-0.04, _half * 1.98, glass)
 
 
 func _wall(i: int) -> void:
@@ -106,14 +141,61 @@ func _wall(i: int) -> void:
 	_box(Vector3(0, 0.77, 0.0), Vector3(length, 0.13, 0.02), VIOLET, Basis.IDENTITY, _glow)
 	for k in roundi(length / WALL_PIECE) + 1:
 		_rib(Vector3(k * WALL_PIECE - length / 2.0, 0, 0.3))
+	if _wired:
+		_fence(length)
 	_finish(wall)
+	if _wired:
+		_wires(i, length)
+
+
+## The posts that hold the wire, one for each rib.
+func _fence(length: float) -> void:
+	for k in roundi(length / WALL_PIECE) + 1:
+		var x := clampf(k * WALL_PIECE - length / 2.0, 0.06 - length / 2.0, length / 2.0 - 0.06)
+		_box(Vector3(x, 1.02, -WIRE_INSIDE), Vector3(0.09, 2.04, 0.09), SHADE)
+		for height in WIRES:
+			_box(Vector3(x, height, -WIRE_INSIDE), Vector3(0.15, 0.10, 0.15), ELECTRIC, Basis.IDENTITY, _glow)
+
+
+## The wires of one wall, and the strip on the floor along it, which stays when the wall hides.
+func _wires(i: int, length: float) -> void:
+	var live := _shader(WIRE)
+	_live.append(live)
+	var strings := SurfaceTool.new()
+	strings.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for n in WIRES.size():
+		_string(strings, n, length, Vector3(0, WIRES[n], -WIRE_INSIDE), Vector3.UP, HANGS)
+	_show(strings.commit(), live, Transform3D.IDENTITY, _walls[i])
+	var strip := SurfaceTool.new()
+	strip.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_string(strip, i, length - 2.0 * STRIP_INSIDE, Vector3(0, 0.02, -STRIP_INSIDE), Vector3.BACK, 0.0)
+	var glow := _shader(WIRE)
+	glow.set_shader_parameter("thick", 0.035)
+	_show(strip.commit(), glow, _walls[i].transform)
+
+
+## One strip for wire.gdshader, `wide` across, from one end of the wall to the other.
+func _string(tool: SurfaceTool, number: int, length: float, at: Vector3, wide: Vector3, hangs: float) -> void:
+	tool.set_normal(wide)
+	tool.set_uv2(Vector2(number, 0))
+	var pieces := roundi(length / WIRE_PIECE)
+	var point := func(k: int, side: float) -> void:
+		var x := length * k / pieces - length / 2.0
+		var between := fposmod(x + length / 2.0, WALL_PIECE) / WALL_PIECE
+		tool.set_uv(Vector2(x, side))
+		tool.add_vertex(at + Vector3(x, -4.0 * hangs * between * (1.0 - between), 0))
+	for k in pieces:
+		for corner: Array in [[0, -1.0], [1, -1.0], [1, 1.0], [0, -1.0], [1, 1.0], [0, 1.0]]:
+			point.call(k + corner[0], corner[1])
 
 
 func _sky() -> void:
 	var space := SphereMesh.new()
 	space.radius = 1500.0
 	space.height = 3000.0
-	_show(space, _shader(SPACE), Transform3D.IDENTITY)
+	var stars := _shader(SPACE)
+	stars.render_priority = -2 # behind the glass, which is behind everything that lies on the floor
+	_show(space, stars, Transform3D.IDENTITY)
 	# So low that the top of the picture, just below the horizon, still shows it.
 	var planet := SphereMesh.new()
 	planet.radius = 150.0

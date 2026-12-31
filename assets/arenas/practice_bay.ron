@@ -3,6 +3,7 @@ ArenaDef(
     id: "practice_bay",
     name: "Practice Bay",
     half_extents: (15.0, 15.0),
+    line_up: (apart: 22.0, beside: 2.5), // matches in rounds: 4 m from the walls, TODO(tune)
     spawns: [
         (position: (0.0, 0.0, -4.0), yaw: 0.0),
         (position: (0.0, 0.0, 4.0), yaw: 3.14159265),

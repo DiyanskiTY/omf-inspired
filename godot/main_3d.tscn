@@ -6,6 +6,8 @@
 [ext_resource type="Script" path="res://scripts/fight_effects.gd" id="4"]
 [ext_resource type="Script" path="res://scripts/hud.gd" id="5"]
 [ext_resource type="Script" path="res://scripts/move_list.gd" id="6"]
+[ext_resource type="Script" path="res://scripts/match_menu.gd" id="7"]
+[ext_resource type="Script" path="res://scripts/floor_panels.gd" id="8"]
 
 [sub_resource type="Environment" id="sky"]
 background_mode = 1
@@ -36,6 +38,9 @@ directional_shadow_max_distance = 45.0
 
 [node name="Arena" type="Node3D" parent="."]
 script = ExtResource("3")
+
+[node name="Panels" type="Node3D" parent="."]
+script = ExtResource("8")
 
 [node name="Fighters" type="Node3D" parent="."]
 
@@ -75,3 +80,12 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("6")
+
+[node name="MatchMenu" type="PanelContainer" parent="Hud"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("7")

@@ -12,7 +12,9 @@ pub(crate) const SKILL_BUTTONS: [Buttons; 4] = [
     Buttons::SKILL3,
     Buttons::SKILL4,
 ];
-use crate::{Arena, CombatNote, DT, HitLanded, MatchRules, NoteKind, PerfectCancel, SimTick};
+use crate::{
+    Arena, CombatNote, DT, HitLanded, MatchMode, MatchRules, NoteKind, PerfectCancel, SimTick,
+};
 
 pub(crate) fn begin_tick(mut q: Query<&mut Body>) {
     for mut body in &mut q {
@@ -1186,6 +1188,7 @@ pub(crate) fn integrate(
                 body.velocity.y = body.velocity.y.max(rules.wall_bounce_lift);
                 body.grounded = false;
                 combo.wall_bounced = true;
+                combo.hit_wall = true;
                 *state = FighterState::Launched {
                     full: false,
                     floaty: false,
@@ -1244,14 +1247,16 @@ fn roll_away(body: &Body, roll: &FloorRollDef, free: Vec2, enemies: &[Vec2]) -> 
         .unwrap_or(away)
 }
 
-/// Fighters push each other apart so they cannot overlap.
+/// Fighters push each other apart so they cannot overlap. Whoever is knocked
+/// out is in nobody's way.
 pub(crate) fn separate_bodies(
-    mut q: Query<(Entity, &PlayerSlot, &Robot, &mut Body)>,
+    mut q: Query<(Entity, &PlayerSlot, &Robot, &FighterState, &mut Body)>,
     arena: Res<Arena>,
 ) {
     let mut list: Vec<(PlayerSlot, Entity, Vec3, f32, f32)> = q
         .iter()
-        .map(|(e, slot, robot, body)| (*slot, e, body.position, robot.0.radius, robot.0.height))
+        .filter(|f| !matches!(f.3, FighterState::KnockedOut { .. }))
+        .map(|(e, slot, robot, _, body)| (*slot, e, body.position, robot.0.radius, robot.0.height))
         .collect();
     list.sort_by_key(|x| x.0);
 
@@ -1276,7 +1281,7 @@ pub(crate) fn separate_bodies(
 
     let (hx, hz) = arena.0.half_extents;
     for (_, e, pos, radius, _) in list {
-        if let Ok((_, _, _, mut body)) = q.get_mut(e)
+        if let Ok((_, _, _, _, mut body)) = q.get_mut(e)
             && body.position != pos
         {
             body.position = pos;
@@ -2011,6 +2016,8 @@ fn is_perfect_dodge(state: &FighterState, rules: &MatchRules) -> bool {
     matches!(*state, FighterState::Dodge { frame, .. } if frame <= rules.perfect_dodge_frames)
 }
 
+/// Forgets a combo that is over. In practice also brings back whoever is knocked
+/// out, and refills bars.
 pub(crate) fn practice_rules(
     mut q: Query<(
         &Robot,
@@ -2021,9 +2028,10 @@ pub(crate) fn practice_rules(
     )>,
     rules: Res<MatchRules>,
 ) {
+    let practice = rules.mode == MatchMode::Practice;
     for (robot, mut state, mut health, mut meters, mut combo) in &mut q {
         match *state {
-            FighterState::KnockedOut { ticks } if ticks >= rules.revive_ticks => {
+            FighterState::KnockedOut { ticks } if practice && ticks >= rules.revive_ticks => {
                 health.current = health.max;
                 meters.armor = meters.max_armor;
                 *state = FighterState::GetUp {
@@ -2035,7 +2043,8 @@ pub(crate) fn practice_rules(
                 if combo.hits > 0 {
                     *combo = ComboTaken::default();
                 }
-                if rules.refill && matches!(s, FighterState::Free | FighterState::Guard) {
+                if practice && rules.refill && matches!(s, FighterState::Free | FighterState::Guard)
+                {
                     // Health and armor only: stamina always regenerates at
                     // its normal pace, so practice feels like a real match.
                     health.current = health.max;

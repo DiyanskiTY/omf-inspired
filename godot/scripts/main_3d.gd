@@ -1,6 +1,6 @@
 extends Node3D
-## 3D test (DECISIONS #53): one player against three bots, seen from the raised
-## camera. Robots without a 3D figure yet are grey stand-ins.
+## The 3D game (DECISIONS #53): one player and bots, seen from the raised camera, in
+## a match of rounds or in practice. Robots without a 3D figure yet are grey stand-ins.
 ##
 ## The rules run in Rust (`SimHost`, see rust/src/lib.rs). Each physics tick
 ## (60 Hz) this script hands over the local input, advances the match by one
@@ -21,8 +21,12 @@ const MOUSE := {MOUSE_BUTTON_LEFT: LIGHT, MOUSE_BUTTON_RIGHT: HEAVY}
 
 const LOCAL_SLOT := 0
 const MOST_BOTS := 9 ## 5v5 is the largest match
+## Ticks you see whoever went out lie there before the view goes on to a teammate, and before the menu says how a
+## match ended.
+const WATCH_AFTER := 90
+const MENU_AFTER := 150
 const ROSTER := ["striker", "vex"] ## bots take turns, so the first one is a Vex
-const HELP := "WASD move   Mouse turn and aim   LMB light   RMB heavy (hold = power)   Space jump   Shift dodge   Ctrl guard   Q E R F skills\nF2 bots: %s   1 to 9 how many (0 none)   L lock your health   B lock the bots' health\nF3 reset   F8 change fighter   P move list   N instant cooldowns   F11 fullscreen   Esc free the mouse   H hide help\nWheel distance   Up / Down tilt   - / + mouse speed   T combos follow the enemy   hold V see his face"
+const HELP := "WASD move   Mouse turn and aim   LMB light   RMB heavy (hold = power)   Space jump   Shift dodge   Ctrl guard   Q E R F skills\nF2 bots: %s   1 to 9 how many (0 none)   L lock your health   B lock the bots' health   K shock panels\nF3 reset   F8 change fighter   P move list   N instant cooldowns   F11 fullscreen   Esc free the mouse   H hide help   M menu\nWheel distance   Up / Down tilt   - / + mouse speed   T combos follow the enemy   hold V see his face"
 
 @export_range(0.0, 0.5) var shake_metres := 0.08
 @export var robots: PackedStringArray = ["striker", "vex", "striker", "vex"]
@@ -34,6 +38,8 @@ const HELP := "WASD move   Mouse turn and aim   LMB light   RMB heavy (hold = po
 ## Hits land as always, but health and armor stay full. Unlocked, what a hit takes stays gone until a knockout.
 @export var my_health_locked := false
 @export var bot_health_locked := false
+## Panels in the floor that glow and then shock. In a match there always are.
+@export var shock_panels := false
 ## Your attacks turn to the enemy you are comboing (a rule, see ComboFocus in crates/sim). Off: they go where you aim.
 @export var combo_follow := false
 
@@ -42,6 +48,8 @@ var scripted_input: Callable
 
 var fighters: Array = []
 var ticks := 0
+## Whom camera and bars follow: you, or once you are out of the round one of your team who is not.
+var watched := LOCAL_SLOT
 var surprises := SurpriseCount.new()
 
 var _host: Node
@@ -51,19 +59,33 @@ var _views: Array[Node3D] = []
 var _pressed := 0
 var _mouse_held := 0
 var _shake := 0.0
+## How the match stands (`SimHost.match_state`); practice has no rounds.
+var _match := {"phase": "practice", "round": 0}
+## Ticks for which the one on show has been out, and since the match ended.
+var _out_for := 0
+var _over_for := 0
+## Who hangs on the wire of a wall: slot -> ticks left.
+var _on_wire := {}
 
 @onready var camera: Camera3D = $Camera
 @onready var _effects: Node3D = $Effects
+@onready var _arena: Node3D = $Arena
+@onready var _panels: Node3D = $Panels
 @onready var _aim_line: Node3D = $AimLine
 @onready var _hud: Control = $Hud/Panel
 @onready var _move_list: Control = $Hud/MoveList
+@onready var _menu: Control = $Hud/MatchMenu
 
 
 func _ready() -> void:
 	get_window().title = "omf-inspired (3D test)"
 	_hud.to_screen = camera.to_screen
-	_hud.help = HELP
-	_move_list.visibility_changed.connect(func() -> void: _hud.visible = not _move_list.visible)
+	for page: Control in [_move_list, _menu]:
+		page.visibility_changed.connect(func() -> void: _hud.visible = not (_move_list.visible or _menu.visible))
+	_menu.roster = ROSTER
+	_menu.visibility_changed.connect(_free_mouse_for_menu)
+	_menu.fight_chosen.connect(start_rounds)
+	_menu.practice_chosen.connect(_start_practice)
 	if not ClassDB.class_exists("SimHost"):
 		_stop("The Rust part is not built yet.\nClose Godot, run  cargo build  in the folder  godot/rust , then open the project again.")
 		return
@@ -71,21 +93,50 @@ func _ready() -> void:
 	add_child(_host)
 	start_match()
 	if not scripted_input.is_valid():
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		_process(0.0) # behind the menu everybody stands there already
+		_open_menu()
 
 
+## Practice: you against `robots`. Nobody wins, and there are keys for trying things out.
 func start_match() -> void:
+	_start(robots, PackedInt32Array(), 0)
+
+
+## `robot`: whom to play, "" = the same as before.
+func _start_practice(robot: String) -> void:
+	if robot:
+		robots[LOCAL_SLOT] = robot
+	start_match()
+
+
+## A match in rounds with this many on each side. `picks`: who fights in each slot, your team first; "" = left to chance.
+func start_rounds(per_side: int, picks: PackedStringArray) -> void:
+	var line_up := PackedStringArray()
+	var teams := PackedInt32Array()
+	for slot in per_side * 2:
+		line_up.append(picks[slot] if picks[slot] else ROSTER.pick_random())
+		teams.append(slot / per_side)
+	_start(line_up, teams, randi())
+
+
+## `teams`: one number for each fighter, none = practice. `chance` decides what the bots leave to it.
+func _start(line_up: PackedStringArray, teams: PackedInt32Array, chance: int) -> void:
 	var assets := ProjectSettings.globalize_path("res://").path_join("../assets").simplify_path()
-	var problem: String = _host.start(assets, robots, arena)
+	var problem: String = _host.start(assets, line_up, arena, teams, chance)
 	if not problem.is_empty():
 		_stop(problem)
 		return
-	_host.set_dummy_mode(bot_mode)
-	_host.set_instant_cooldowns(instant_cooldowns)
+	_match = _host.match_state()
+	_hud.match_state = {} # nothing to say before the first tick
+	_over_for = 0
+	_host.set_dummy_mode("Fight back" if in_match() else bot_mode)
+	_host.set_instant_cooldowns(instant_cooldowns and not in_match())
+	_host.set_panels(shock_panels)
 	_host.set_refill(false)
 	_host.set_combo_follow(LOCAL_SLOT, combo_follow)
 	_hud.dummy_mode = bot_mode
-	$Arena.setup(_host.arena_half_extents())
+	_hud.help = "" if in_match() else HELP
+	_arena.setup(_host.arena_half_extents(), _host.arena_wired())
 	fighters = _host.fighters()
 	_lock_health()
 	for v in _views:
@@ -101,6 +152,11 @@ func start_match() -> void:
 			v.setup(f, color)
 		_views.append(v)
 	_begin()
+
+
+## Rounds are being fought, not practice.
+func in_match() -> bool:
+	return _match.phase != "practice"
 
 
 func set_bot_mode(mode: String) -> void:
@@ -120,7 +176,7 @@ func set_bot_count(count: int) -> void:
 
 func _lock_health() -> void:
 	for f: Dictionary in fighters:
-		_host.set_bars_locked(f.slot, my_health_locked if f.slot == LOCAL_SLOT else bot_health_locked)
+		_host.set_bars_locked(f.slot, not in_match() and (my_health_locked if f.slot == LOCAL_SLOT else bot_health_locked))
 
 
 func _stop(problem: String) -> void:
@@ -130,12 +186,56 @@ func _stop(problem: String) -> void:
 	set_process(false)
 
 
+## Everybody is back at the start: a new match, a new round or a reset.
 func _begin() -> void:
 	fighters = _host.fighters()
+	for i in _views.size():
+		_views[i].on_tick(fighters[i])
+		_views[i].start_over(fighters[i])
 	_effects.clear()
+	_on_wire.clear()
+	_panels.on_tick(_host.panels())
+	_hud.start_over()
 	surprises = SurpriseCount.new()
-	camera.yaw = fighters[LOCAL_SLOT].facing
-	camera.jump_to(fighters[LOCAL_SLOT].position)
+	_show(LOCAL_SLOT)
+
+
+## Camera and bars go to this fighter.
+func _show(slot: int) -> void:
+	watched = slot
+	_out_for = 0
+	_hud.local_slot = slot
+	camera.yaw = fighters[slot].facing
+	camera.jump_to(fighters[slot].position)
+
+
+## Once you are out of the round: the next one of your team who is not, or the one before.
+func _watch_next(step: int) -> void:
+	for i in range(1, fighters.size()):
+		var slot := posmod(watched + i * step, fighters.size())
+		if fighters[slot].team == fighters[LOCAL_SLOT].team and fighters[slot].state != "knocked_out":
+			_show(slot)
+			return
+
+
+func _is_out() -> bool:
+	return in_match() and fighters[LOCAL_SLOT].state == "knocked_out"
+
+
+## What follows from how the match stands, once a tick.
+func _follow_match() -> void:
+	var before := _match
+	_match = _host.match_state()
+	_hud.match_state = _match
+	if before.round > 0 and _match.round != before.round:
+		_begin()
+	if _match.phase == "fight" and _is_out():
+		_out_for = _out_for + 1 if fighters[watched].state == "knocked_out" else 0
+		if _out_for >= WATCH_AFTER:
+			_watch_next(1)
+	_over_for = _over_for + 1 if _match.phase == "over" else 0
+	if _over_for == MENU_AFTER:
+		_open_menu()
 
 
 func _physics_process(_delta: float) -> void:
@@ -153,12 +253,22 @@ func _physics_process(_delta: float) -> void:
 		if event.kind == "hit":
 			hits.append(event)
 			_show_hit(event)
+		elif event.kind == "shock":
+			_show_shock(event)
 		else:
 			_effects.add_note(event, _effects.BLOCK if fighters[event.slot].team == fighters[LOCAL_SLOT].team else _effects.ENEMY_WAVE)
 			if event.note == "Break out":
 				_throw_from(event)
+	_panels.on_tick(_host.panels())
+	_effects.over_panels(_panels.live)
+	for slot: int in _on_wire.keys():
+		_arena.blaze(fighters[slot].position)
+		_on_wire[slot] -= 1
+		if _on_wire[slot] <= 0:
+			_on_wire.erase(slot)
 	_effects.on_tick(fighters)
 	surprises.tick(LOCAL_SLOT, fighters, hits, func(f: Dictionary) -> bool: return camera.from_front or camera.is_position_in_frustum(f.position + Vector3.UP))
+	_follow_match()
 
 
 func _show_hit(event: Dictionary) -> void:
@@ -180,13 +290,24 @@ func _show_hit(event: Dictionary) -> void:
 	_feel_hit(event, fighters[event.attacker], way)
 
 
+## The arena has shocked somebody: a panel, or the wire on the wall closest to them.
+func _show_shock(event: Dictionary) -> void:
+	var to_wire: Vector3 = _arena.OUT[_arena.nearest_wall(event.position)] if event.wire else Vector3.ZERO
+	_effects.add_shock(event, to_wire)
+	_views[event.slot].take_shock(event, fighters[event.slot], to_wire)
+	if event.wire:
+		_on_wire[event.slot] = event.holds
+	if event.slot == watched:
+		_shake = 1.0
+
+
 ## Whoever is hit flinches or falls away from `from`, the way the blow went.
 func _feel_hit(event: Dictionary, from: Dictionary, way: Vector3) -> void:
 	if _views[event.defender] is FigureFighter:
 		_views[event.defender].feel_blow(from, fighters[event.defender], way)
 	if not event.blocked:
 		_views[event.defender].take_hit(from, fighters[event.defender])
-	if LOCAL_SLOT in [event.attacker, event.defender]:
+	if watched in [event.attacker, event.defender]:
 		_shake = minf(_shake + (0.25 if event.blocked else 0.9 if event.heavy else 0.45), 1.0)
 
 
@@ -205,13 +326,15 @@ func _process(delta: float) -> void:
 	_move_camera(delta)
 	_effects.show_projectiles(_host.projectiles(), fraction, fighters[LOCAL_SLOT].team)
 	_effects.show_pieces(delta, camera)
-	_aim_line.position = Vector3(_views[LOCAL_SLOT].position.x, 0.02, _views[LOCAL_SLOT].position.z)
-	_aim_line.rotation.y = camera.yaw
+	_aim_line.position = Vector3(_views[watched].position.x, 0.02, _views[watched].position.z)
+	_aim_line.rotation.y = camera.yaw if watched == LOCAL_SLOT else fighters[watched].facing
 	_hud.fraction = fraction
 	_hud.fighters = fighters
-	_hud.status = "Bots %d   Your health %s   Theirs %s   Cooldowns %s   Combo follow %s\nCamera %.1f m, %d deg   Mouse %d%%   Caught by %d attacks, %d from off screen" % [
+	_aim_line.visible = not in_match() or fighters[watched].state != "knocked_out"
+	_hud.out_line = "" if not _is_out() or _match.phase != "fight" else "You are out" if watched == LOCAL_SLOT else "You are out. Watching %s   Click: next" % fighters[watched].name
+	_hud.status = "" if in_match() else "Bots %d   Your health %s   Theirs %s   Skills %s   Shock panels %s   Follow %s\nCamera %.1f m, %d deg   Mouse %d%%   Caught by %d attacks, %d from off screen" % [
 		fighters.size() - 1, "locked" if my_health_locked else "unlocked", "locked" if bot_health_locked else "unlocked",
-		"instant" if instant_cooldowns else "normal", "on" if combo_follow else "off",
+		"instant" if instant_cooldowns else "normal", "on" if shock_panels else "off", "on" if combo_follow else "off",
 		camera.distance + camera.pulled_back, camera.tilt_degrees, roundi(camera.mouse_speed / 0.004 * 100.0), surprises.caught, surprises.unseen]
 
 
@@ -224,7 +347,7 @@ func _move_camera(delta: float) -> void:
 	var t := Time.get_ticks_msec() * 0.05
 	var shake := Vector3(sin(t * 1.3), sin(t * 1.7 + 1.0), 0.0) * _shake * _shake * shake_metres
 	camera.from_front = Input.is_physical_key_pressed(KEY_V)
-	camera.follow(_views[LOCAL_SLOT].position, enemies, delta, shake)
+	camera.follow(_views[watched].position, enemies, delta, shake)
 
 
 func _notification(what: int) -> void:
@@ -260,6 +383,9 @@ func _mouse_button(event: InputEventMouseButton) -> void:
 	elif Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		# This click only takes the mouse back.
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif _is_out():
+		if event.button_index in MOUSE:
+			_watch_next(1 if event.button_index == MOUSE_BUTTON_LEFT else -1)
 	else:
 		var button: int = MOUSE.get(event.button_index, 0)
 		_mouse_held |= button
@@ -267,10 +393,26 @@ func _mouse_button(event: InputEventMouseButton) -> void:
 
 
 func _hotkey(key: Key) -> void:
+	if not in_match():
+		_practice_key(key)
+	match key:
+		KEY_ESCAPE: _free_mouse()
+		KEY_F11:
+			var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
+		KEY_H: _hud.show_help = not _hud.show_help
+		KEY_M: _open_menu()
+		KEY_P: _open_move_list()
+		KEY_T:
+			combo_follow = not combo_follow
+			_host.set_combo_follow(LOCAL_SLOT, combo_follow)
+
+
+## Keys for trying things out, off in a match.
+func _practice_key(key: Key) -> void:
 	if key >= KEY_0 and key <= KEY_9:
 		set_bot_count(key - KEY_0)
 	match key:
-		KEY_ESCAPE: _free_mouse()
 		KEY_F2:
 			bot_mode = _host.next_dummy_mode()
 			_hud.dummy_mode = bot_mode
@@ -280,17 +422,12 @@ func _hotkey(key: Key) -> void:
 		KEY_F8:
 			robots[LOCAL_SLOT] = "vex" if robots[LOCAL_SLOT] == "striker" else "striker"
 			start_match()
-		KEY_F11:
-			var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
-		KEY_H: _hud.show_help = not _hud.show_help
-		KEY_P: _open_move_list()
-		KEY_T:
-			combo_follow = not combo_follow
-			_host.set_combo_follow(LOCAL_SLOT, combo_follow)
 		KEY_N:
 			instant_cooldowns = not instant_cooldowns
 			_host.set_instant_cooldowns(instant_cooldowns)
+		KEY_K:
+			shock_panels = not shock_panels
+			_host.set_panels(shock_panels)
 		KEY_L:
 			my_health_locked = not my_health_locked
 			_lock_health()
@@ -303,7 +440,29 @@ func _hotkey(key: Key) -> void:
 func _open_move_list() -> void:
 	if not fighters.is_empty():
 		_mouse_held = 0 # letting go of a button goes unheard while it is open
-		_move_list.open(_host.move_list(robots[LOCAL_SLOT]))
+		_move_list.open(_host.move_list(fighters[LOCAL_SLOT].robot))
+
+
+## The menu closes itself and says what was chosen. After the end of a match it says how that went.
+func _open_menu() -> void:
+	if _match.phase != "over":
+		_menu.open()
+		return
+	var team: int = fighters[LOCAL_SLOT].team
+	var mine := 0
+	var theirs := 0
+	for i: int in _match.teams.size():
+		if _match.teams[i] == team:
+			mine = _match.wins[i]
+		else:
+			theirs = maxi(theirs, _match.wins[i])
+	_menu.open_result(_hud.outcome(_match.winners, team, "You win", "You lose", "Drawn match"), "%d : %d" % [mine, theirs])
+
+
+func _free_mouse_for_menu() -> void:
+	_free_mouse()
+	if not _menu.visible and not scripted_input.is_valid():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 ## Camera numbers to try while playing; the current ones are on screen.

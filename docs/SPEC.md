@@ -21,6 +21,7 @@ All fighters share the same combat rules and controls; they differ in moves, sta
 | dodge | Shift (+ direction): 4.3 m dash (Vex: roll), invulnerable frames 1-10; knocked down: roll away for free | B |
 | jump | Space | A |
 | skills 1–4 | Q E R F (tap; some have a hold version) | D-pad |
+| menu: match or practice | M, Esc closes it | — |
 
 ## Resources
 - **Archetypes** (base HP / armor, in `assets/rules/combat.ron`): Tank/grappler 1950 / 1300 · Zoner/ranged 1650 / 850 · Rushdown/melee/assassin 1550 / 900. Striker = Rushdown.
@@ -120,6 +121,27 @@ Routes (tested): A. L L L · B. L L R, R(skill) · C. perfect dodge, L, E, R · 
 - Bots that fight back use their skills: to open, also from further away; to end a string that hits; and after a skill that flows into another one. Vex slips past attacks with Q. Knocked down they roll away half of the time (#81), at a moment you can't know. How often: `bots` in `combat.ron`, TODO(tune). They never jump and never hold heavy.
 - Practice: instant cooldowns (N in the 3D game, off at the start) make every skill ready again at once, for everyone in the match. Stamina costs stay. Only for trying skills out: a skill that cancels into skills (Razor Spin) can then follow itself, so combos have no limit.
 
+## Match (#95)
+- 1v1 to 5v5 in rounds, you and bots against bots. The last team standing wins the round, the first to 3 rounds the match. Values: `rounds` in `combat.ron`, starting rows: `line_up` of the arena, all TODO(tune).
+- A round: 2 seconds in which you can turn but not act ("Round 1"), then "Fight", at most 90 seconds, then 3 seconds until the next one.
+- Every round starts at the ends of the arena: two rows facing each other, 4 m from the walls (37 m apart in Orbit), 2.5 m from one fighter to the next. Health, armor and stamina are full, all four skills are ready, and nothing is left of the round before: no blades in the air, no glow, no slowed legs or jammed arms.
+- **Out:** no health left means out until the next round. Those who are out don't block the way (in practice too). You see yourself lie there for a second and a half, then you watch a teammate who still fights; a click changes to the next one.
+- **Time up:** the team with more fighters left wins, if that is equal the one with more health and armor left.
+- **Draw:** both teams out on the same tick, or still equal when the time is up. Both get the round, so there are at most five, and 3 : 3 is a drawn match.
+- From the tick on which a round is decided nobody can act and nothing hurts anybody, a flying blade neither.
+- No friendly fire. The rules count teams, not "yours and theirs", so more than two teams work too; the menu offers two.
+- The practice keys (0 to 9, L, B, N, K, F2, F3, F8) do nothing in a match, and what they switched on does not count there. Bots always fight back.
+
+## What hurts in the arena (#97)
+Orbit has both, Practice Bay neither. Values: `wire` and `panels` in `assets/arenas/orbit.ron`, all TODO(tune).
+- **Electric wire** runs along all four walls. Whoever is thrown against it so hard that they bounce off (4 m/s, see Wall bounce) hangs in it for 24 ticks, loses 90 more, and then bounces off as always, so the combo can go on. Walking, dodging, rolling or being pushed into it does nothing.
+- **Shock panels:** every 6 seconds one lights up near every fighter who is still in, a flower of seven hexagons, at most 5 m away, in a random place each time. It glows yellow for 75 ticks, then it shocks for 30. Whoever stands on it takes 120 damage and is stunned for 40 ticks, once each. In a crowd there are a few less, because panels never touch each other.
+- Panels hit everybody, both teams alike. A guard does not help. In the air, in the safe ticks of a dodge or while getting up you are not hit; lying on one you take the damage and nothing else. Super armour takes the damage and goes on.
+- A shock is a hit of the combo you are in: it counts, its damage is scaled like any other hit, armor takes it first, and it can knock you out. It never makes a stun shorter. The wire comes once per combo, like the wall bounce.
+- Between rounds nothing glows, and every round starts its 6 seconds anew.
+- Bots see a panel 25 ticks after it lights up (`panel_notice` in `combat.ron`), step off it or dodge, walk round it, and wait beside it for an enemy who stands on one.
+- Practice: K switches the panels on and off (off at the start). The wire is always live.
+
 ## Feel and depth (values in combat.ron)
 - **Hit stop:** both fighters freeze 2 ticks on a light hit, 3 on a heavy (launch / knockdown / heavy button), 1 per non-final hit of a multi-hit skill, 2 when blocked; counter hits +2. The defender shakes.
 - **Presses:** while attacking (or charging, pursuing, frozen) presses wait until the move allows the next action; when a move ends, only presses from its last 8 ticks carry over. While being hit, knocked down or getting up, presses are dropped (except guard for burst, and dodge for the tech roll and the floor roll) and nothing carries into the first free tick, so neither side can mash through the end of a combo. Otherwise the buffer is 8 ticks.
@@ -131,7 +153,7 @@ Routes (tested): A. L L L · B. L L R, R(skill) · C. perfect dodge, L, E, R · 
 - **No parry (#79):** a guard blocks the same whenever it goes up. It always costs stamina and never stuns the attacker; what you get is the first move after a blocked string ender.
 - **Perfect dodge:** an attack overlaps you in dodge frames 1-6: the attacker freezes 12 ticks and that swing can't hit you; your next attack within 40 ticks starts 3 frames in and is a counter hit.
 - **Dodge-cancel:** Shift after one of your attacks connects (grounded) cancels into a dodge for dodge cost + 10 stamina (pursuit takes priority after a launch).
-- **Wall bounce:** a launched fighter hitting a wall faster than 4 m/s bounces back (40% speed, 5 m/s up), once per combo, and can be juggled again (unless the juggle limit was reached).
+- **Wall bounce:** a launched fighter hitting a wall faster than 4 m/s bounces back (40% speed, 5 m/s up), once per combo, and can be juggled again (unless the juggle limit was reached). In Orbit the wall has a live wire (#97).
 - **Floor bounce:** moves marked `ground_bounce` (air R cross slash) spike an airborne target into a bounce (6 m/s up, drift damped), once per combo, instead of a knockdown.
 
 ## Training (practice)

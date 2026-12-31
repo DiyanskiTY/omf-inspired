@@ -8,22 +8,25 @@ The order of work, from [DECISIONS](DECISIONS.md) #53 and #55. What works today 
 | 1 | **Owner plays the 3D test**: camera distance, tilt, mouse speed (shown on screen), wider swings (#76), combos with your own aim or following the enemy (T, #78), attacks from off screen, Striker's moves | the numbers they like are in `chase_camera.gd` | `game-feel` |
 | 2 | **Vex in 3D**, in steps, and the owner plays each one before the next: body and basics, strings on the ground, strings in the air, skills with the Overdrive look, guard and being hit, then checks and speed. **All six steps are done**; what was drawn again and not played since is in [STATUS.md](STATUS.md). What each move should look like: [MOVES.md](MOVES.md). | `figure_test.gd` passes for her too, and the owner likes her | `omf-new-fighter` |
 | 2b | **Vex's empowered skills** (#83), in steps, and the owner plays each one before the next: 1. Q into anything, the glow as a rule, Q again = Twin Blades (**built**); 2. a glowing E that hits the inside: a second hit from within, taking health and armor both (**built**, #88, not played yet); 3. a glowing R: a second cut back from left to right, low, that slows their legs (**built**, #90, not played yet); 4. a glowing F that jams their arms, and F in Overdrive throws them into their own team (**built**, #91 and #92, not played yet) | every step has its tests, its drawing and its documents, no order of her skills is endless | `omf-new-move` |
-| 3 | **Arena in 3D**: floor, walls, skyline. **Built**: Orbit (#72), 60 x 60 m since the owner found it too small (#73) | the wall behind the camera never blocks the view, ten fighters still run smoothly | `godot-3d-essentials`, `camera-systems` |
-| 4 | **Bars, arrows, effects**: health bars that push apart, sparks, Sonic Blade. **Built** (#74), the owner has not played it yet; hazards don't exist yet | hazards and floor are dimmer than attacks, a fight of ten stays readable in pictures | `particles-vfx`, `godot-shaders`, `auditing-game-screen-readability` |
+| 3 | **Arena in 3D**: floor, walls, skyline. **Built**: Orbit (#72), 45 x 45 m (#98; 30 was too small, 60 too big) | the wall behind the camera never blocks the view, ten fighters still run smoothly | `godot-3d-essentials`, `camera-systems` |
+| 4 | **Bars, arrows, effects**: health bars that push apart, sparks, Sonic Blade. **Built** (#74), the owner has not played it yet | hazards and floor are dimmer than attacks, a fight of ten stays readable in pictures | `particles-vfx`, `godot-shaders`, `auditing-game-screen-readability` |
 | 5 | **Remove the 2D version** | 3D has everything it had; owner says yes | |
 
 ## Then: a real match
 | | step | done when | skills |
 |---|---|---|---|
-| 6 | **Teams and rounds**: choose teams (today everyone but slot 0 is on one team), rounds, knockout. **Owner** answers the questions in [GDD.md](GDD.md) first | a 1v1 and a 3v3 can be won and lost, tested in `crates/sim` | `tdd`, `game-ui-ux` |
-| 7 | **Hazards.** Which kinds: owner | each can be seen coming and is tested | |
+| 6 | **Teams and rounds** (#95): a menu, 1v1 to 5v5, first to 3 rounds, watching a teammate once you are out. **Built**, the owner has not played it yet | a 1v1 and a 3v3 can be won and lost, tested in `crates/sim`; the owner has played both | `tdd`, `game-ui-ux` |
+| 7 | **Hazards** (#97): shock panels in the floor of Orbit and an electric wire on its walls, both the owner's choice. **Built**, the owner has not played them yet | each can be seen coming and is tested; the owner has played both | |
+| 8 | **A second arena** with its own hazard; three drafts wait in `tools/arenas/drafts` | you can choose it in the menu | `godot-3d-essentials` |
+| 9 | **A tank**, the first fighter who is not a rushdown | see `omf-new-fighter` | `omf-new-fighter` |
 
 ## After that, order open
 - **Own looks for opponents:** both sides share the same two fighters.
 - **Sound** (`audio-design`, `creating-godot-procedural-audio`).
 - **Gamepad and key binding** (`input-systems`), and the practice tools only the old client has: hitbox view, dummy recording, combo trials.
-- **Balance report:** let bots fight many matches without a picture and list who wins with what. The rules can already do this; the idea came from the skills research.
-- **More fighters**, a tank or zoner first.
+- **Balance report:** let bots fight many matches without a picture and list who wins with what. The start of it is there: `cargo test --release -p sim --test rounds -- --ignored --nocapture` lists how long matches take and which side wins (#95).
+- **More fighters** after the tank, a zoner first.
+- **More modes:** deathmatch, capture the point.
 - **Online.** Choose the technique again before starting: the plan named lightyear, which is made for Bevy clients. The practice keys must become inputs first ([BRIDGE.md](BRIDGE.md)).
 - **A build others can play** (`godot-export`). Before it: a real name, licences checked ([ASSETS.md](ASSETS.md)), old models out.
 

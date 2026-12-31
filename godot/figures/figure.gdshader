@@ -15,6 +15,9 @@ uniform float charge = 0.0; // 0 to 1: the striking arm lights up from the hand 
 uniform float charge_left = 0.0; // the same for the other arm
 uniform float power = 0.0; // 0 to 1: the tips of long hair glow
 uniform vec3 gold : source_color;
+uniform float shock = 0.0; // 0 to 1: electricity runs through the whole body
+
+const vec3 ELECTRIC = vec3(0.50, 0.86, 1.0);
 
 const vec3 KEY_LIGHT = vec3(-0.506, -0.409, 0.759); // right, away, up
 const vec3 EDGE = vec3(0.62, 0.62, 0.42);
@@ -70,5 +73,6 @@ void fragment() {
 	float bright = surface[material].y > 0.0 ? flash + burn + lit : flash;
 	vec3 color = texelFetch(tones, ivec2(tone, material), 0).rgb * bright;
 	color = mix(color, gold * (0.55 + 0.2 * float(tone)), 0.75 * lit); // still six flat tones, of light now
+	color = mix(color, ELECTRIC * (0.12 + 0.20 * float(tone)), shock);
 	ALBEDO = min(color, vec3(1.0));
 }

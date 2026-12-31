@@ -144,7 +144,7 @@ fn arenas_all_load_and_stop_you_at_their_own_walls() {
         assert!((body(&app, e).position.z - limit).abs() < 1e-3);
     }
     sizes.sort_by(|a, b| a.0.cmp(&b.0));
-    let expected = [("orbit".into(), 60.0), ("practice_bay".into(), 30.0)];
+    let expected = [("orbit".into(), 45.0), ("practice_bay".into(), 30.0)];
     assert_eq!(sizes, expected);
 }
 
@@ -1476,6 +1476,7 @@ fn rules_file_matches_code_defaults() {
     assert_eq!(file.damage_scaling, code.damage_scaling);
     assert_eq!(file.juggle_lift, code.juggle_lift);
     assert_eq!(file.bots, code.bots);
+    assert_eq!(file.rounds, code.rounds);
     assert_eq!(file.burst_knockdown, code.burst_knockdown);
     assert_eq!(file.whiff_delay, code.whiff_delay);
 }
@@ -5227,11 +5228,17 @@ fn blade_flies(app: &mut App) -> bool {
     world.query::<&Projectile>().iter(world).next().is_some()
 }
 
+/// The walls get the wire of Orbit.
+fn the_wire(app: &mut App) {
+    let wire = ArenaDef::from_ron(ORBIT).unwrap().wire;
+    app.world_mut().resource_mut::<Arena>().0.wire = wire;
+}
+
 /// How a search is done.
 #[derive(Clone, Copy)]
 struct How {
-    /// A wall right behind the enemy.
-    wall: bool,
+    /// A wall with a wire this far (m) behind the enemy.
+    wall: Option<f32>,
     /// The enemy faces the fighter. Otherwise they turn round, so the first
     /// hit is one in the back and does more.
     faces: bool,
@@ -5254,8 +5261,9 @@ fn search(r: &Arc<RobotDef>, keys: &[Buttons], how: How) -> Found {
         if how.faces {
             input(&mut app, d, Vec2::ZERO, PI, Buttons::NONE);
         }
-        if how.wall {
-            for (e, z) in [(a, 12.9), (d, 14.3)] {
+        if let Some(far) = how.wall {
+            the_wire(&mut app);
+            for (e, z) in [(a, 13.6 - far), (d, 15.0 - far)] {
                 app.world_mut().get_mut::<Body>(e).unwrap().position.z = z;
             }
         }
@@ -5311,7 +5319,7 @@ const HER_KEYS: [Buttons; 5] = [
 /// Every order of these keys ends, and in time.
 fn no_order_is_endless(keys: &[Buttons], wall: bool, tried: u32, damage: f32, ticks: u32) {
     let how = How {
-        wall,
+        wall: wall.then_some(0.7),
         faces: false,
         waits: false,
         most: usize::MAX,
@@ -5377,6 +5385,7 @@ fn one_by_one(
     let d = spawn_robot(&mut app, 1, 1, Vec3::Z * 1.4, PI, Arc::new(big));
     input(&mut app, d, Vec2::ZERO, PI, Buttons::NONE);
     if wall {
+        the_wire(&mut app);
         for (e, z) in [(a, 12.9), (d, 14.3)] {
             app.world_mut().get_mut::<Body>(e).unwrap().position.z = z;
         }
@@ -5442,7 +5451,9 @@ fn strikers_hardest_combos_stay_under_the_ceiling() {
             let got = ids(&hits);
             assert_eq!(begun, keys.len(), "{late} late: {got:?}");
             let last = hits.last().unwrap();
-            assert_eq!(last.combo_hits as usize, got.len(), "{late} late: {got:?}");
+            // At the wall the held R throws them into the wire: one hit more.
+            let all = got.len() + usize::from(wall);
+            assert_eq!(last.combo_hits as usize, all, "{late} late: {got:?}");
             println!("{} presses, {late} late: {}", keys.len(), last.combo_damage);
             if last.combo_damage > limit {
                 over.push((last.combo_damage, got.join(" ")));
@@ -5456,9 +5467,10 @@ fn strikers_hardest_combos_stay_under_the_ceiling() {
 #[ignore = "takes twenty seconds"]
 fn no_order_of_his_strikes_and_skills_is_too_hard() {
     // With the pauses a player makes to start a new string. Ten presses at
-    // most, nine at a wall: longer combos get over it, see docs/STATUS.md.
+    // most, nine at a wall and eight where he can throw them into its wire:
+    // longer combos get over it, see docs/STATUS.md.
     let keys = [&HER_KEYS[..], &[Buttons::SKILL4]].concat();
-    for (wall, most) in [(false, 10), (true, 9)] {
+    for (wall, most) in [(None, 10), (Some(0.7), 9), (Some(2.2), 8)] {
         let how = How {
             wall,
             faces: true,
@@ -5468,7 +5480,7 @@ fn no_order_of_his_strikes_and_skills_is_too_hard() {
         let found = search(&robot(), &keys, how);
         let part = found.hardest.0 as f32 / tank_durability();
         println!("{} orders, {part:.3}: {:?}", found.tried, found.hardest);
-        assert!(found.tried > 200_000, "{}", found.tried);
+        assert!(found.tried > 90_000, "{}", found.tried);
         assert!(part <= COMBO_DAMAGE_CEILING, "{part}: {:?}", found.hardest);
     }
 }

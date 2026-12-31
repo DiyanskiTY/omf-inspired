@@ -16,12 +16,14 @@ Say "it works" only for what one of these proves. Everything else is listed as n
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/check.ps1
 ```
 
-About 20 seconds when little changed, several minutes after a clean build. `-Only rules` or `-Only godot` runs half. Output of each check: `target/check/<name>.log`.
+About a minute when little changed, several minutes after a clean build. `-Only rules` or `-Only godot` runs half. Output of each check: `target/check/<name>.log`.
 
 | check | proves | does not prove |
 |---|---|---|
 | rules tests | frame data, combos, damage limits, no infinites, same seed = same fight | that Godot shows it |
 | godot 3D test | camera, the arena never in its way, combos that hold with the view turned away, keys and mouse by simulated events, combos through the real rules | how it feels by hand |
+| godot hazard test | the wire and the panels are drawn where the rules shock, a shocked fighter looks like it, the K key, panels in a match | that they are fair or fun |
+| godot match test | the menu by keys and mouse, a 1v1 won and lost, a 3v3 in which you go out and watch, time up, score and words clear of the bars, practice as before | that a match is fun, or fair with people in it |
 | godot figure test | each drawn move has the length the rules give it, blade in front while it hits, whoever a blade passes through in front is hit, feet on the floor | that it looks good |
 | godot 2D test | the older 2D version still plays | anything in 3D |
 

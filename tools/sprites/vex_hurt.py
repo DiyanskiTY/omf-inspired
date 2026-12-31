@@ -6,11 +6,11 @@ and at the end of a clip play at normal speed. In a fall she faces whoever hit h
 
 from fx import at
 from rig import np
-from striker_hurt import ROLL_TICKS, rolls
+from striker_hurt import ROLL_TICKS, SHOCKED_FIT, rolls, trembling
 from striker_moves import but, tiptoe
 from vex_moves import FEET, READY, P, _move, moved
 
-FIT = {"block_stun": (4, 5), "hit_stun": (9, 6), "guard_broken": (14, 10), "knockdown": (16, 10)}
+FIT = {"block_stun": (4, 5), "hit_stun": (9, 6), "guard_broken": (14, 10), "knockdown": (16, 10), "shocked": SHOCKED_FIT}
 
 
 def _reel(n, keys):
@@ -92,6 +92,23 @@ def _hits():
             RH=(0.32, 0.22, 0.80), RE=(0.8, -0.8, -0.2), LH=(-0.26, 0.50, 0.92), LE=(-0.9, -0.2, -0.4), **_DAZED)),
     ])  # fmt: skip
     return M
+
+
+# ---- a shock: stiff from head to foot, arms and hair wide, trembling, until it lets go of her
+def _shocked():
+    """On her feet, where she stands; then her knees give and she catches herself."""
+    stiff = P(pel=(0, -0.05, 0.80), py=-24, cy=6, pp=-6, cp=-24, hp=-32, hy=8, **FEET,
+        RH=(0.56, 0.04, 1.42), RE=(0.7, -0.4, -0.7), LH=(-0.54, 0.06, 1.46), LE=(-0.7, -0.4, -0.7), Ro=1.4, Lo=1.4, fan=0.6, wind=(0, 0, 1.0))  # fmt: skip
+    limp = P(pel=(0, -0.12, 0.58), py=-36, cy=-8, pp=16, cp=28, hp=38, hy=26, **FEET,
+        RH=(0.30, 0.16, 0.74), RE=(0.9, -0.8, 0), LH=(-0.24, 0.36, 0.84), LE=(-0.9, -0.3, -0.1), **_DAZED, wind=(0, 0.2, -0.2))  # fmt: skip
+    return _reel((40, 0, 0), [*trembling(stiff, 0, 24), (31, limp)])
+
+
+def _wired():
+    """Off the floor with her back in the wire: arms and legs wide."""
+    hangs = P(pel=(0, 0, 0.88), py=0, cy=0, pp=-6, cp=-20, hp=-30, RF=(0.26, 0.02, 0.10), LF=(-0.24, 0.08, 0.12), Rt=-24, Lt=20, Rp=-50, Lp=-46,
+        RH=(0.56, -0.12, 1.50), RE=(0.7, -0.5, -0.5), LH=(-0.54, -0.12, 1.54), LE=(-0.7, -0.5, -0.5), Ro=1.4, Lo=1.4, fan=0.8, wind=(0, 0, 1.2))  # fmt: skip
+    return dict(k="vex", n=(32, 0, 0), keys=trembling(hangs, 0, 32), cuts=[], span=4.0)
 
 
 # ---- guard broken: both arms are knocked apart, she staggers and drops to one knee, one palm on the floor
@@ -272,7 +289,7 @@ def clips():
     knockdown, knocked_out = _down()
     moves = {
         "block_stun": _blocked(1), "block_stun_2": _blocked(-1), "guard_down": _lowered(), **_hits(), "guard_broken": _broken(), "launched": _launched(), "falling": _falling(),
-        "knockdown": knockdown, "knocked_out": knocked_out, "get_up": _up(), "burst": _burst(),
+        "knockdown": knockdown, "knocked_out": knocked_out, "get_up": _up(), "burst": _burst(), "shocked": _shocked(), "wired": _wired(),
     }  # fmt: skip
     out = {name: (1, 0, [(at(m, t), t / 60) for t in range(int(sum(m["n"])) + 1)]) for name, m in moves.items()}
     for name, pose in zip(("floor_roll", "floor_roll_front"), _rolls()):

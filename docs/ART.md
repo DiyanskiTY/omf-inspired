@@ -51,6 +51,9 @@ How the game is drawn and what every new picture, figure and effect has to follo
 | a blue hexagon | blocked |
 | blue splinters | guard broken |
 | steel splinters | the armour took it; many at once: the armour is gone |
+| yellow hexagons that fill up from the inside | a panel in the floor: when they are full it shocks |
+| the same in dark blue with a white rim and lightning | it shocks now |
+| SHOCKED, somebody all pale blue with their arms wide, lightning over them | the wire or a panel has them; they can't act |
 | cracks and dust on the floor | knocked down, or bounced off the floor |
 | a ring on the floor, blue or orange | somebody breaks out; it is as wide as it pushes |
 | a crescent with light on the floor below it | a flying blade; yours is blue, the enemy's orange. A charged one stands upright |
@@ -70,6 +73,8 @@ Orbit (#72) is the first; what goes for it goes for the next ones.
 - Flat tones like the fighters, six per material. The floor stays dark: about 39 of 255 on average, nothing on it brighter than 60%. Light blue, red and orange belong to the teams and the attacks; Orbit has dark bronze and a dim violet, its planet is green.
 - Nothing stands inside, and nothing outside may come between the camera and the fight. The camera gets as far as 16 m behind a wall.
 - What glows is one plain colour, without a halo.
+- What hurts may be yellow and electric blue (#97), and says it by shape as well: hexagons that fill, jagged lines. It stays darker than a hit, only its rim is as bright, and its lightning crawls instead of jumping, so no large area flashes.
+- See-through things on the floor need an order (`render_priority`): stars, glass, then what lies on it, or a panel vanishes over the panes.
 
 ```
 tools/arenas/orbit.py          paints the floor, its lights and the wall into godot/arenas

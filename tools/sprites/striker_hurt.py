@@ -100,6 +100,38 @@ def _hits():
     return M
 
 
+# ---- a shock: stiff from head to foot, arms wide, trembling, until it lets go of him
+SHOCKED_FIT = (8, 14)
+
+
+def shaken(q, side, reach=0.045):
+    """One tick of the trembling: hands, head and hips jump to this side."""
+    x, y, z = q["pel"]
+    (a, b, c), (d, e, f) = q["RH"], q["LH"]
+    return but(q, pel=(x + 0.014 * side, y, z), hr=q["hr"] + 7 * side, cr=q["cr"] + 2 * side, RH=(a, b, c + reach * side), LH=(d, e, f - reach * side))
+
+
+def trembling(q, first, last):
+    """The same pose, thrown from side to side every other tick."""
+    return [(t, shaken(q, 1 if t % 4 == first % 4 else -1)) for t in range(first, last + 1, 2)]
+
+
+def _shocked():
+    """On his feet, where he stands; then his knees give and he catches himself."""
+    stiff = P(pel=(0, -0.05, 0.80), py=-24, cy=6, pp=-6, cp=-22, hp=-30, hy=8, **LOW,
+        RH=(0.70, 0.02, 1.40), RE=(0.7, -0.4, -0.7), sw=(0.90, 0.16, 0.40), LH=(-0.64, 0.04, 1.44), LE=(-0.7, -0.4, -0.7), wind=(0, 0, 0.9))  # fmt: skip
+    limp = P(pel=(0, -0.12, 0.60), py=-32, cy=-6, pp=18, cp=28, hp=36, hy=24, **LOW,
+        RH=(0.56, -0.08, 0.70), RE=READY["RE"], sw=(0.74, -0.56, -0.38), LH=(-0.34, 0.22, 0.80), LE=READY["LE"], wind=(0, -0.2, -0.2))  # fmt: skip
+    return _reel((40, 0, 0), [*trembling(stiff, 0, 24), (31, limp)])
+
+
+def _wired():
+    """Off the floor with his back in the wire: arms and legs wide."""
+    hangs = P(pel=(0, 0, 0.88), py=0, cy=0, pp=-6, cp=-18, hp=-28, RF=(0.30, 0.02, 0.10), LF=(-0.27, 0.08, 0.12), Rt=-24, Lt=20, Rp=-46, Lp=-42,
+        RH=(0.70, -0.12, 1.50), RE=(0.7, -0.5, -0.5), sw=(0.88, 0.10, 0.46), LH=(-0.64, -0.12, 1.54), LE=(-0.7, -0.5, -0.5), wind=(0, 0, 1.0))  # fmt: skip
+    return dict(k="striker", n=(32, 0, 0), keys=trembling(hangs, 0, 32), cuts=[], span=4.0)
+
+
 # ---- guard broken: the blade is knocked wide, he staggers and sinks to one knee, held up by his sword
 _KNEEL = dict(RF=tiptoe(0.22, -0.60, -62), LF=(-0.17, 0.27, 0), Rt=-20, Lt=6, Rp=-62, Lp=0, RK=(0.10, 0.45, -1), face=(0, 1, -0.2))
 
@@ -345,9 +377,9 @@ def _burst():
 _knockdown, _knocked_out = _down()
 HURT = {
     "block_stun": _blocked(1), "block_stun_2": _blocked(-1), "guard_down": _lowered(), **_hits(), "guard_broken": _broken(), "launched": _launched(), "falling": _falling(),
-    "knockdown": _knockdown, "knocked_out": _knocked_out, "get_up": _up(), "burst": _burst(),
+    "knockdown": _knockdown, "knocked_out": _knocked_out, "get_up": _up(), "burst": _burst(), "shocked": _shocked(), "wired": _wired(),
 }  # fmt: skip
 _back, _front = _rolls()
 ROLLS = {"floor_roll": _back, "floor_roll_front": _front}  # functions of the tick
 # Ticks at the start and at the end of a clip that always play at normal speed.
-FIT = {"block_stun": (4, 5), "hit_stun": (9, 6), "guard_broken": (14, 10), "knockdown": (16, 10)}
+FIT = {"block_stun": (4, 5), "hit_stun": (9, 6), "guard_broken": (14, 10), "knockdown": (16, 10), "shocked": SHOCKED_FIT}

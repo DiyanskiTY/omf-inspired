@@ -7,9 +7,10 @@ use bevy::prelude::*;
 
 use crate::data::{MoveDef, RobotDef};
 use crate::fighter::*;
+use crate::hazards::{Panels, PanelsDef};
 use crate::input::{Buttons, ControlInput, PlayerInput};
 use crate::systems::SKILL_BUTTONS;
-use crate::{BotRules, MatchRules, SimRng, SimTick};
+use crate::{Arena, BotRules, DT, MatchRules, SimRng, SimTick};
 
 /// A bot that fights walks up to this distance (m) and starts a string.
 const STRING_RANGE: f32 = 2.0;
@@ -17,6 +18,8 @@ const STRING_RANGE: f32 = 2.0;
 const SURE_REACH: f32 = 0.9;
 /// Skills are kept for enemies less than this far (m) above or below.
 const SKILL_HEIGHT: f32 = 1.5;
+/// A panel that shocks in fewer ticks than this is left with a dodge.
+const DODGE_OFF: u16 = 15;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BotMode {
@@ -159,9 +162,12 @@ pub(crate) fn drive_bots(
     fighters: Query<SeenData>,
     mut bots: Query<(&PlayerSlot, &mut Bot, &mut ControlInput)>,
     rules: Res<MatchRules>,
+    arena: Res<Arena>,
+    panels: Res<Panels>,
     tick: Res<SimTick>,
     mut rng: ResMut<SimRng>,
 ) {
+    let floor = arena.0.panels.map(|def| (&*panels, def));
     let mut seen: Vec<Seen> = fighters
         .iter()
         .map(
@@ -228,7 +234,7 @@ pub(crate) fn drive_bots(
                     _ => PlayerInput::new(Vec2::ZERO, aim, Buttons::NONE),
                 }
             }
-            BotMode::Fight => fight(&mut bot, me, enemy, aim, &rules.bots, &mut rng),
+            BotMode::Fight => fight(&mut bot, me, enemy, aim, floor, &rules.bots, &mut rng),
             BotMode::Escape => {
                 // Burst after a few hits; dodge as the landing approaches.
                 let landing = matches!(me.state, FighterState::Launched { .. })
@@ -268,6 +274,7 @@ fn fight(
     me: &Seen,
     enemy: Option<&Seen>,
     aim: f32,
+    floor: Option<(&Panels, PanelsDef)>,
     rules: &BotRules,
     rng: &mut SimRng,
 ) -> PlayerInput {
@@ -294,6 +301,34 @@ fn fight(
             Buttons::NONE
         };
         return PlayerInput::new(way, aim, press);
+    }
+
+    // On a panel that glows: off it, with a dodge if there is no time to walk.
+    if let Some((panels, def)) = &floor
+        && matches!(
+            me.state,
+            FighterState::Free | FighterState::Guard | FighterState::Attack { .. }
+        )
+    {
+        let hurry = panels.warning(def) < DODGE_OFF;
+        let far = if hurry {
+            me.robot.dodge.speed * me.robot.dodge.ticks as f32 * DT
+        } else {
+            1.5 * def.tile
+        };
+        let at = me.position.xz();
+        if let Some(way) = panels.way_off(def, at, far, rules.panel_notice) {
+            (bot.string_left, bot.hold_ticks, bot.guard_ticks) = (0, 0, 0);
+            let press = if hurry { Buttons::DODGE } else { Buttons::NONE };
+            return PlayerInput::new(way, aim, press);
+        }
+        // Not after somebody who stands on one: better wait for them outside.
+        if bot.string_left == 0
+            && dist <= STRING_RANGE
+            && panels.seen_at(def, e.position.xz(), rules.panel_notice)
+        {
+            return PlayerInput::new(Vec2::ZERO, aim, Buttons::NONE);
+        }
     }
 
     if bot.hold_ticks > 0 {
@@ -366,7 +401,11 @@ fn fight(
     }
 
     if dist > STRING_RANGE && bot.string_left == 0 {
-        return PlayerInput::new(flat.normalize_or_zero(), aim, Buttons::NONE);
+        let mut way = flat.normalize_or_zero();
+        if let Some((panels, def)) = &floor {
+            way = panels.way_round(def, me.position.xz(), way, rules.panel_notice);
+        }
+        return PlayerInput::new(way, aim, Buttons::NONE);
     }
     if bot.cooldown > 0 {
         return PlayerInput::new(Vec2::ZERO, aim, Buttons::NONE);

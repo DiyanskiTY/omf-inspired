@@ -5,11 +5,10 @@ extends PanelContainer
 ## Names, damage and cooldowns come from the rules (`SimHost.move_list`). Only the
 ## names of the keys and the defence, which is the same for everyone, are here.
 
-const REGULAR := preload("res://fonts/Silkscreen-Regular.ttf")
-const BOLD := preload("res://fonts/Silkscreen-Bold.ttf")
-const TITLE := Color("f0d9a0")
-const TEXT := Color("e8ecee")
-const SOFT := Color("a9b2bd")
+const Parts := preload("res://scripts/page_parts.gd")
+const TITLE := Parts.TITLE
+const TEXT := Parts.TEXT
+const SOFT := Parts.SOFT
 const KEYS := {"light": "LMB", "heavy": "RMB", "power": "RMB", "skill1": "Q", "skill2": "E", "skill3": "R", "skill4": "F"}
 const KEYS_WIDTH := 110.0
 
@@ -28,13 +27,10 @@ const PURSUIT := ["Shift", "Pursuit", "Right after you launched them: leap up to
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS # it has to hear P while the game stands still
-	theme = Theme.new()
-	theme.default_font = REGULAR
-	theme.default_font_size = 8
-	theme.set_color("font_color", "Label", TEXT)
+	theme = Parts.page_theme()
 	theme.set_constant("separation", "HBoxContainer", 4)
 	theme.set_constant("separation", "VBoxContainer", 0)
-	add_theme_stylebox_override("panel", _box(Color("0a0b10", 0.9), Color.TRANSPARENT, 24.0, 12.0))
+	add_theme_stylebox_override("panel", Parts.box(Color("0a0b10", 0.9), Color.TRANSPARENT, 24.0, 12.0))
 
 
 ## `list` is what `SimHost.move_list` returns.
@@ -44,7 +40,7 @@ func open(list: Dictionary) -> void:
 		old.queue_free()
 	var page := VBoxContainer.new()
 	add_child(page)
-	_label(page, list.name + ": moves", TITLE, BOLD, 16)
+	Parts.label(page, list.name + ": moves", TITLE, Parts.BOLD, 16)
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation", 28)
 	columns.size_flags_vertical = SIZE_EXPAND_FILL
@@ -64,7 +60,7 @@ func open(list: Dictionary) -> void:
 	_heading(right, "Defence and movement", [])
 	for d: Array in DEFENCE + ([PURSUIT] if list.pursuit else []):
 		_row(right, d[0].split(" "), d[1], d[2], [])
-	_label(page, "P or Esc: back to the fight      Damage: all hits of the move together. Later hits of a combo do less.", SOFT)
+	Parts.label(page, "P or Esc: back to the fight      Damage: all hits of the move together. Later hits of a combo do less.", SOFT)
 	show()
 	get_tree().paused = true
 
@@ -112,7 +108,7 @@ func _heading(column: Control, text: String, numbers: Array) -> void:
 	column.add_child(space)
 	var line := HBoxContainer.new()
 	column.add_child(line)
-	_label(line, text, TITLE, BOLD).size_flags_horizontal = SIZE_EXPAND_FILL
+	Parts.label(line, text, TITLE, Parts.BOLD).size_flags_horizontal = SIZE_EXPAND_FILL
 	_numbers(line, numbers, SOFT)
 
 
@@ -126,45 +122,23 @@ func _row(column: Control, keys: PackedStringArray, title: String, about: String
 	row.add_child(caps)
 	for key in keys:
 		var word := key in ["hold", "air", "again", "glowing"]
-		var cap := _label(caps, key, SOFT if word else TEXT)
+		var cap := Parts.label(caps, key, SOFT if word else TEXT)
 		cap.size_flags_vertical = SIZE_SHRINK_CENTER
 		if not word:
-			cap.add_theme_stylebox_override("normal", _box(Color("1c2028"), Color("3a414d"), 4.0, 1.0))
+			cap.add_theme_stylebox_override("normal", Parts.box(Parts.PANEL, Parts.EDGE, 4.0, 1.0))
 	var words := VBoxContainer.new()
 	words.size_flags_horizontal = SIZE_EXPAND_FILL
 	row.add_child(words)
 	var line := HBoxContainer.new()
 	words.add_child(line)
-	_label(line, title, TEXT).size_flags_horizontal = SIZE_EXPAND_FILL
+	Parts.label(line, title, TEXT).size_flags_horizontal = SIZE_EXPAND_FILL
 	_numbers(line, numbers, TEXT)
-	_label(words, about, SOFT)
+	Parts.label(words, about, SOFT)
 
 
 func _numbers(row: Control, numbers: Array, color: Color) -> void:
 	for n: String in numbers:
-		var label := _label(row, n, color)
+		var label := Parts.label(row, n, color)
 		label.custom_minimum_size.x = 54.0
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
-
-func _label(parent: Control, text: String, color: Color, font: Font = REGULAR, font_size := 8) -> Label:
-	var label := Label.new()
-	label.text = text
-	label.add_theme_color_override("font_color", color)
-	label.add_theme_font_override("font", font)
-	label.add_theme_font_size_override("font_size", font_size)
-	parent.add_child(label)
-	return label
-
-
-func _box(fill: Color, edge: Color, side: float, top: float) -> StyleBoxFlat:
-	var box := StyleBoxFlat.new()
-	box.bg_color = fill
-	box.border_color = edge
-	box.set_border_width_all(1 if edge.a > 0.0 else 0)
-	box.anti_aliasing = false
-	box.content_margin_left = side
-	box.content_margin_right = side
-	box.content_margin_top = top
-	box.content_margin_bottom = top
-	return box

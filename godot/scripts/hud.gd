@@ -20,6 +20,16 @@ const WORD_FADES := 0.3
 const WORD := 16 ## font size; 8 is too small to catch in a fight
 const GOLD := Color("f0d9a0")
 const LOCKED := "health locked" ## next to a name whose bars stay full
+## A match: room for rounds and clock, how much more for how many are left, the seconds at its end in which the
+## clock is gold, how long "Fight" stays (ticks) and how far down the large words are: between you and the others,
+## who at the start of a round stand further up on the screen.
+const SCORE := Vector2(212.0, 24.0)
+const LEFT_LINE := 18.0
+const HURRY := 10
+const FIGHT_STAYS := 50
+const WORDS_AT := 176.0
+const ROUND_LOST := "Round lost"
+const MATCH_LOST := "You lose"
 ## The panels in the corners reach this far off the screen, so whatever gets pushed away comes inwards.
 const OUTSIDE := 200.0
 const HELP := "WASD move   Mouse aim   LMB light   RMB heavy (hold = power)   Space jump   Shift dodge   Ctrl guard   Q E R F skills\nF2 dummy: %s   F3 reset   F8 swap fighters   F11 fullscreen   H hide help"
@@ -33,6 +43,10 @@ var show_help := true
 var help := HELP
 ## Extra line at the bottom.
 var status := ""
+## How the match stands (`SimHost.match_state`), empty in the 2D version. Practice has no score.
+var match_state := {}
+## Said at the bottom once you are out of the round.
+var out_line := ""
 ## Where a point of the arena is drawn: func(Vector3) -> Vector2. The 2D view is
 ## the default; the 3D view hands in its camera.
 var to_screen := func(p: Vector3) -> Vector2: return get_viewport().get_canvas_transform() * View.point(p)
@@ -45,12 +59,29 @@ var _rival := -1
 var _rival_age := 0.0
 var _delta := 0.0
 var _notes: Array[Dictionary] = []
+## What the clock showed last, and at the start of the round, in ticks.
+var _clock := 0
+var _full_clock := 0
 var _combo := {"hits": 0, "damage": 0, "age": 9.0, "box": Rect2(), "end": false}
+
+
+## A new round or match: nothing of the last one stays on the screen.
+func start_over() -> void:
+	_notes.clear()
+	_combo.hits = 0
+	_combo.age = 9.0
+	_combo.end = false
+	_rival = -1
+	_bars = Bars.new()
 
 
 func add_event(event: Dictionary) -> void:
 	if event.kind == "note":
 		_note(event.note, event.slot)
+	elif event.kind == "shock":
+		if event.wire: # that says it all
+			_notes = _notes.filter(func(n: Dictionary) -> bool: return n.slot != event.slot or n.text != "Wall bounce")
+		_note("Shocked", event.slot)
 	else:
 		if event.counter:
 			_note("Counter", event.defender)
@@ -99,6 +130,12 @@ func _process(delta: float) -> void:
 		_rival = -1
 	_bars.remember(fighters, delta)
 	_delta = delta
+	if _in_match() and match_state.clock > 0: # once it is decided the clock stands still
+		_clock = match_state.clock
+		if match_state.phase == "countdown":
+			_full_clock = _clock
+	elif _in_match() and match_state.time_up:
+		_clock = 0
 	queue_redraw()
 
 
@@ -113,10 +150,12 @@ func _draw() -> void:
 	var heads := {}
 	var arrows := {}
 	var places := {} # slot -> where its bar or arrow wants to be
-	var foes := fighters.filter(func(f: Dictionary) -> bool: return f.team != me.team)
+	var foes := fighters.filter(func(f: Dictionary) -> bool: return f.team != me.team and not _is_out(f))
 	for f: Dictionary in fighters:
 		var p: Vector3 = f.prev_position.lerp(f.position, fraction)
 		heads[f.slot] = to_screen.call(p + Vector3.UP * 2.15)
+		if _is_out(f):
+			continue
 		var chest: Vector2 = to_screen.call(p + Vector3.UP)
 		if f.team != me.team and not Rect2(Vector2.ZERO, size).grow(-6.0).has_point(chest):
 			arrows[f.slot] = _to_edge(chest)
@@ -146,7 +185,7 @@ func _draw() -> void:
 	taken.append_array(small.values())
 	_words = []
 	for n in _notes:
-		if n.slot >= fighters.size() or arrows.has(n.slot):
+		if n.slot >= fighters.size() or arrows.has(n.slot) or _is_out(fighters[n.slot]):
 			continue
 		var away: float = n.age * 14.0 + n.line * 15.0
 		var room := Vector2(REGULAR.get_string_size(n.text, HORIZONTAL_ALIGNMENT_LEFT, -1, WORD).x, 12.0)
@@ -165,12 +204,31 @@ func _draw() -> void:
 		_rival_bars(rival)
 	_skills(me)
 	# The floor and the wall behind these have a pattern.
-	if show_help:
+	if _shows_help():
 		draw_rect(_help_box(), Color(INK, 0.6))
 		_write(help % dummy_mode, Vector2(10.0, 14.0), Color("a9b2bd"))
 	if status:
 		draw_rect(_status_box(), Color(INK, 0.6))
 		_write(status, Vector2(size.x / 2.0, size.y - 26.0), Color("a9b2bd"), REGULAR, 8, HORIZONTAL_ALIGNMENT_CENTER)
+	if out_line:
+		draw_rect(_out_box(), Color(INK, 0.75))
+		_write(out_line, _out_box().get_center() + Vector2(0.0, 6.0), GOLD, REGULAR, 16, HORIZONTAL_ALIGNMENT_CENTER)
+	if _in_match():
+		_score(me)
+		_big_words(me)
+
+
+func _in_match() -> bool:
+	return match_state.get("phase", "practice") != "practice"
+
+
+## Out until the next round: no bar, arrow or word belongs to them any more. In practice everybody comes back.
+func _is_out(f: Dictionary) -> bool:
+	return _in_match() and f.state == "knocked_out"
+
+
+func _shows_help() -> bool:
+	return show_help and not help.is_empty()
 
 
 func _help_box() -> Rect2:
@@ -182,6 +240,73 @@ func _status_box() -> Rect2:
 	return Rect2((size.x - wide) / 2.0, size.y - 36.0, wide, 27.0)
 
 
+func _out_box() -> Rect2:
+	var wide := REGULAR.get_string_size(out_line, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 20.0
+	return Rect2((size.x - wide) / 2.0, size.y - 34.0, wide, 24.0)
+
+
+## In a corner: whoever is far away stands in the middle of the upper edge.
+func _score_box() -> Rect2:
+	var teams: int = match_state.teams.size()
+	return Rect2(14.0, 4.0, SCORE.x, SCORE.y + (LEFT_LINE if fighters.size() > teams else 0.0))
+
+
+## Rounds won on each side of the clock, yours on the left, and how many are still in the round.
+func _score(me: Dictionary) -> void:
+	var box := _score_box()
+	var middle := box.get_center().x
+	draw_rect(box, Color(INK, 0.75))
+	var seconds := ceili(_clock / 60.0)
+	_write("%d:%02d" % [seconds / 60, seconds % 60], Vector2(middle, box.position.y + 18.0), GOLD if seconds <= HURRY else TEXT, REGULAR, 16, HORIZONTAL_ALIGNMENT_CENTER)
+	for i: int in match_state.teams.size():
+		var mine: bool = match_state.teams[i] == me.team
+		var side := -1.0 if mine else 1.0
+		var color := View.FRIEND if mine else View.FOE
+		for n: int in match_state.to_win: # the first one won is next to the clock
+			var pip := Rect2(middle + side * (42.0 + n * 16.0) - 6.0, box.position.y + 6.0, 12.0, 12.0)
+			draw_rect(pip, color if n < match_state.wins[i] else PANEL)
+			draw_rect(pip, color, false, 1.0)
+		var team := fighters.filter(func(f: Dictionary) -> bool: return f.team == match_state.teams[i])
+		if team.size() > 1:
+			var left := team.filter(func(f: Dictionary) -> bool: return not _is_out(f)).size()
+			_write("%d left" % left, Vector2(middle + side * 60.0, box.position.y + 36.0), color.lightened(0.35), REGULAR, 16, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## What is said in large letters now, and a smaller line below it: ["", ""] = nothing.
+func _words_now(me: Dictionary) -> PackedStringArray:
+	var why := "Time up" if match_state.time_up else ""
+	match match_state.phase:
+		"countdown":
+			return ["Round %d" % match_state.round, ""]
+		"fight" when _full_clock - match_state.clock < FIGHT_STAYS:
+			return ["Fight", ""]
+		"pause":
+			return [outcome(match_state.round_won_by, me.team, "Round won", ROUND_LOST, "Draw"), why]
+		"over":
+			return [outcome(match_state.winners, me.team, "You win", MATCH_LOST, "Drawn match"), why]
+	return ["", ""]
+
+
+static func outcome(winners: PackedInt32Array, team: int, won: String, lost: String, drawn: String) -> String:
+	return lost if team not in winners else won if winners.size() == 1 else drawn
+
+
+func _words_box(words: PackedStringArray) -> Rect2:
+	var wide := BOLD.get_string_size(words[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 32).x + 16.0
+	return Rect2((size.x - wide) / 2.0, WORDS_AT, wide, 58.0 if words[1] else 36.0)
+
+
+func _big_words(me: Dictionary) -> void:
+	var words := _words_now(me)
+	if words[0].is_empty():
+		return
+	var box := _words_box(words)
+	var lost := words[0] in [ROUND_LOST, MATCH_LOST]
+	draw_rect(box, Color(INK, 0.6))
+	_write(words[0], Vector2(size.x / 2.0, box.position.y + 28.0), Color("f0897f") if lost else GOLD, BOLD, 32, HORIZONTAL_ALIGNMENT_CENTER)
+	_write(words[1], Vector2(size.x / 2.0, box.position.y + 50.0), TEXT, REGULAR, 16, HORIZONTAL_ALIGNMENT_CENTER)
+
+
 ## What always stays where it is: nothing that belongs to a fighter may get under these.
 func _panels(with_rival: bool) -> Array[Rect2]:
 	var out: Array[Rect2] = [
@@ -190,10 +315,16 @@ func _panels(with_rival: bool) -> Array[Rect2]:
 	]
 	if with_rival:
 		out.append(Rect2(size.x - 220.0, 0.0, 220.0, 48.0).grow_individual(0.0, OUTSIDE, OUTSIDE, 0.0))
-	if show_help:
+	if _shows_help():
 		out.append(_help_box().grow_individual(OUTSIDE, OUTSIDE, 0.0, 2.0))
 	if status:
 		out.append(_status_box().grow_individual(0.0, 2.0, 0.0, OUTSIDE))
+	if out_line:
+		out.append(_out_box().grow_individual(0.0, 2.0, 0.0, OUTSIDE))
+	if _in_match():
+		out.append(_score_box().grow_individual(OUTSIDE, OUTSIDE, 0.0, 2.0))
+		if _words_now(fighters[local_slot])[0]:
+			out.append(_words_box(_words_now(fighters[local_slot])))
 	return out
 
 

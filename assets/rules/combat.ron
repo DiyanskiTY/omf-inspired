@@ -139,6 +139,14 @@ MatchRules(
     // Floor bounce after a spike (moves marked `ground_bounce`).
     ground_bounce_lift: 6.0,
 
+    // ---- A match in rounds: the last team standing wins the round. TODO(tune) ----
+    rounds: RoundRules(
+        to_win: 3,            // best of five
+        countdown_ticks: 120, // 2 s in which you can turn but not act
+        fight_ticks: 5400,    // 90 s, then the team with more fighters left wins, then more health
+        pause_ticks: 180,     // 3 s from the end of a round to the next one
+    ),
+
     // ---- Bots that fight back: skills and getting off the floor (chances in %) ----
     bots: BotRules(
         // They think of opening with a skill every 30 to 60 ticks, and do it
@@ -150,5 +158,6 @@ MatchRules(
         string_skill_chance: 35,   // a skill at the end of a string that hits
         skill_to_skill_chance: 50, // Razor Spin or Arm Blade hits: straight into another skill
         floor_roll_chance: 50,     // knocked down: rolls away instead of getting up on the spot
+        panel_notice: 25,          // ticks until they see that a panel glows, and keep off it
     ),
 )

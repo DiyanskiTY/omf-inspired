@@ -13,6 +13,7 @@ uniform float burn = 0.0;
 uniform float charge = 0.0;
 uniform float charge_left = 0.0;
 uniform vec3 light : source_color;
+uniform float shock = 0.0; // see figure.gdshader
 uniform vec2 surface[16]; // shine, glow
 
 varying flat float code;
@@ -25,11 +26,12 @@ void vertex() {
 	vec3 at = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec4 clip = PROJECTION_MATRIX * vec4(at * (1.0 + step_back / length(at)), 1.0);
 	vec2 way = (PROJECTION_MATRIX * vec4(MODELVIEW_NORMAL_MATRIX * NORMAL, 0.0)).xy * VIEWPORT_SIZE;
-	clip.xy += way / max(length(way), 0.0001) * (pixels + lit) * 2.0 / VIEWPORT_SIZE * clip.w;
+	clip.xy += way / max(length(way), 0.0001) * (pixels + lit + step(0.4, shock)) * 2.0 / VIEWPORT_SIZE * clip.w;
 	POSITION = clip;
 }
 
 void fragment() {
 	int material = int(code + 0.5) / 8;
 	ALBEDO = mix(texelFetch(tones, ivec2(0, material), 0).rgb * 0.4, light, max(lit, burn * step(0.25, surface[material].x)));
+	ALBEDO = mix(ALBEDO, vec3(0.01, 0.04, 0.12), shock); // dark, or he is lost on a panel that shocks
 }

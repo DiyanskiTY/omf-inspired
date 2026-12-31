@@ -7,13 +7,14 @@ extends Node3D
 ## only colours: a blade leaves a line, a fist a star, a guard a hexagon, armour splinters, and a blow that goes
 ## off inside them comes out of their back.
 
-enum Kind { CUT, RAY, SPARK, SHIELD, SPLINTER, DUST, RING, PULSE, CRACK }
+enum Kind { CUT, RAY, SPARK, BOLT, SHIELD, SPLINTER, DUST, RING, PULSE, CRACK }
 
 ## Bright, middle, dark.
 const HIT: Array[Color] = [Color("fffbe8"), Color("ffd27a"), Color("a85a1e")]
 const COUNTER: Array[Color] = [Color("ffffff"), Color("ff9a4a"), Color("b02a1c")]
 const BLOCK: Array[Color] = [Color("f4fdff"), Color("8fd0e0"), Color("2b5f7a")]
 const STEEL: Array[Color] = [Color("e6ecf0"), Color("86a9c0"), Color("3d5263")]
+const ZAP: Array[Color] = [Color("f6ffff"), Color("73e0ff"), Color("2a6fd0")]
 const DUST: Array[Color] = [Color("b3abc0"), Color("8a8299"), Color("5e576c")]
 const CRACKS: Array[Color] = [Color("a99fc4"), Color("6d6388"), Color("463f5a")]
 ## The flying blade of the other side. Yours is as blue as a guard.
@@ -29,6 +30,13 @@ const LIMPS := 12
 const KNEE := 0.45
 ## Jammed arms: the same from the shoulders, this far up a fighter and to the side.
 const SHOULDER := Vector2(0.24, 0.68)
+## Lightning: ticks it runs over somebody at least (longer if the shock holds them longer), corners of
+## a bolt, and how far it reaches from their middle.
+const SHOCKED_FOR := 16
+const CORNERS := 6
+const BODY := 0.42
+## Ticks between two bolts out of a panel that shocks.
+const PANEL_BOLTS := 3
 ## A wave wider than this was charged: it flies upright, as tall as a fighter.
 const BIG_WAVE := 0.8
 const WAVE_TILT := PI / 3.0
@@ -55,6 +63,7 @@ var _wave_meshes: Array[ImmediateMesh] = [] ## yours, theirs
 var _light_meshes: Array[ImmediateMesh] = []
 var _before: Array = []
 var _ticks := 0
+var _shocked := {} ## slot -> ticks the lightning still runs over them, and the wire they hang on: [ticks, wire]
 var _chance := RandomNumberGenerator.new() # looks only; the rules have their own
 
 
@@ -116,6 +125,52 @@ func add_note(event: Dictionary, tones: Array[Color]) -> void:
 			_dust(at + Vector3.UP, 8, 2.5)
 
 
+## The arena has shocked somebody: the wire on a wall (`to_wire` = the way to it) or a panel (zero).
+func add_shock(event: Dictionary, to_wire: Vector3) -> void:
+	_shocked[event.slot] = [maxi(event.holds, SHOCKED_FOR), to_wire]
+	var at: Vector3 = event.position + Vector3.UP
+	_star(at, -to_wire if to_wire else Vector3.BACK, 0.95, 7, ZAP)
+	_sparks(at, -to_wire * 5.0, 4.0, 26, ZAP)
+	if event.knocked_out:
+		_splinters(at, -to_wire * 3.0, 16, 0.14, STEEL)
+
+
+## Whether lightning runs over them now.
+func is_shocked(slot: int) -> bool:
+	return slot in _shocked
+
+
+## Once a tick, over these panels (x, z), which shock now.
+func over_panels(middles: PackedVector2Array) -> void:
+	if _ticks % PANEL_BOLTS:
+		return
+	for m in middles:
+		var foot := Vector3(m.x, FLOOR, m.y) + Vector3(_chance.randf_range(0.2, 2.0), 0, 0).rotated(Vector3.UP, _chance.randf() * TAU)
+		_bolt(foot, foot + Vector3(_chance.randf_range(-0.4, 0.4), _chance.randf_range(0.7, 1.5), _chance.randf_range(-0.4, 0.4)), 0.035, 0.09)
+
+
+## Lightning over a body, and to the wire they hang on or up from the floor.
+func _run_over(f: Dictionary, to_wire: Vector3) -> void:
+	var on_body := func() -> Vector3:
+		var round_it := Vector3(BODY, 0, 0).rotated(Vector3.UP, _chance.randf() * TAU)
+		return f.position + round_it + Vector3.UP * f.height * _chance.randf_range(0.05, 0.95)
+	if _ticks % 2 == 0:
+		_bolt(on_body.call(), on_body.call(), 0.018, 0.07)
+	if to_wire and _ticks % 2 == 0:
+		var along := to_wire.cross(Vector3.UP) * _chance.randf_range(0.5, 1.3) * (1.0 if _ticks % 4 else -1.0)
+		_bolt(on_body.call(), Vector3(f.position.x, _chance.randf_range(0.4, 1.9), f.position.z) + along + to_wire * 0.45, 0.025, 0.08)
+	elif not to_wire and f.grounded and _ticks % 2:
+		var foot := Vector3(_chance.randf_range(0.3, 0.9), 0, 0).rotated(Vector3.UP, _chance.randf() * TAU)
+		_bolt(f.position + foot + Vector3.UP * FLOOR, on_body.call(), 0.025, 0.08)
+	if _ticks % 3 == 0:
+		_sparks(on_body.call(), Vector3.ZERO, 2.6, 3, ZAP)
+
+
+func _bolt(from: Vector3, to: Vector3, wide: float, lives: float) -> void:
+	var p := _add(Kind.BOLT, from, to - from, wide, lives, ZAP)
+	p.turn = _any_way() # another one, another shape
+
+
 ## Once per tick, after the hits: what the fighters do to the floor.
 func on_tick(fighters: Array) -> void:
 	_ticks += 1
@@ -137,6 +192,11 @@ func on_tick(fighters: Array) -> void:
 				_joint_sparks(f, _ticks + i, Vector2(0.15, KNEE))
 			if f.get("jammed", 0) > 0:
 				_joint_sparks(f, _ticks + i + LIMPS / 2, Vector2(SHOULDER.x, SHOULDER.y * f.height))
+		if i in _shocked:
+			_run_over(f, _shocked[i][1])
+			_shocked[i][0] -= 1
+			if _shocked[i][0] <= 0:
+				_shocked.erase(i)
 		if f.get("hurled", false) and not f.frozen and flat.length() > 1.0:
 			_rushes_by(f, flat.normalized())
 	_before = fighters
@@ -164,6 +224,7 @@ func _rushes_by(f: Dictionary, ahead: Vector3) -> void:
 ## Nothing left over from the last match.
 func clear() -> void:
 	_pieces.clear()
+	_shocked.clear()
 	_before = []
 
 
@@ -280,6 +341,7 @@ func _draw(mesh: ImmediateMesh, pieces: Array[Piece], camera: Camera3D) -> void:
 				var side := (p.at - camera.global_position).cross(p.way).normalized() * p.wide * (1.0 - t)
 				_triangle(mesh, p.at + side, p.at - side, p.at - p.way * (0.05 - 0.03 * t), p.tones[0 if t < 0.4 else 1])
 			Kind.SHIELD: _draw_shield(mesh, p, t)
+			Kind.BOLT: _draw_bolt(mesh, p, camera.global_position)
 			Kind.SPLINTER:
 				var turned := Basis(p.turn.normalized(), p.turn.length() * p.age)
 				var a := turned.x * p.wide * (1.0 - t * t)
@@ -319,6 +381,22 @@ func _draw_ray(mesh: ImmediateMesh, p: Piece, t: float, eye: Vector3) -> void:
 	var side := (p.at - eye).cross(p.way).normalized() * p.wide * (1.0 - t * 0.7)
 	for layer: Array in [[1.6, p.tones[2]], [1.0, p.tones[1]], [0.5, p.tones[0]]]:
 		_triangle(mesh, root + side * layer[0], root - side * layer[0], tip, layer[1])
+
+
+## A crooked line, blue round white, thin at both ends.
+func _draw_bolt(mesh: ImmediateMesh, p: Piece, eye: Vector3) -> void:
+	var side := (p.at - eye).cross(p.way).normalized()
+	var shape := RandomNumberGenerator.new()
+	shape.seed = hash(p.turn)
+	var spots: Array[Vector3] = []
+	for i in CORNERS + 1:
+		var off := 0.0 if i in [0, CORNERS] else shape.randf_range(-0.17, 0.17) * p.way.length()
+		spots.append(p.at + p.way * i / CORNERS + side * off)
+	for layer: Array in [[2.2, p.tones[2]], [1.5, p.tones[1]], [0.6, p.tones[0]]]:
+		for i in CORNERS:
+			var a := side * p.wide * float(layer[0]) * (0.4 if i == 0 else 1.0)
+			var b := side * p.wide * float(layer[0]) * (0.4 if i == CORNERS - 1 else 1.0)
+			_quad(mesh, spots[i] - a, spots[i] + a, spots[i + 1] + b, spots[i + 1] - b, layer[1])
 
 
 ## A hexagon with nothing in it, facing the attacker; its sides shrink until it is gone.

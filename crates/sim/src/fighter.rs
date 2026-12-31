@@ -467,6 +467,8 @@ pub struct ComboTaken {
     pub burst_used: bool,
     /// Already bounced off a wall / the floor this combo (once each).
     pub wall_bounced: bool,
+    /// That was on this tick: a wire on it shocks them (`hazards::wire`).
+    pub hit_wall: bool,
     pub ground_bounced: bool,
     /// The last hit spiked them: bounce off the floor on landing.
     pub ground_bounce_pending: bool,
@@ -533,6 +535,13 @@ pub struct Tempo {
     pub dodge_perfected: bool,
 }
 
+/// Where a fighter starts, and starts again (`back_to_start`).
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct StartPlace {
+    pub position: Vec3,
+    pub facing: f32,
+}
+
 /// Everything a fighter needs. Spawn with `commands.spawn(fighter_bundle(..))`.
 pub fn fighter_bundle(
     slot: PlayerSlot,
@@ -548,6 +557,7 @@ pub fn fighter_bundle(
         Health::full(robot.max_health),
         Meters::for_robot(&robot),
         Robot(robot),
+        StartPlace { position, facing },
         Body::at(position, facing),
         FighterState::Free,
         ControlInput::default(),

@@ -68,6 +68,18 @@ func on_tick(f: Dictionary) -> void:
 	_flash = maxi(_flash - 1, 0)
 
 
+## Back at the start.
+func start_over(f: Dictionary) -> void:
+	_yaw = f.facing
+	_prev_yaw = _yaw
+	_flash = 0
+
+
+## The arena has shocked him.
+func take_shock(_event: Dictionary, _me: Dictionary, _to_wire: Vector3) -> void:
+	_flash = 6
+
+
 func take_hit(from: Dictionary, me: Dictionary) -> void:
 	_flash = 4
 	var way := Vector2(from.position.x - me.position.x, from.position.z - me.position.z)

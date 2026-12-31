@@ -37,14 +37,14 @@ Classes set health, armor and damage: **Tank** (1950 / 1300, 0.9x), **Zoner** (1
 ## Modes
 | mode | state |
 |---|---|
-| Practice: a dummy with six behaviours, bars refill | built |
+| Practice: a dummy with six behaviours, bars refill in the 2D version | built |
 | You against 0 to 9 bots that fight back with strings and skills; anybody's health can be locked | built, as a test |
-| 1v1, 3v3, 5v5 | wanted by the owner (#53); the rules already handle ten fighters, teams and match flow are missing |
-| Knockout (out for the round), deathmatch, capture the point | wanted by the owner, no rules yet |
+| Match in rounds, 1v1 to 5v5, you and bots against bots: knocked out = out for the round, first to 3 rounds (#95) | built |
+| Deathmatch, capture the point | wanted by the owner, no rules yet |
 | Online, one player per screen | wanted, later; the rules are built for it (same input = same fight) |
 
 ## Arenas
-Bounded and flat, with walls that a launched fighter bounces off. The 3D game is played in **Orbit**, 60 x 60 m (#73), the home of the aliens: glass and dark bronze in a ring of spectators, stars below, a planet beside it (#72). Drawn as drafts, not built: a rooftop at night (humans), a foundry (robots), a moon temple (animal-like creatures). The owner wants arenas with hazards. Tall things inside block the camera, so floor and moving hazards fit best.
+Bounded and flat, with walls that a launched fighter bounces off. The 3D game is played in **Orbit**, 45 x 45 m (#98), the home of the aliens: glass and dark bronze in a ring of spectators, stars below, a planet beside it (#72). Drawn as drafts, not built: a rooftop at night (humans), a foundry (robots), a moon temple (animal-like creatures). The owner wants arenas with hazards. Orbit has two (#97): an electric wire on the walls that shocks whoever is thrown into it, and panels in the floor that glow and then shock everybody on them. Tall things inside block the camera, so floor and moving hazards fit best.
 
 ## Look and sound
 Serious pixel art on real 3D figures, not cartoonish (#48, #53). See [ART.md](ART.md). There is no sound yet.
@@ -57,10 +57,9 @@ Serious pixel art on real 3D figures, not cartoonish (#48, #53). See [ART.md](AR
 ## Open questions
 Suggested answers in brackets. Nothing is built on them before the owner answers.
 
-1. Rounds: how many, how long, what ends one? (best of five, 90 seconds)
-2. Which hazards? (electric floor panels, fire vents, a passing train)
-3. Friendly fire in team modes? The rules have a switch, off today. (off)
-4. The next fighter: tank or zoner first, from which galaxy? (a tank, animal-like, to be as different from both as possible)
-5. Grabs or throws? Sprint? (a grab for the tank only, no sprint)
-6. What does a knocked out player see? (a living teammate)
-7. The game's real name. "omf-inspired" is only the folder (#6).
+1. Hazards for the next arenas? (fire vents, a passing train; the electric ones are in Orbit)
+2. The next fighter: tank or zoner first, from which galaxy? (a tank, animal-like, to be as different from both as possible)
+3. Grabs or throws? Sprint? (a grab for the tank only, no sprint)
+4. The game's real name. "omf-inspired" is only the folder (#6).
+
+Answered with #95: rounds (first to 3, 90 seconds, the last team standing), friendly fire (off), what a knocked out player sees (a teammate who still fights).

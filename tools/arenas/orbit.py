@@ -104,6 +104,11 @@ def ring(r, width):
     return np.abs(R - r) < width / 2
 
 
+def pieces_of(radius):
+    """A ring is laid in pieces of about 0.8 m, whatever its size."""
+    return round(radius * 8)
+
+
 def hexagons(size):
     """For every spot: the way from the middle of its hexagon, and a number for that hexagon."""
     h = size * np.sqrt(3) / 2
@@ -148,13 +153,13 @@ def floor(strip):
     p.put((arm < width) & (R > 1.1) & (R < end), BRONZE, 2.5, wear(1.6, 7) * 2.4)
 
     # The rings and the middle.
-    for radius, w, pieces in ((HALF * 0.7, 0.80, 168), (7.0, 0.62, 56), (1.35, 0.30, 12)):
+    for radius, w, pieces in ((HALF * 0.7, 0.80, pieces_of(HALF * 0.7)), (7.0, 0.62, pieces_of(7.0)), (1.35, 0.30, 12)):
         p.put(ring(radius, w + 0.16), DARK, 0.2, solid=True)
         p.put(ring(radius, w), BRONZE, 2.4, wear(1.9, 9) * 2.0)
         p.put(ring(radius + w / 2 - 0.05, 0.07), BRONZE, 4.3)
         p.put(ring(radius, w) & (np.mod(ANGLE * pieces, 1) < 0.05), DARK, 0.4)
-    for radius, pieces in ((HALF * 0.7, 168), (7.0, 56)):
-        p.put(ring(radius, 0.10) & (np.mod(ANGLE * pieces, 1) > 0.3), LIGHT, 4, glows=True)
+    for radius in (HALF * 0.7, 7.0):
+        p.put(ring(radius, 0.10) & (np.mod(ANGLE * pieces_of(radius), 1) > 0.3), LIGHT, 4, glows=True)
     p.put(R < 0.75, DARK, 1)
     p.put(ring(0.75, 0.10), BRONZE, 4)
     p.put(R < 0.32, LIGHT, 4, glows=True)
