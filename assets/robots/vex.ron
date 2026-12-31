@@ -18,7 +18,9 @@
 // power-up; F again for the Overdrive finisher). Only L, L L (and the knee,
 // body blow) cancel into skills, and only when they hit; Q always does.
 // Glow: every skill lights her hair, and while it glows the next one is
-// empowered. Q again after Q: Twin Blades (the stab).
+// empowered. Q again after Q: Twin Blades (the stab). E: Inner Pulse (takes
+// health and armor alike). R: Crossing Cuts (the second, low one slows their
+// legs). F: Dead Arms (jams their skills). R in the air has no such version.
 //
 // Routes it is built around (tested in crates/sim/tests/sim.rs):
 //   A. L L L                       B. L L R, R(skill)
@@ -242,6 +244,21 @@ RobotDef(
             hitbox: (forward: 0.95, up: 1.3, radius: 0.5, arc: 15),
             limb: RightArm, swing: Thrust,
         ),
+        // E while her hair glows: the same palm stays on them, and a beat later
+        // the second blow goes off inside: health and armor both lose all of
+        // it. For the stun of the combo it is one blow, or L L L R after it
+        // would drop. TODO(tune)
+        MoveDef(
+            id: "v_inner", input: Skill2, empowered: Glowing, pierce_armor: true, inside: true,
+            name: "Inner Pulse", about: "After another skill. Health and armor both lose all of it.",
+            startup: 7, active: 12, recovery: 14,
+            damage: 60, reaction: Stun, hitstun: 44, blockstun: 12,
+            hits: 2, one_blow: true, finisher: Some(FinisherDef(damage: 90, reaction: Stun, knockback: (forward: 1.5, up: 0.0))),
+            knockback: (forward: 0.3, up: 0.0), lunge: 2.0, active_lunge: Some(0.5),
+            cooldown: 480,
+            hitbox: (forward: 0.95, up: 1.3, radius: 0.5, arc: 15),
+            limb: RightArm, swing: Thrust,
+        ),
         // R Arm Blade: advancing slash (catches a backstep or a launched
         // target), punishable if blocked; cancels into another skill on hit.
         MoveDef(
@@ -250,6 +267,25 @@ RobotDef(
             startup: 8, active: 5, recovery: 22,
             damage: 170, reaction: Stun, hitstun: 24, blockstun: 10,
             knockback: (forward: 1.5, up: 0.0), lunge: 8.0, active_lunge: Some(4.0),
+            cooldown: 600,
+            hitbox: (forward: 1.3, up: 1.5, radius: 0.7, arc: 40),
+            limb: RightArm, swing: Sweep,
+        ),
+        // R while her hair glows: the same level cut, then she sinks and the
+        // blade comes back low through the knees. The second cut slows their
+        // legs (`slowed_walk` in combat.ron). For the stun of the combo both
+        // are one blow, as for the glowing E. TODO(tune)
+        MoveDef(
+            id: "v_cross", input: Skill3, empowered: Glowing, cancel_into_skills: true, slows: 120,
+            name: "Crossing Cuts", about: "After another skill. The low cut slows their legs for 2 s.",
+            startup: 8, active: 16, recovery: 20,
+            damage: 110, reaction: Stun, hitstun: 28, blockstun: 10,
+            hits: 2, one_blow: true, finisher: Some(FinisherDef(
+                damage: 150, reaction: Stun, knockback: (forward: 1.5, up: 0.0),
+                hitbox: Some((forward: 1.2, up: 0.55, radius: 0.7, arc: 40)),
+            )),
+            // Somebody in the air comes down into the low cut.
+            knockback: (forward: 0.3, up: -6.0), lunge: 8.0, active_lunge: Some(1.2),
             cooldown: 600,
             hitbox: (forward: 1.3, up: 1.5, radius: 0.7, arc: 40),
             limb: RightArm, swing: Sweep,
@@ -276,12 +312,30 @@ RobotDef(
             hitbox: (forward: 1.2, up: 1.3, radius: 0.7, arc: 15),
             limb: RightArm, swing: Thrust,
         ),
+        // F while she glows: two blows into the shoulders, left and right.
+        // They do as much as the one of the normal F. TODO(tune)
+        MoveDef(
+            id: "v_jam", input: Skill4, empowered: Glowing, armor: true, jams: 180,
+            name: "Dead Arms", about: "After another skill. They can't use skills for 3 s.",
+            startup: 10, active: 14, recovery: 20,
+            damage: 80, reaction: Stun, hitstun: 28, blockstun: 10,
+            hits: 2, one_blow: true, finisher: Some(FinisherDef(
+                damage: 120, reaction: Stun, knockback: (forward: 1.5, up: 0.0),
+            )),
+            knockback: (forward: 0.3, up: 0.0), lunge: 7.0, active_lunge: Some(0.5),
+            overdrive: 600, cooldown: 2700,
+            hitbox: (forward: 1.2, up: 1.3, radius: 0.7, arc: 30),
+            limb: RightArm, swing: Thrust,
+        ),
         MoveDef(
             id: "v_od_finisher", input: Skill4, overdrive_finisher: true,
-            name: "Overdrive finisher", about: "Only during Overdrive, and ends it. Knocks them away.",
+            name: "Overdrive finisher", about: "Ends Overdrive. Their flying body knocks down their team.",
             startup: 8, active: 5, recovery: 26,
             damage: 320, reaction: Knockdown, blockstun: 16,
-            knockback: (forward: 8.0, up: 5.0), lunge: 6.0,
+            // Thrown about 7 m, and whoever of their team the body hits goes
+            // down too. TODO(tune)
+            knockback: (forward: 15.0, up: 5.0), lunge: 6.0,
+            hurls: Some((damage: 120, knockback: (forward: 6.0, up: 4.0), radius: 0.8)),
             hitbox: (forward: 1.3, up: 1.3, radius: 0.75, arc: 35),
             limb: RightLeg, swing: Spiral,
         ),

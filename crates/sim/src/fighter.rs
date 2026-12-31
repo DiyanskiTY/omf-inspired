@@ -125,6 +125,12 @@ pub struct Meters {
     /// and which key (0..4) lit it.
     pub glow: u16,
     pub lit_by: u8,
+    /// Ticks their legs are still slow (`MoveDef::slows`). Waits while they
+    /// can't act.
+    pub slowed: u16,
+    /// Ticks their arms are still jammed (`MoveDef::jams`): no skills. Waits
+    /// like `slowed`.
+    pub jammed: u16,
 }
 
 impl Meters {
@@ -139,13 +145,18 @@ impl Meters {
             overdrive: 0,
             glow: 0,
             lit_by: 0,
+            slowed: 0,
+            jammed: 0,
         }
     }
 
     /// The move that skill key `i` (0..4) gives right now, tapped or `held`:
-    /// none while it is on cooldown or stamina is short. Overdrive and the
-    /// glow decide which version it is.
+    /// none while it is on cooldown, stamina is short or the arms are jammed.
+    /// Overdrive and the glow decide which version it is.
     pub fn skill(&self, robot: &RobotDef, i: usize, air: bool, held: bool) -> Option<usize> {
+        if self.jammed > 0 {
+            return None;
+        }
         let find = |version: fn(&MoveDef) -> bool| robot.find_skill(i, air, held, version);
         let finisher = (self.overdrive > 0).then(|| find(|m| m.overdrive_finisher));
         let lit = self.glow > 0 && self.lit_by as usize == i;
@@ -333,8 +344,9 @@ impl FighterState {
 pub fn active_hitbox(body: &Body, state: &FighterState, robot: &RobotDef) -> Option<(Vec3, f32)> {
     let (mv, frame) = state.current_move(robot)?;
     (mv.is_active(frame) && mv.projectile.is_none() && !mv.no_hit).then(|| {
-        let c = body.position + body.forward() * mv.hitbox.forward + Vec3::Y * mv.hitbox.up;
-        (c, mv.hitbox.radius)
+        let hit = mv.hitbox_at(frame);
+        let c = body.position + body.forward() * hit.forward + Vec3::Y * hit.up;
+        (c, hit.radius)
     })
 }
 
@@ -346,8 +358,8 @@ pub fn hitbox_towards(
     robot: &RobotDef,
     target: Vec3,
 ) -> Option<(Vec3, f32)> {
-    let (mv, _) = state.current_move(robot)?;
-    let arc = mv.hitbox.arc.to_radians();
+    let (mv, frame) = state.current_move(robot)?;
+    let arc = mv.hitbox_at(frame).arc.to_radians();
     let turn = yaw_towards(body.position, target)
         .map_or(0.0, |yaw| angle_diff(yaw, body.facing).clamp(-arc, arc));
     let turned = Body {
@@ -446,6 +458,9 @@ pub struct Projectile {
 pub struct ComboTaken {
     pub hits: u16,
     pub damage: i32,
+    /// Hits that shorten the stun: `hits` without the later ones of a move
+    /// that is `one_blow`.
+    pub wear: u16,
     /// Hits taken while airborne in this combo (juggle limit).
     pub air_hits: u16,
     /// Already burst out once this combo.
@@ -455,8 +470,19 @@ pub struct ComboTaken {
     pub ground_bounced: bool,
     /// The last hit spiked them: bounce off the floor on landing.
     pub ground_bounce_pending: bool,
+    /// Flying as a projectile (`MoveDef::hurls`), until they land.
+    pub hurled: Option<Hurled>,
     /// Moves used on this fighter this combo (repeat penalty).
     pub uses: [MoveUse; 16],
+}
+
+/// Who threw this body, with which move, and whom it has hit on its way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hurled {
+    pub by: PlayerSlot,
+    pub move_index: u8,
+    /// Bitmask of player slots.
+    pub struck: u16,
 }
 
 /// How often one attacker's move has hit in the current combo.

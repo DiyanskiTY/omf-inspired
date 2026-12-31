@@ -163,6 +163,12 @@ func _physics_process(_delta: float) -> void:
 
 func _show_hit(event: Dictionary) -> void:
 	var attacker := _views[event.attacker]
+	if event.get("body", -1) >= 0: # not she herself, but whoever she threw
+		var body: Dictionary = fighters[event.body]
+		var on: Vector3 = (body.velocity * Vector3(1, 0, 1)).normalized()
+		_effects.add_hit(event, on, true, body, fighters[event.defender])
+		_feel_hit(event, body, on)
+		return
 	var way: Vector3 = attacker.cut_way() if attacker is FigureFighter else Vector3.ZERO
 	var blunt: bool = attacker is FigureFighter and attacker.is_blunt()
 	var apart: float = attacker.blades_apart() if attacker is FigureFighter else 0.0
@@ -171,10 +177,15 @@ func _show_hit(event: Dictionary) -> void:
 		way = (fighters[event.defender].position - fighters[event.attacker].position).normalized()
 		cut = way if blunt or apart > 0.0 else way.cross(Vector3.UP).normalized() # it flies flat and cuts from side to side
 	_effects.add_hit(event, cut, blunt, fighters[event.attacker], fighters[event.defender], apart)
+	_feel_hit(event, fighters[event.attacker], way)
+
+
+## Whoever is hit flinches or falls away from `from`, the way the blow went.
+func _feel_hit(event: Dictionary, from: Dictionary, way: Vector3) -> void:
 	if _views[event.defender] is FigureFighter:
-		_views[event.defender].feel_blow(fighters[event.attacker], fighters[event.defender], way)
+		_views[event.defender].feel_blow(from, fighters[event.defender], way)
 	if not event.blocked:
-		_views[event.defender].take_hit(fighters[event.attacker], fighters[event.defender])
+		_views[event.defender].take_hit(from, fighters[event.defender])
 	if LOCAL_SLOT in [event.attacker, event.defender]:
 		_shake = minf(_shake + (0.25 if event.blocked else 0.9 if event.heavy else 0.45), 1.0)
 

@@ -12,6 +12,7 @@ extends SceneTree
 ##   --follow         combos follow the enemy, as after T
 ##   --front          seen from the front, as with the V key
 ##   --far            nobody in reach, to see a move that misses
+##   --row            one of their team stands 5 m behind the enemy
 ##   --foe            pictures of the enemy you hit, as you see him
 ##   --hurt           the same from behind him: what it looks like when it happens to you
 ##   --bots=Guard     what the enemy does (default Stand); breaking out is "--bots=Escape (burst / tech)"
@@ -46,11 +47,11 @@ func _initialize() -> void:
 		quit(2)
 		return
 	if not options.has("out"):
-		var file: String = words.strip_edges().replace("*", "x").replace(" ", "_") + ("_front" if options.has("front") else "") + ("_foe" if options.has("foe") else "") + ("_hurt" if options.has("hurt") else "") + ("_beside" + options.beside if options.has("beside") else "") + ("_off" + options.off if options.has("off") else "")
+		var file: String = words.strip_edges().replace("*", "x").replace(" ", "_") + ("_front" if options.has("front") else "") + ("_foe" if options.has("foe") else "") + ("_row" if options.has("row") else "") + ("_hurt" if options.has("hurt") else "") + ("_beside" + options.beside if options.has("beside") else "") + ("_off" + options.off if options.has("off") else "")
 		options.out = ProjectSettings.globalize_path("res://").path_join("../target/look/%s_%s.png" % [options.robot, file]).simplify_path()
 	root.position = Vector2i(-6000, -6000)
 	main = load("res://main_3d.tscn").instantiate()
-	main.robots = PackedStringArray([options.robot]) + options.get("enemy", "striker").split(",")
+	main.robots = PackedStringArray([options.robot]) + options.get("enemy", "striker" + ",striker".repeat(3 if options.has("row") else 0)).split(",")
 	main.bot_mode = options.get("bots", "Stand")
 	main.scripted_input = _input_for
 	main.combo_follow = options.has("follow")
@@ -103,6 +104,14 @@ func _run(options: Dictionary) -> void:
 		key.pressed = true
 		Input.parse_input_event(key)
 	_stick = Vector2(0, -1)
+	if options.has("row"): # to the spot from which the enemy hides the other one
+		var line: Vector3 = (main.fighters[1].position - main.fighters[4].position).normalized()
+		while true:
+			var way: Vector3 = main.fighters[1].position + line * REACH - main.fighters[0].position
+			if way.length() < 0.15:
+				break
+			main.camera.yaw = atan2(way.x, way.z)
+			await physics_frame
 	while not options.has("far") and _towards_foe().length() > REACH:
 		await physics_frame
 	_stick = Vector2.ZERO

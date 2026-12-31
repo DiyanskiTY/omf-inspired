@@ -91,6 +91,13 @@ MatchRules(
     // instead of sliding round them, with T on or off. More than this many
     // degrees to their side it goes past, as it does outside a combo. TODO(tune)
     dash_stops: 60.0,
+    // Somebody whose legs were cut (moves with `slows`, Vex's glowing R) walks
+    // at this part of their speed. Dodge, jump, guard and attacks stay as they
+    // are. TODO(tune)
+    slowed_walk: 0.6,
+    // The first cut of the glowing R pulls somebody in the air down into the
+    // second one, but not lower than this many metres. TODO(tune)
+    pulled_to: 0.25,
 
     // ---- Defence ----
     // Burst: press guard while being comboed (3+ hits taken), 50 stamina,

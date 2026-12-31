@@ -916,7 +916,12 @@ pub(crate) fn integrate(
                 body.facing = turn_towards(body.facing, aim, turn);
                 let target = walk(robot.walk_speed, body.facing);
                 if body.grounded {
-                    flat = target;
+                    let legs = if meters.slowed > 0 {
+                        rules.slowed_walk
+                    } else {
+                        1.0
+                    };
+                    flat = target * legs;
                 } else {
                     let accel = robot.air_control * robot.walk_speed * 10.0;
                     flat = move_towards(flat, target, accel * DT);
@@ -1098,6 +1103,7 @@ pub(crate) fn integrate(
             body.grounded = true;
             body.air_suspend_used = false;
             body.air_steer = None;
+            combo.hurled = None;
             match *state {
                 FighterState::Launched { .. } if combo.ground_bounce_pending => {
                     // Spiked: bounce off the floor, still juggleable.
@@ -1294,6 +1300,12 @@ pub(crate) fn regen_meters(
         }
         m.overdrive = m.overdrive.saturating_sub(1);
         m.glow = m.glow.saturating_sub(1);
+        if matches!(state, FighterState::KnockedOut { .. }) {
+            (m.slowed, m.jammed) = (0, 0);
+        } else if !stunned(state) {
+            m.slowed = m.slowed.saturating_sub(1);
+            m.jammed = m.jammed.saturating_sub(1);
+        }
         if m.stamina_delay > 0 {
             m.stamina_delay -= 1;
             continue;
@@ -1369,6 +1381,8 @@ struct PendingHit {
     point: Vec3,
     /// Set when the hit came from a projectile (despawned on hit).
     projectile: Option<Entity>,
+    /// Or from the body of this fighter, thrown by the attacker.
+    body: Option<(PlayerSlot, Entity)>,
 }
 
 type HitData<'a> = (
@@ -1462,6 +1476,7 @@ pub(crate) fn resolve_hits(
                     move_index: move_index as usize,
                     point: (on_axis + center) * 0.5,
                     projectile: None,
+                    body: None,
                 });
             }
         }
@@ -1507,6 +1522,60 @@ pub(crate) fn resolve_hits(
                 move_index: p.move_index as usize,
                 point: p.position,
                 projectile: Some(pe),
+                body: None,
+            });
+        }
+    }
+
+    // Thrown bodies: they hit everybody of their team on their way, once each.
+    for (b_slot, b_e, _, b_robot, body, _, b_combo) in &fighters {
+        let Some(h) = b_combo.hurled else {
+            continue;
+        };
+        let Some((_, by, by_team, by_robot, _, by_state, _)) =
+            fighters.iter().find(|f| f.0 == h.by)
+        else {
+            continue;
+        };
+        // Whoever the kick itself has reached, also if they blocked it.
+        let kicked = match by_state {
+            FighterState::Attack {
+                move_index,
+                hit_mask,
+                ..
+            } if *move_index == h.move_index => *hit_mask,
+            _ => 0,
+        };
+        let Some(hurl) = by_robot.moves[h.move_index as usize].hurls else {
+            continue;
+        };
+        let center = body.position + Vec3::Y * b_robot.height * 0.5;
+        for (d_slot, d_e, d_team, d_robot, d_body, d_state, d_combo) in &fighters {
+            // Several thrown by the same kick don't hit each other.
+            if d_slot == b_slot
+                || *d_slot == h.by
+                || d_combo.hurled.is_some_and(|o| o.by == h.by)
+                || (!rules.friendly_fire && d_team == by_team)
+                || (h.struck | kicked) & (1u16 << d_slot.0.min(15)) != 0
+                || !sphere_hits_capsule(center, hurl.radius, hurt_capsule(d_body, d_robot))
+            {
+                continue;
+            }
+            if d_state.is_invulnerable(d_robot) {
+                if is_perfect_dodge(d_state, &rules) {
+                    perfect_dodges.push((*d_e, None));
+                }
+                continue;
+            }
+            pending.push(PendingHit {
+                attacker: *by,
+                defender: *d_e,
+                attacker_slot: h.by,
+                defender_slot: *d_slot,
+                move_index: h.move_index as usize,
+                point: (center + d_body.position + Vec3::Y * center.y) * 0.5,
+                projectile: None,
+                body: Some((*b_slot, *b_e)),
             });
         }
     }
@@ -1550,15 +1619,35 @@ pub(crate) fn resolve_hits(
         if let Some(e) = hit.projectile {
             commands.entity(e).despawn();
         }
+        // A thrown body flies on, but hits nobody twice.
+        let thrown = hit.body.and_then(|(_, e)| {
+            let (_, _, _, _, body, _, _, _, mut combo, ..) = q.get_mut(e).ok()?;
+            combo.hurled.as_mut()?.struck |= 1u16 << hit.defender_slot.0.min(15);
+            Some(*body)
+        });
         let (attacker_pos, attacker_vel, mut mv, frame, attacker_arch, reward_counter, new_use) = {
             let Ok((_, _, _, robot, body, mut state, _, _, _, mut last_hit, mut a_tempo)) =
                 q.get_mut(hit.attacker)
             else {
                 continue;
             };
-            last_hit.0 = Some((hit.defender_slot, tick.0));
+            if thrown.is_none() {
+                last_hit.0 = Some((hit.defender_slot, tick.0));
+            }
             // A perfect-dodge reward: this hit is a counter hit.
-            let reward_counter = hit.projectile.is_none() && a_tempo.counter_window > 0;
+            let own = hit.projectile.is_none() && thrown.is_none();
+            // Whoever the body hits, the kick itself leaves alone.
+            if thrown.is_some()
+                && let FighterState::Attack {
+                    move_index,
+                    hit_mask,
+                    ..
+                } = &mut *state
+                && *move_index as usize == hit.move_index
+            {
+                *hit_mask |= 1u16 << hit.defender_slot.0.min(15);
+            }
+            let reward_counter = own && a_tempo.counter_window > 0;
             if reward_counter {
                 a_tempo.counter_window = 0;
             }
@@ -1568,6 +1657,18 @@ pub(crate) fn resolve_hits(
                     p.prev_position,
                     p.velocity,
                     p.robot.moves[hit.move_index].clone(),
+                    0,
+                    robot.0.archetype,
+                    false,
+                    true,
+                )
+            } else if let Some(b) = &thrown {
+                // From the body, with what it does instead of the move.
+                let mv = robot.0.moves[hit.move_index].hurled();
+                (
+                    b.prev_position,
+                    b.velocity,
+                    mv,
                     0,
                     robot.0.archetype,
                     false,
@@ -1725,13 +1826,31 @@ pub(crate) fn resolve_hits(
             // Repeat penalty: the same move again in one combo does less.
             let uses = combo.note_use(hit.attacker_slot.0, hit.move_index as u8, new_use);
             let (repeat_damage, repeat_stun) = rules.repeat_scale(uses);
-            dealt = if mv.damage > 0 {
+            let blow = if mv.damage > 0 {
                 ((mv.damage as f32 * multiplier * repeat_damage).round() as i32).max(1)
             } else {
                 0
             };
+            // What the armor soaks up, a blow to the inside takes from the
+            // health as well.
+            let through = if mv.inside {
+                blow.min(meters.armor.round() as i32)
+            } else {
+                0
+            };
+            dealt = blow + through;
             combo.hits = hit_number;
+            combo.wear += u16::from(new_use || !mv.one_blow);
             combo.damage += dealt;
+            if finisher_or_single {
+                meters.slowed = meters.slowed.max(mv.slows);
+                meters.jammed = meters.jammed.max(mv.jams);
+            }
+            combo.hurled = (mv.hurls.is_some() && finisher_or_single).then_some(Hurled {
+                by: hit.attacker_slot,
+                move_index: hit.move_index as u8,
+                struck: 0,
+            });
             let airborne = !body.grounded;
             // Skills don't count toward the air-hit limit, and (optionally)
             // give the juggle a fresh count, so a full string fits after one.
@@ -1747,11 +1866,11 @@ pub(crate) fn resolve_hits(
             let floaty = mv.floaty || matches!(*state, FighterState::Launched { floaty: true, .. });
             // Armor soaks damage before health.
             if !health.locked {
-                let to_health = meters.absorb(dealt);
+                let to_health = meters.absorb(blow) + through;
                 health.current = (health.current - to_health).max(0);
             }
 
-            let scale = (1.0 - rules.hitstun_decay * (combo.hits.saturating_sub(1)) as f32)
+            let scale = (1.0 - rules.hitstun_decay * (combo.wear.saturating_sub(1)) as f32)
                 .max(rules.min_hitstun_scale)
                 * if counter { rules.counter_hitstun } else { 1.0 }
                 * repeat_stun;
@@ -1781,7 +1900,16 @@ pub(crate) fn resolve_hits(
                             full: false,
                             floaty,
                         };
-                        body.velocity = push * 0.5 + Vec3::Y * lift;
+                        // Or it pulls them down into the next hit of the move.
+                        let up = if mv.knockback.up < 0.0 {
+                            let next = mv.active as f32 / mv.hits as f32 * DT;
+                            mv.knockback
+                                .up
+                                .max((rules.pulled_to - body.position.y) / next)
+                        } else {
+                            lift
+                        };
+                        body.velocity = push * 0.5 + Vec3::Y * up;
                     }
                     Reaction::Stun => {
                         let stun = (mv.hitstun as f32 * scale).round().max(1.0) as u16;
@@ -1840,6 +1968,7 @@ pub(crate) fn resolve_hits(
         // Hit stop: both freeze (a projectile's owner doesn't).
         tempo.hitstop = tempo.hitstop.max(hitstop);
         if hit.projectile.is_none()
+            && hit.body.is_none()
             && let Ok((_, _, _, _, _, mut a_state, .., mut a_tempo)) = q.get_mut(hit.attacker)
         {
             a_tempo.hitstop = a_tempo.hitstop.max(hitstop);
@@ -1868,6 +1997,8 @@ pub(crate) fn resolve_hits(
             combo_end,
             knocked_out,
             counter: counter && !blocked,
+            body: hit.body.map(|(slot, _)| slot),
+            inside: mv.inside && finisher_or_single && !blocked,
         });
     }
 }

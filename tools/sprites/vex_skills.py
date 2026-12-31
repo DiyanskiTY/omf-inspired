@@ -57,6 +57,26 @@ def _palm():
     ], cuts=[(3.6, 8.2)], bare=0.16, rings=[(7.0, (0.08, 1.20, 1.35), 0.7)], kindles=7.0)  # fmt: skip
 
 
+def _inner():
+    """E while her hair glows: the same palm, but it stays on them. She sinks behind it, the left hand comes round onto the
+    right one while light runs up both arms, and from there, without a new swing, her whole back pushes once more."""
+    palm = dict(RE=(0.8, -0.3, -0.7), Ro=2.2)
+    deep = dict(RF=tiptoe(0.21, -0.42, -42), LF=(-0.15, 0.62, 0), Rt=-26, Lt=2, Rp=-42)
+    wide = dict(RE=(0.95, -0.1, -0.2), LE=(-0.95, -0.1, 0.1), Ro=2.2, Lo=2.0)
+    return _strike((7, 12, 14), "RH", [
+        (2.4, P(pel=(0.03, -0.13, 0.58), py=-60, cy=-26, pp=9, cp=8, RF=(0.19, -0.38, 0), LF=(-0.12, 0.40, 0.05), Rt=-56, Lt=-4, Lp=8, RH=(0.40, -0.20, 0.92), RE=(0.7, -1, 0), LH=(-0.14, 0.62, 1.24), LE=(-0.9, 0, -0.5), Ro=1.8, Lo=1.0)),
+        (5.0, P(pel=(0.0, 0.10, 0.55), py=-20, cy=-16, pp=10, cp=10, RF=tiptoe(0.20, -0.40, -20), LF=(-0.14, 0.58, 0.04), Rt=-42, Lt=0, Rp=-20, Lp=6, RH=(0.38, 0.22, 1.04), RE=(0.75, -1, -0.1), LH=(-0.4, 0.62, 1.14), LE=(-0.9, -0.3, -0.4), Ro=2.0, Lo=0.8)),
+        (7.0, P(pel=(-0.02, 0.30, 0.52), py=34, cy=26, pp=10, cp=10, cr=-4, **deep, RH=(0.06, 1.02, 1.26), LH=(-0.46, 0.16, 1.02), LE=(-0.9, -0.6, 0), Lo=0.6, **palm)),
+        (9.2, P(pel=(-0.01, 0.24, 0.51), py=26, cy=14, pp=11, cp=14, cr=-2, **deep, RH=(0.06, 0.98, 1.24), LH=(-0.40, 0.62, 1.20), **wide)),
+        (11.4, P(pel=(0, 0.20, 0.49), py=10, cy=-2, pp=12, cp=18, **deep, RH=(0.05, 0.92, 1.21), LH=(-0.03, 0.88, 1.22), **wide)),
+        (13.0, P(pel=(-0.01, 0.40, 0.52), py=16, cy=6, pp=14, cp=10, **deep, RH=(0.05, 1.10, 1.24), RE=(0.8, -0.3, -0.6), LH=(-0.01, 1.06, 1.23), LE=(-0.8, -0.3, -0.6), Ro=2.2, Lo=2.0)),
+        (16.4, P(pel=(-0.01, 0.42, 0.52), py=18, cy=8, pp=15, cp=11, **deep, RH=(0.05, 1.11, 1.24), RE=(0.8, -0.3, -0.6), LH=(-0.02, 1.06, 1.22), LE=(-0.8, -0.3, -0.6), Ro=2.2, Lo=1.9)),
+        (20.5, P(pel=(0, 0.30, 0.55), py=10, cy=6, pp=11, cp=11, **deep, RH=(0.16, 0.90, 1.17), RE=(0.8, -0.4, -0.6), LH=(-0.20, 0.84, 1.13), LE=(-0.8, -0.4, -0.6), Ro=1.7, Lo=1.5)),
+        (25.5, P(pel=(0.01, 0.08, 0.65), py=-14, cy=0, pp=8, cp=11, cr=2, RF=tiptoe(0.19, -0.38, -20), LF=(-0.13, 0.48, 0.02), Rt=-42, Lt=-2, Rp=-20, RH=(0.25, 0.52, 1.07), RE=(0.8, -0.6, -0.5), LH=(-0.32, 0.56, 1.08), LE=(-0.8, -0.4, -0.6), Ro=1.2, Lo=1.0)),
+        (29.6, P(pel=(0.015, -0.05, 0.73), py=-38, cy=-10, pp=7, cp=10, pr=-3, cr=4, RF=(0.18, -0.38, 0), LF=(-0.12, 0.36, 0), Rt=-52, Lt=-5, RH=(0.28, 0.24, 0.98), RE=(0.7, -0.85, -0.45), LH=(-0.30, 0.44, 1.06), LE=(-0.8, -0.2, -0.7), Ro=0.8, Lo=0.88)),
+    ], cuts=[(3.6, 8.2)], bare=0.16, rings=[(7.0, (0.08, 1.20, 1.35), 0.7), (13.0, (0.06, 1.28, 1.33), 0.7)], arms=(3.0, 13.0, 18.0))  # fmt: skip
+
+
 def _blade():
     """R: she coils to her right, the blade slides out, and it cuts level at the height of her chest from right to left. No
     leap: her hips stay low, the left foot takes one long step and stays in front, the right one pushes off and comes in after
@@ -78,6 +98,29 @@ def _blade():
         (27.4, P(pel=(0.01, -0.07, 0.73), py=-37, cy=-8, pp=6, cp=9, cr=3, RF=(0.18, -0.38, 0), LF=(-0.12, 0.31, 0.055), Rt=-54, Lt=-6, RH=(0.17, 0.32, 0.96), RE=(0.8, -0.5, -0.4), LH=(-0.34, 0.40, 1.05), LE=(-0.8, -0.2, -0.6), Ro=0.3, Lo=0.9, blade=0)),
         (29.4, P(pel=(0.015, -0.07, 0.74), py=-41, cy=-11, pp=6, cp=9, pr=-3, cr=4, **FEET, RH=(0.23, 0.25, 0.95), RE=(0.7, -0.8, -0.4), LH=(-0.30, 0.45, 1.06), LE=(-0.8, -0.1, -0.8), Ro=0.45, Lo=0.9, blade=0)),
     ], cuts=[(5.0, 11.0)], span=8.0, thin=0, edge=1.4, kindles=8.0)  # fmt: skip
+
+
+def _cross():
+    """R while her hair glows: the same level cut from right to left. Then she sinks over the left foot, which stays where it
+    is, and the blade comes back low, through the knees, from left to right. It ends beside her right hip, so the hand has only
+    a short way up into her stance."""
+    out = dict(Ro=0, blade=1)
+    push = dict(Rt=-34, Lt=-2)
+    return _strike((8, 16, 20), "RH", [
+        (2.2, P(pel=(0.03, -0.04, 0.63), py=-58, cy=-32, pp=6, cp=7, RF=(0.19, -0.70, 0.14), LF=(-0.12, 0.42, 0.10), Rt=-52, Lt=-6, Rp=-42, Lp=8, RH=(0.44, -0.20, 1.10), RE=(0, -1, -0.2), LH=(-0.04, 0.54, 1.14), LE=(-0.9, 0, -0.4), Ro=0.1, Lo=0.8, blade=0.6)),
+        (4.8, P(pel=(0.02, 0.0, 0.66), py=-46, cy=-46, pp=7, cp=7, RF=(0.18, -0.70, 0.18), LF=(-0.12, 0.58, 0.07), Rt=-46, Lt=-6, Rp=-52, Lp=10, RH=(0.54, -0.18, 1.17), RE=(0.1, -1, 0.1), LH=(-0.16, 0.52, 1.16), LE=(-0.9, -0.2, -0.4), Lo=0.7, **out)),
+        (6.4, P(pel=(0.0, 0.05, 0.66), py=-26, cy=-12, pp=8, cp=8, RF=(0.18, -0.64, 0.17), LF=(-0.12, 0.64, 0.07), Rt=-42, Lt=-4, Rp=-50, Lp=6, RH=(0.50, 0.28, 1.17), RE=(0.7, -0.7, 0.2), LH=(-0.38, 0.36, 1.10), LE=(-0.9, -0.4, -0.2), Lo=0.6, **out)),
+        (8.0, P(pel=(0, 0.10, 0.655), py=-6, cy=36, pp=8, cp=9, RF=(0.18, -0.60, 0.13), LF=(-0.13, 0.62, 0), Rt=-40, Lt=-2, Rp=-46, RH=(0.02, 0.70, 1.19), RE=(0.9, 0.4, 0.2), LH=(-0.48, 0.10, 1.04), LE=(-0.8, -0.7, 0), Lo=0.6, **out)),
+        (9.8, P(pel=(0, 0.13, 0.62), py=5, cy=52, pp=10, cp=11, RF=(0.18, -0.55, 0.07), LF=(-0.13, 0.59, 0), **push, Rp=-44, RH=(-0.46, 0.46, 1.13), RE=(0.5, 0.9, 0.1), LH=(-0.46, -0.10, 1.00), LE=(-0.7, -0.9, 0), Lo=0.6, **out)),
+        (12.0, P(pel=(0, 0.16, 0.54), py=8, cy=52, pp=18, cp=15, hp=-4, RF=tiptoe(0.19, -0.50, -40), LF=(-0.14, 0.55, 0), **push, Rp=-40, RH=(-0.56, 0.42, 0.80), RE=(0.4, 0.9, 0), LH=(-0.44, -0.14, 0.94), LE=(-0.6, -1, 0), Lo=0.6, **out)),
+        (14.2, P(pel=(0, 0.20, 0.47), py=4, cy=34, pp=25, cp=18, hp=-8, RF=tiptoe(0.19, -0.48, -42), LF=(-0.14, 0.52, 0), **push, Rp=-42, RH=(-0.38, 0.74, 0.61), RE=(0.7, 0.3, -0.5), LH=(-0.46, -0.10, 0.90), LE=(-0.7, -0.9, 0.1), Lo=0.6, **out)),
+        (16.2, P(pel=(0, 0.23, 0.45), py=-6, cy=2, pp=27, cp=18, hp=-9, RF=tiptoe(0.19, -0.46, -42), LF=(-0.14, 0.49, 0), **push, Rp=-42, RH=(0.10, 0.88, 0.60), RE=(0.7, -0.2, -0.7), LH=(-0.50, 0.04, 0.88), LE=(-0.8, -0.8, 0.1), Lo=0.6, **out)),
+        (18.2, P(pel=(0, 0.22, 0.46), py=-18, cy=-28, pp=25, cp=17, hp=-8, RF=tiptoe(0.19, -0.44, -40), LF=(-0.14, 0.46, 0), **push, Rp=-40, RH=(0.57, 0.60, 0.60), RE=(0.6, -0.6, -0.6), LH=(-0.44, 0.26, 0.90), LE=(-0.9, -0.5, 0), Lo=0.6, **out)),
+        (21.0, P(pel=(0, 0.18, 0.49), py=-28, cy=-40, pp=21, cp=15, hp=-5, RF=tiptoe(0.19, -0.42, -34), LF=(-0.14, 0.43, 0), Rt=-40, Lt=-3, Rp=-34, RH=(0.67, 0.24, 0.63), RE=(0.5, -0.9, -0.4), LH=(-0.33, 0.42, 0.94), LE=(-0.9, -0.3, -0.2), Lo=0.65, **out)),
+        (25.0, P(pel=(0, 0.10, 0.55), py=-34, cy=-36, pp=16, cp=13, hp=-2, RF=tiptoe(0.19, -0.40, -24), LF=(-0.13, 0.40, 0), Rt=-46, Lt=-4, Rp=-24, RH=(0.61, 0.11, 0.71), RE=(0.5, -1, -0.3), LH=(-0.30, 0.46, 0.99), LE=(-0.9, -0.2, -0.4), Ro=0, Lo=0.7, blade=0.95)),
+        (31.0, P(pel=(0.01, -0.01, 0.66), py=-40, cy=-22, pp=9, cp=11, hp=2, RF=tiptoe(0.18, -0.38, -8), LF=(-0.12, 0.36, 0), Rt=-52, Lt=-5, Rp=-8, RH=(0.45, 0.12, 0.84), RE=(0.6, -1, -0.2), LH=(-0.29, 0.47, 1.04), LE=(-0.8, -0.1, -0.7), Ro=0.2, Lo=0.82, blade=0.4)),
+        (37.0, P(pel=(0.015, -0.06, 0.73), py=-43, cy=-14, pp=7, cp=10, pr=-3, cr=4, **FEET, RH=(0.32, 0.16, 0.93), RE=(0.7, -0.9, -0.35), LH=(-0.29, 0.46, 1.06), LE=(-0.8, -0.1, -0.8), Ro=0.5, Lo=0.9, blade=0)),
+    ], cuts=[(5.0, 11.0), (13.0, 21.0)], span=8.0, thin=0, edge=1.4)  # fmt: skip
 
 
 def _blade_in_the_air():
@@ -115,6 +158,29 @@ def _overdrive():
     ], cuts=[(7.6, 11.6)], bare=0.16, rings=[(10.0, (0.06, 1.22, 1.50), 1.35)], burns=(0, 16), arms=(1.0, 9.0, 17.0))  # fmt: skip
 
 
+def _jam():
+    """F while her hair glows: the same long leap behind crossed arms. Her left foot comes down together with the left fist,
+    into one shoulder; then her hips, her back and the right foot turn the right fist into the other one. The light that
+    leaves her hair runs down both arms. She rises as from the normal F."""
+    rush = dict(Ro=0, Lo=0, RE=(0.9, 0.1, -0.5), LE=(-0.9, 0.1, -0.5))
+    fists = dict(Ro=0, Lo=0)
+    stands = dict(LF=(-0.15, 0.62, 0))
+    return _strike((10, 14, 20), ("LH", "RH"), [
+        (1.8, P(pel=(0.01, -0.02, 0.56), py=-34, cy=-4, pp=20, cp=14, RF=tiptoe(0.18, -0.46, -30), LF=(-0.12, 0.30, 0.02), Rt=-46, Lt=-2, Rp=-30, RH=(-0.10, 0.52, 1.14), LH=(0.12, 0.58, 1.06), wind=(0, -0.6, 0.1), **rush)),
+        (4.6, P(z=0.04, pel=(0, 0.06, 0.70), py=-16, cy=0, pp=30, cp=16, RF=(0.13, -0.60, 0.28), LF=(-0.12, 0.34, 0.26), Rt=-22, Lt=0, Rp=-66, Lp=-16, RH=(-0.14, 0.74, 1.20), LH=(0.14, 0.80, 1.12), wind=(0, -1.1, 0.1), **rush)),
+        (7.4, P(z=0.03, pel=(0, 0.12, 0.74), py=-30, cy=-10, pp=24, cp=14, RF=(0.15, -0.54, 0.26), LF=(-0.13, 0.52, 0.18), Rt=-30, Lt=0, Rp=-60, Lp=6, RH=(0.36, 0.26, 1.33), RE=(0.9, -0.5, 0.3), LH=(-0.10, 0.74, 1.32), LE=(-0.8, -0.1, -0.6), wind=(0, -1.0, 0.1), **fists)),
+        (10.0, P(pel=(0.01, 0.22, 0.72), py=-40, cy=-18, pp=17, cp=14, RF=(0.18, -0.48, 0.12), LF=(-0.15, 0.62, 0.01), Rt=-38, Lt=0, Rp=-52, RH=(0.42, 0.08, 1.30), RE=(0.85, -0.7, 0.2), LH=(-0.30, 1.04, 1.56), LE=(-0.7, 0, -0.8), wind=(0, -0.7, 0.2), **fists)),
+        (12.6, P(pel=(0.02, 0.26, 0.64), py=-48, cy=-24, pp=15, cp=15, RF=tiptoe(0.20, -0.42, -34), **stands, Rt=-42, Lt=0, Rp=-34, RH=(0.45, 0.02, 1.23), RE=(0.85, -0.8, 0.1), LH=(-0.29, 1.07, 1.52), LE=(-0.7, 0, -0.8), **fists)),
+        (14.8, P(pel=(0.01, 0.25, 0.57), py=-16, cy=-34, pp=16, cp=13, RF=tiptoe(0.20, -0.42, -38), **stands, Rt=-34, Lt=2, Rp=-38, RH=(0.46, 0.14, 1.24), RE=(0.85, -0.8, 0.1), LH=(-0.36, 0.72, 1.22), LE=(-0.85, -0.45, -0.3), **fists)),
+        (17.0, P(pel=(-0.01, 0.36, 0.63), py=38, cy=24, pp=18, cp=13, cr=-3, RF=tiptoe(0.21, -0.42, -48), **stands, Rt=-18, Lt=8, Rp=-48, RH=(0.30, 1.14, 1.54), RE=(0.8, -0.2, -0.6), LH=(-0.50, 0.18, 1.04), LE=(-0.8, -0.7, -0.1), wind=(0, -0.5, 0.1), **fists)),
+        (19.8, P(pel=(-0.01, 0.40, 0.59), py=44, cy=28, pp=18, cp=14, cr=-3, RF=tiptoe(0.21, -0.42, -50), **stands, Rt=-14, Lt=8, Rp=-50, RH=(0.29, 1.17, 1.50), RE=(0.8, -0.2, -0.6), LH=(-0.50, 0.14, 1.00), LE=(-0.8, -0.72, -0.1), **fists)),
+        (24.4, P(pel=(0, 0.32, 0.55), py=40, cy=22, pp=14, cp=14, RF=tiptoe(0.20, -0.42, -42), **stands, Rt=-24, Lt=6, Rp=-42, RH=(0.22, 1.07, 1.32), RE=(0.8, -0.2, -0.6), LH=(-0.49, 0.13, 0.97), LE=(-0.8, -0.72, -0.05), **fists)),
+        (30.0, P(pel=(0, 0.15, 0.62), py=6, cy=6, pp=4, cp=0, hp=-4, RF=tiptoe(0.20, -0.38, -26), LF=(-0.14, 0.52, 0), Rt=-38, Lt=0, Rp=-26, RH=(0.34, 0.6, 1.08), RE=(0.9, -0.4, -0.3), LH=(-0.51, 0.18, 0.97), LE=(-0.8, -0.7, 0), Ro=0.05, Lo=0.2)),
+        (36.0, P(pel=(0.01, -0.02, 0.76), py=-30, cy=-2, pp=0, cp=-6, hp=-6, RF=(0.19, -0.38, 0), LF=(-0.13, 0.38, 0), Rt=-50, Lt=-4, RH=(0.4, 0.14, 0.98), RE=(0.8, -0.7, 0), LH=(-0.44, 0.3, 0.99), LE=(-0.9, -0.4, -0.1), Ro=0.2, Lo=0.3)),
+        (41.0, P(pel=(0.015, -0.07, 0.76), py=-42, cy=-9, pp=4, cp=5, hp=1, pr=-3, cr=4, **FEET, RH=(0.33, 0.13, 0.96), RE=(0.7, -0.9, -0.3), LH=(-0.36, 0.40, 1.03), LE=(-0.8, -0.2, -0.6), Ro=0.45, Lo=0.65)),
+    ], cuts=[(7.0, 11.4), (15.0, 18.6)], bare=0.16, rings=[(10.0, (-0.18, 1.00, 1.44), 0.8), (17.0, (0.18, 1.10, 1.41), 1.2)], burns=(0, 24), arms=(1.0, 9.0, 25.0))  # fmt: skip
+
+
 def _finisher():
     """F again: she takes off, goes once round to her right in the air, and the right leg comes up from low behind her and
     cuts flat across with the heel. She comes down on one knee, and there her lights go out."""
@@ -136,4 +202,4 @@ def _finisher():
     return _swing(m, leg, seen=True)
 
 
-SKILLS = {"v_phase": _slip(), "v_stab": _stab(), "v_palm": _palm(), "v_blade": _blade(), "v_blade_air": _blade_in_the_air(), "v_overdrive": _overdrive(), "v_od_finisher": _finisher()}
+SKILLS = {"v_phase": _slip(), "v_stab": _stab(), "v_palm": _palm(), "v_inner": _inner(), "v_blade": _blade(), "v_cross": _cross(), "v_blade_air": _blade_in_the_air(), "v_overdrive": _overdrive(), "v_jam": _jam(), "v_od_finisher": _finisher()}

@@ -17,9 +17,9 @@ use godot::prelude::*;
 use sim::bot::{Bot, BotMode};
 use sim::{
     ArenaDef, AttackInput, Body, Buttons, CombatNote, ComboFocus, ComboTaken, ControlInput,
-    FighterState, Health, HitLanded, MatchRules, Meters, NoteKind, PlayerInput, PlayerSlot,
-    Projectile, Robot, RobotDef, RosterDef, SimSchedule, SimSet, Team, Tempo, active_hitbox,
-    fighter_bundle,
+    Empowered, FighterState, Health, HitLanded, MatchRules, Meters, NoteKind, PlayerInput,
+    PlayerSlot, Projectile, Robot, RobotDef, RosterDef, SimSchedule, SimSet, Team, Tempo,
+    active_hitbox, fighter_bundle,
 };
 
 struct OmfExtension;
@@ -290,6 +290,12 @@ impl SimHost {
             let cooldowns: PackedInt32Array = meters.cooldowns.iter().map(|c| *c as i32).collect();
             d.set("cooldowns", &cooldowns);
             d.set("glow", meters.glow as i64);
+            // Ticks their legs are still slow, waiting while they can't act.
+            d.set("slowed", meters.slowed as i64);
+            // The same for jammed arms, which use no skills.
+            d.set("jammed", meters.jammed as i64);
+            // Flying so hard that their body hits their own team.
+            d.set("hurled", combo.hurled.is_some());
             // 1 for each key that gives a special version of its skill now.
             let empowered: PackedInt32Array = (0..4)
                 .map(|i| {
@@ -352,6 +358,9 @@ impl SimHost {
             d.set("combo_end", h.combo_end);
             d.set("guard_broken", h.guard_broken);
             d.set("knocked_out", h.knocked_out);
+            d.set("inside", h.inside);
+            // Hit by the body of this fighter, whom the attacker threw. -1 = no.
+            d.set("body", h.body.map_or(-1, |s| s.0 as i64));
             out.push(&d);
         }
         let notes: Vec<CombatNote> = world
@@ -530,6 +539,7 @@ impl SimHost {
             d.set("air", m.air);
             d.set("held", m.held);
             d.set("again", m.skips_cooldown());
+            d.set("glowing", m.empowered == Empowered::Glowing);
             d.set(
                 "damage",
                 content.rules.move_damage(robot.archetype, m) as i64,

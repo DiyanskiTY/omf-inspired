@@ -25,7 +25,7 @@ const BRUSH := 4 # ticks in a row the sword or an arm may pass through its brim
 const HER_STRIKES := {"v_jab": "fingers.L", "v_elbow": "forearm.R", "v_kick": "foot.R", "v_heel": "foot.R",
 	"v_body": "fingers.R", "v_knee": "shin.R", "v_heavy": "forearm.R", "v_heavy2": "fingers.R", "v_reach": "fingers.R",
 	"v_air1": "fingers.L", "v_air2": "fingers.R", "v_axe": "foot.R", "v_axe_a": "foot.R",
-	"v_stab": "blade.2", "v_palm": "fingers.R", "v_blade": "blade.2", "v_blade_air": "blade.2", "v_overdrive": "fingers.R", "v_od_finisher": "foot.R"}
+	"v_stab": "blade.2", "v_palm": "fingers.R", "v_inner": "fingers.R", "v_blade": "blade.2", "v_cross": "blade.2", "v_blade_air": "blade.2", "v_overdrive": "fingers.R", "v_jam": "fingers.L", "v_od_finisher": "foot.R"}
 const CAMERA := Vector3(-0.5, 5.9, -6.93) # scripts/chase_camera.gd: 8 m back, 30 degrees down, half a metre to her right
 const SILK := 0.08 # metres round one strip of her sash and panels that count as covered: half its width and some swing
 const KNEE_BACK := 30.0 # degrees
@@ -43,7 +43,7 @@ const HER_DETOUR := 0.35 # metres a limb may go on top of the straight way back 
 
 ## The moves that cut with a blade; what R of Striker sends off flies on its own.
 const FLYING := ["sonic_blade", "sonic_blade_charged", "sonic_blade_air"]
-const HER_BLADE := ["v_blade", "v_blade_air", "v_stab"]
+const HER_BLADE := ["v_blade", "v_cross", "v_blade_air", "v_stab"]
 const NEXT_TO := 1.5 # metres to an enemy in reach
 const SIDES := 75 # degrees to each side the owner looks at: further round only the spins have to hit
 const CHEST := 0.35 # metres round the middle of an enemy that are clearly body
@@ -102,8 +102,11 @@ func _run() -> void:
 			_slips_past(robot, v, f)
 			_blade_comes_and_goes(robot, v, f)
 			_stabs_with_both(robot, v, f)
+			_pushes_twice(robot, v, f)
+			_jams_both_arms(robot, v, f)
 			_ends_on_one_knee(robot, v, f)
 			_swipes_across(robot, v, f)
+			_cuts_back_low(robot, v, f)
 			await _overdrive_shows(robot, v, f)
 			_hair_glows_after_a_skill(robot, v, f)
 		_swords_hit_what_they_cross(robot, v, f)
@@ -117,6 +120,7 @@ func _run() -> void:
 		await _ghosts_go_away(robot, v, f)
 		_stands_while_holding(robot, v, f)
 		_runs_every_way(robot, v, f)
+		_runs_every_way(robot, v, f, true)
 		_no_move_glides(robot, v, f)
 		_arm_lights_up(robot, v, f)
 	print("%d failures" % failures)
@@ -1178,6 +1182,36 @@ func _stabs_with_both(robot: String, v: FigureFighter, f: Dictionary) -> void:
 		aside < 25.0 and height.x > 0.85 and height.y < 1.2 and apart.x > 0.3 and apart.y < 0.5 and open < -0.8 and palms > 0.75 and hips < 0.55 and turned < 0.05)
 
 
+## E while her hair glows: the palm stays on them after the first blow, the left hand comes onto it while light runs up
+## both arms, and with the second blow, without a new swing, her back pushes once more.
+func _pushes_twice(robot: String, v: FigureFighter, f: Dictionary) -> void:
+	var first: int = _timing.v_inner[0] + 1
+	var second: int = first + _timing.v_inner[1] / _timing.v_inner[3]
+	for tick in 60:
+		_go(v, f, "free")
+	var nearest := 9.0 # how far ahead of her hips the palm stays between the blows
+	var hips := 0.0
+	var light: Array[float] = []
+	var back: Array[float] = [] # how far ahead of her feet her chest is
+	for frame in range(1, _timing.v_inner[2] + 1):
+		_go(v, f, "attack", "v_inner", frame)
+		if frame < first or frame > second:
+			continue
+		nearest = minf(nearest, _bone(v, "fingers.R").origin.z)
+		hips = maxf(hips, _bone(v, "pelvis").origin.y)
+		light.append(v._charge)
+		back.append(_bone(v, "chest").origin.z)
+	_pose(v, f, "attack", "v_inner", second)
+	var hands := _bone(v, "fingers.R").origin.distance_to(_bone(v, "fingers.L").origin)
+	var ring: Array = v._info.trails.move_v_inner.rings[1]
+	var push: float = back[-1] - back.min()
+	var grows := range(1, light.size()).all(func(i: int) -> bool: return light[i] >= light[i - 1])
+	check("%s: in the glowing E the palm stays %.2f m ahead, the other hand comes onto it (%.2f m), and her back pushes %.2f m more for the second blow, hips at %.2f m" % [robot, nearest, hands, push, hips],
+		nearest > 0.85 and hands < 0.2 and push > 0.1 and hips < 0.6)
+	check("%s: light runs up both arms until it lands (%.0f%% to %.0f%%), and the second ring opens on that tick (%d)" % [robot, light[0] * 100.0, light[-1] * 100.0, ring[0] + 1],
+		v._both_arms and grows and light[0] < 0.7 and light[-1] > 0.95 and roundi(ring[0]) + 1 == second)
+
+
 ## R, on the ground and in the air: one wide level swipe from her right to her left. She twists into it but never turns away.
 ## On the ground she doesn't leap: her hips stay low, her feet close to the floor, and the left one always in front.
 func _swipes_across(robot: String, v: FigureFighter, f: Dictionary) -> void:
@@ -1217,6 +1251,93 @@ func _swipes_across(robot: String, v: FigureFighter, f: Dictionary) -> void:
 		narrowest > 120.0 and backwards == 0 and steepest < 0.15 and away < 75.0)
 	check("%s: in R on the ground she doesn't leap (hips at most %.2f m up, feet %.0f cm) and her left foot stays in front (by at least %.2f m)" % [robot, hips, highest * 100.0, apart],
 		hips < 0.80 and highest < 0.14 and apart > 0.3)
+
+
+## R while she glows: the first cut is level at her chest from right to left, the second one comes back from left to right
+## and passes in front of her at the height of a knee. She sinks for it over her left foot, without a leap or a turn away.
+func _cuts_back_low(robot: String, v: FigureFighter, f: Dictionary) -> void:
+	_at_rest(v, f)
+	var first: int = _timing.v_cross[0] + 1
+	var second: int = first + _timing.v_cross[1] / _timing.v_cross[3]
+	var ways := [0.0, 0.0]
+	var heights := [[], []]
+	var hips := {}
+	var away := 0.0
+	var highest := 0.0
+	var apart := 9.0
+	var front := 999.0 # degrees off straight ahead when the second cut lands
+	var last := 0.0
+	for frame in range(1, _timing.v_cross[2] + 1):
+		_pose(v, f, "attack", "v_cross", frame)
+		var ahead := _bone(v, "pelvis").basis.z
+		away = maxf(away, absf(rad_to_deg(atan2(ahead.x, ahead.z))))
+		hips[frame] = _bone(v, "pelvis").origin.y
+		for foot: String in ["foot.R", "foot.L"]:
+			highest = maxf(highest, minf((_bone(v, foot) * TOE).y, (_bone(v, foot) * HEEL).y))
+		apart = minf(apart, _bone(v, "foot.L").origin.z - _bone(v, "foot.R").origin.z)
+		var tip := _bone(v, "blade.3").origin
+		var now := atan2(tip.x, tip.z) # her left is +x
+		var cut := 0 if frame >= first - 2 and frame <= first + 2 else 1 if frame >= second - 2 and frame <= second + 2 else -1
+		if cut >= 0:
+			if not heights[cut].is_empty():
+				ways[cut] += rad_to_deg(angle_difference(last, now))
+			heights[cut].append(tip.y)
+		if frame == second:
+			front = absf(rad_to_deg(now))
+		last = now
+	check("%s: R after a skill cuts %d degrees to her left at %.2f to %.2f m, then %d degrees back at %.2f to %.2f m, straight ahead to within %d as it hits" % [robot, roundi(ways[0]), heights[0].min(), heights[0].max(), roundi(-ways[1]), heights[1].min(), heights[1].max(), roundi(front)],
+		ways[0] > 70.0 and heights[0].min() > 1.0 and ways[1] < -70.0 and heights[1].min() > 0.12 and heights[1].max() < 0.6 and front < 30.0)
+	check("%s: she sinks for it (hips %.2f m up, then %.2f), never turns away (%d degrees) nor leaps (feet %.0f cm), and the left foot stays in front (by at least %.2f m)" % [robot, hips[first], hips[second], roundi(away), highest * 100.0, apart],
+		hips[second] < hips[first] - 0.1 and away < 75.0 and highest < 0.14 and apart > 0.3)
+
+
+## F while her hair glows: behind crossed forearms to them, the left fist into one shoulder as her left foot comes down, then
+## the right one into the other with a turn of her hips; a ring each, and that foot stays where it is.
+func _jams_both_arms(robot: String, v: FigureFighter, f: Dictionary) -> void:
+	var first: int = _timing.v_jam[0] + 1
+	var second: int = first + _timing.v_jam[1] / _timing.v_jam[3]
+	var rules := _rules(robot).get_slice("id: \"v_jam\"", 1).get_slice("MoveDef(", 0)
+	var ball := RegEx.create_from_string("hitbox: \\(forward: ([\\d.]+), up: ([\\d.]+), radius: ([\\d.]+)").search(rules)
+	var middle := Vector3(0, float(ball.get_string(2)), float(ball.get_string(1)))
+	for tick in 60:
+		_go(v, f, "free")
+	var fists := [] # where each one is on its tick, and the other one
+	var hips: Array[float] = []
+	var off := 0.0
+	var astray := 0.0
+	var open := -1.0
+	var hidden := 0
+	var foot: Array[Vector3] = []
+	var crossed := 9.0
+	for frame in range(1, second + 4):
+		_pose(v, f, "attack", "v_jam", frame)
+		if frame <= 5:
+			crossed = minf(crossed, _bone(v, "fingers.L").origin.x - _bone(v, "fingers.R").origin.x)
+		if frame >= first:
+			open = maxf(open, maxf(_open(v, "L"), _open(v, "R")))
+		if frame >= first + 1:
+			foot.append(_bone(v, "foot.L").origin)
+		if frame == first or frame == second:
+			var side := "L" if frame == first else "R"
+			var fist := _bone(v, "fingers." + side).origin
+			var ring: Array = v._info.trails.move_v_jam.rings[fists.size()]
+			fists.append(fist)
+			hips.append(_heading(v, "pelvis"))
+			off = maxf(off, fist.distance_to(middle) / float(ball.get_string(3)))
+			astray = maxf(astray, fist.distance_to(Vector3(ring[1], ring[2], ring[3])) + absf(roundi(ring[0]) + 1 - frame))
+			hidden += int(not _in_sight(v, fist))
+	var way: Array[Vector3] = [] # of the right fist home, seen from her hips; the left one is checked with her other strikes
+	for frame in range(first + _timing.v_jam[1], _timing.v_jam[2] + 1):
+		_pose(v, f, "attack", "v_jam", frame)
+		way.append((_bone(v, "fingers.R").origin - _bone(v, "pelvis").origin).rotated(Vector3.UP, -_heading(v, "pelvis")))
+	var detour := -way[0].distance_to(way[-1])
+	for i in range(1, way.size()):
+		detour += way[i].distance_to(way[i - 1])
+	var stirs := foot.reduce(func(most: float, at: Vector3) -> float: return maxf(most, at.distance_to(foot[0])), 0.0) as float
+	check("%s: F after a skill: forearms crossed (%.0f cm), then the left fist %.2f m to her left, the right one %.2f m to her right, both %.2f m high or more, closed and in sight, at most %.0f%% of the way to the edge" % [robot, -crossed * 100.0, fists[0].x, -fists[1].x, minf(fists[0].y, fists[1].y), off * 100.0],
+		crossed < -0.1 and fists[0].x > 0.1 and fists[1].x < -0.1 and minf(fists[0].y, fists[1].y) > 1.3 and open < -0.8 and hidden == 0 and off < 0.8)
+	check("%s: a ring opens at each fist (%.0f cm away), her hips turn %d degrees from one to the other, the left foot stands meanwhile (%.1f cm), and the right fist goes the short way home (%.2f m extra)" % [robot, astray * 100.0, roundi(rad_to_deg(angle_difference(hips[0], hips[1]))), stirs * 100.0, detour],
+		astray < 0.2 and absf(rad_to_deg(angle_difference(hips[0], hips[1]))) > 60.0 and stirs < 0.06 and detour < HER_DETOUR)
 
 
 ## F again: one full turn in the air, then she kneels: the right knee on the floor, the left one up.
@@ -1302,7 +1423,7 @@ func _hair_glows_after_a_skill(robot: String, v: FigureFighter, f: Dictionary) -
 	var go := func(state: String, id := "", frame := 0) -> void:
 		f.glow = maxi(f.glow - 1, 0)
 		if frame == 1 and id != "v_jab": # as the rules do it
-			f.glow = 0 if id in ["v_stab", "v_od_finisher"] else stays
+			f.glow = 0 if id in ["v_stab", "v_inner", "v_cross", "v_jam", "v_od_finisher"] else stays
 		_go(v, f, state, id, frame)
 	var use := func(id: String, after: int) -> void:
 		for frame in range(1, _timing[id][2] + 1):
@@ -1322,12 +1443,13 @@ func _hair_glows_after_a_skill(robot: String, v: FigureFighter, f: Dictionary) -
 	use.call("v_jab", 5)
 	check("%s: after Q, E, R and R in the air her hair glows as long as in the rules (%d ticks), her lights stay off %s; after L it stays dark" % [robot, stays, wrong],
 		stays > 0 and wrong.is_empty() and glow.call() == 0.0)
-	use.call("v_phase", 0)
-	var lit: float = glow.call()
-	for frame in range(1, _timing.v_stab[0] + 1):
-		go.call("attack", "v_stab", frame)
-	check("%s: Q again takes the glow out of her hair (%.2f before, %.2f as the blades go in)" % [robot, lit, glow.call()], lit > 0.8 and glow.call() < 0.3)
-	use.call("v_stab", 0)
+	for id: String in ["v_stab", "v_inner", "v_cross", "v_jam"]:
+		use.call("v_phase", 0)
+		var lit: float = glow.call()
+		for frame in range(1, _timing[id][0] + _timing[id][1] * (_timing[id][3] - 1) / _timing[id][3] + 1):
+			go.call("attack", id, frame)
+		check("%s: %s takes the glow out of her hair (%.2f before, %.2f before the last hit)" % [robot, {"v_stab": "Q again", "v_inner": "E after a skill", "v_cross": "R after a skill", "v_jam": "F after a skill"}[id], lit, glow.call()], lit > 0.8 and glow.call() < 0.3)
+		use.call(id, 0)
 	use.call("v_palm", 0)
 	f.overdrive = 300
 	use.call("v_palm", 30)
@@ -1430,10 +1552,10 @@ func _strikes_land(robot: String, v: FigureFighter, f: Dictionary) -> void:
 	check("%s: from behind each of them shows beside or above her while it hits %s" % [robot, hidden], hidden.is_empty())
 	check("%s: her lights burn exactly as long as the rules give her armour %s" % [robot, unlit], unlit.is_empty())
 	var astray := []
-	for id: String in ["v_heavy2", "v_palm", "v_overdrive"]:
+	for id: String in ["v_heavy2", "v_palm", "v_inner", "v_overdrive", "v_jam"]:
 		var ring: Array = v._info.trails["move_" + id].rings[0]
 		_pose(v, f, "attack", id, roundi(ring[0]) + 1)
-		var hand := _bone(v, "fingers.R").origin
+		var hand := _bone(v, HER_STRIKES[id]).origin
 		if id == "v_heavy2":
 			hand = (hand + _bone(v, "fingers.L").origin) / 2.0
 		if ring[0] != _timing[id][0] or hand.distance_to(Vector3(ring[1], ring[2], ring[3])) > 0.2:
@@ -1926,25 +2048,26 @@ func _stands_while_holding(robot: String, v: FigureFighter, f: Dictionary) -> vo
 	check("%s: holding R and turning half round in a second he takes %d steps, the foot that stands slips at most %.1f cm a tick" % [robot, steps, slips * 100.0], steps >= 2 and slips < 0.01)
 
 
-## Running sideways and diagonally the feet grip the floor too, not only forwards and backwards.
-func _runs_every_way(robot: String, v: FigureFighter, f: Dictionary) -> void:
+## Running sideways and diagonally the feet grip the floor too, not only forwards and backwards. `slowed`: with slowed legs.
+func _runs_every_way(robot: String, v: FigureFighter, f: Dictionary, slowed := false) -> void:
+	var legs := float(FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join("../assets/rules/combat.ron")).get_slice("slowed_walk:", 1)) if slowed else 1.0
 	var rules := _rules(robot)
 	var most := 0
 	var worst := 0.0
 	for way in 8:
 		_at_rest(v, f)
-		var speed := float(rules.get_slice(" walk_speed:", 1)) * (float(rules.get_slice("backpedal:", 1)) if way in [3, 4, 5] else 1.0)
+		var speed := float(rules.get_slice(" walk_speed:", 1)) * (float(rules.get_slice("backpedal:", 1)) if way in [3, 4, 5] else 1.0) * legs
 		f.velocity = Vector3.BACK.rotated(Vector3.UP, way * PI / 4.0) * speed
 		var before := {}
 		var slips := 0
 		for tick in 90:
 			_go(v, f, "free")
 			var slip := _slip(v, before)
-			if tick > 6: # the first steps go from his stance into the run
+			if tick > (8 if slowed else 6): # the first steps go from his stance into the run
 				slips += int(slip > GRIP)
 				worst = maxf(worst, slip)
 		most = maxi(most, slips)
-	check("%s: running, in all 8 directions a foot that stands slips on at most %d of 83 ticks (%.1f cm)" % [robot, most, worst * 100.0], most <= 3 and worst < 0.04)
+	check("%s: %s, in all 8 directions a foot that stands slips on at most %d of 83 ticks (%.1f cm)" % [robot, "with slowed legs (%d%%)" % roundi(legs * 100.0) if slowed else "running", most, worst * 100.0], most <= 3 and worst < 0.04 and (legs > 0.2 and legs < 1.0 or not slowed))
 
 
 ## Every move on the ground, with the lunge the rules give it and from the pose it follows in the game: he never goes over

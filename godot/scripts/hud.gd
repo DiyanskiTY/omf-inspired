@@ -70,9 +70,23 @@ func _note(text: String, slot: int) -> void:
 	_notes.append({"text": text, "slot": slot, "age": 0.0, "line": line})
 
 
+## A word that stays as long as this is called for it.
+func _keep_note(text: String, slot: int) -> void:
+	for n in _notes:
+		if n.slot == slot and n.text == text:
+			n.age = 0.0
+			return
+	_note(text, slot)
+
+
 func _process(delta: float) -> void:
 	for n in _notes:
 		n.age += delta
+	for f in fighters:
+		if f.get("slowed", 0) > 0:
+			_keep_note("Slowed", f.slot)
+		if f.get("jammed", 0) > 0:
+			_keep_note("Jammed", f.slot)
 	_notes = _notes.filter(func(n: Dictionary) -> bool: return n.age < WORD_STAYS + WORD_FADES)
 	_combo.age += delta
 	_rival_age += delta
@@ -252,19 +266,24 @@ func _rival_bars(f: Dictionary) -> void:
 
 
 func _skills(me: Dictionary) -> void:
+	var jammed: int = me.get("jammed", 0)
 	for i in 4:
 		var box := Rect2(size.x - 14.0 - (4 - i) * 34.0, size.y - 46.0, 30.0, 30.0)
 		draw_rect(box.grow(1.0), INK)
 		draw_rect(box, PANEL)
 		# A key that is empowered now works even if its normal skill is not ready.
 		var special: bool = me.empowered[i] > 0
-		var left: int = 0 if special else me.cooldowns[i]
+		var left: int = 0 if special else maxi(me.cooldowns[i], jammed)
 		draw_rect(box, GOLD if special else EDGE if left > 0 else Color("8fd0e0"), false, 2.0 if special else 1.0)
 		if left == 0:
 			_write("QERF"[i], box.position + Vector2(15.0, 20.0), TEXT, BOLD, 16, HORIZONTAL_ALIGNMENT_CENTER)
 		else: # how long it takes counts more than the letter
 			_write("QERF"[i], box.position + Vector2(15.0, 9.0), Color("a9b2bd"), BOLD, 8, HORIZONTAL_ALIGNMENT_CENTER)
 			_write(str(ceili(left / 60.0)), box.position + Vector2(15.0, 24.0), GOLD, REGULAR, 16, HORIZONTAL_ALIGNMENT_CENTER)
+		if jammed > 0: # whatever the cooldown says
+			draw_rect(box, View.FOE, false, 2.0)
+			for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+				draw_line(box.get_center() + corner * 15.0, box.get_center() + corner * 9.0, View.FOE, 2.0)
 
 
 ## Where arrows may be: clear of the help text and the enemy's bars above, and of your bars and skills below.

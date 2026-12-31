@@ -76,6 +76,19 @@ pub struct FinisherDef {
     pub damage: i32,
     pub reaction: Reaction,
     pub knockback: Knockback,
+    /// Where it hits, if not where the hits before it do.
+    #[serde(default)]
+    pub hitbox: Option<HitboxDef>,
+}
+
+/// A body that is thrown becomes a projectile: what it does to each of their
+/// team it hits on its way (see `MoveDef::hurls`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HurlDef {
+    pub damage: i32,
+    pub knockback: Knockback,
+    /// Of the ball round the middle of the body.
+    pub radius: f32,
 }
 
 /// What a clean (unblocked) hit does to the defender.
@@ -318,6 +331,26 @@ pub struct MoveDef {
     /// Hits through super armour (the target is interrupted anyway).
     #[serde(default)]
     pub pierce_armor: bool,
+    /// Works on the inside: the armor bar does not protect the health behind
+    /// it, both lose the full damage (and both count as damage of the combo).
+    #[serde(default)]
+    pub inside: bool,
+    /// All hits of this move shorten the stun of the rest of the combo only
+    /// once (normally each of them does).
+    #[serde(default)]
+    pub one_blow: bool,
+    /// The last hit slows their legs: for this many ticks, counted from when
+    /// they can act again, they walk at `MatchRules::slowed_walk` speed.
+    #[serde(default)]
+    pub slows: u16,
+    /// The last hit jams their arms: for this many ticks, counted from when
+    /// they can act again, they can't use skills.
+    #[serde(default)]
+    pub jams: u16,
+    /// Until they land, the body of whoever the last hit throws knocks down
+    /// everybody of their team it touches, each of them once.
+    #[serde(default)]
+    pub hurls: Option<HurlDef>,
     /// Starting this move puts the fighter into overdrive for this many ticks
     /// (see `OverdriveDef`).
     #[serde(default)]
@@ -363,7 +396,9 @@ impl MoveDef {
         };
         let way = self.lunge * self.startup as f32
             + self.active_lunge.unwrap_or(self.lunge) * active as f32;
-        way * crate::DT + self.hitbox.forward + self.hitbox.radius
+        // The ball at the end of that way: the one of the last hit.
+        let end = self.hitbox_at(self.startup + active);
+        way * crate::DT + end.forward + end.radius
     }
 
     pub fn total_ticks(&self) -> u16 {
@@ -411,6 +446,24 @@ impl MoveDef {
 
     pub fn is_last_hit(&self, frame: u16) -> bool {
         self.hit_index(frame) == Some(self.hits.saturating_sub(1))
+    }
+
+    /// Where it hits on this frame.
+    pub fn hitbox_at(&self, frame: u16) -> HitboxDef {
+        self.finisher
+            .filter(|_| self.is_last_hit(frame))
+            .and_then(|f| f.hitbox)
+            .unwrap_or(self.hitbox)
+    }
+
+    /// This move as the body it throws gives it on (`hurls`).
+    pub(crate) fn hurled(&self) -> MoveDef {
+        let mut mv = self.clone();
+        if let Some(h) = mv.hurls.take() {
+            (mv.damage, mv.knockback) = (h.damage, h.knockback);
+        }
+        (mv.reaction, mv.hits, mv.guard_break) = (Reaction::Knockdown, 1, false);
+        mv
     }
 
     /// Whether this move slows the fall right now.
@@ -687,6 +740,13 @@ impl RobotDef {
                     "move '{}' has negative damage or empty hitbox",
                     m.id
                 ));
+            }
+            if m.hurls.is_some_and(|h| h.radius <= 0.0 || h.damage < 0) {
+                return err(format!("move '{}': bad hurls", m.id));
+            }
+            let last = m.finisher.and_then(|f| f.hitbox);
+            if last.is_some_and(|h| h.radius <= 0.0 || !(0.0..=180.0).contains(&h.arc)) {
+                return err(format!("move '{}': bad hitbox of the finisher", m.id));
             }
             if !(0.0..=180.0).contains(&m.hitbox.arc) {
                 return err(format!("move '{}': hitbox arc must be 0..=180", m.id));

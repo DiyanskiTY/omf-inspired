@@ -90,6 +90,8 @@ func _move(column: Control, m: Dictionary) -> void:
 		keys.append(KEYS[press])
 	if m.again:
 		keys.append("again")
+	if m.glowing:
+		keys.insert(0, "glowing")
 	var numbers := [str(m.damage) if m.damage > 0 else ""]
 	if m.skill:
 		numbers.append("%d s" % roundi(m.cooldown / 60.0) if m.cooldown > 0 else "")
@@ -123,7 +125,7 @@ func _row(column: Control, keys: PackedStringArray, title: String, about: String
 	caps.add_theme_constant_override("separation", 2)
 	row.add_child(caps)
 	for key in keys:
-		var word := key in ["hold", "air", "again"]
+		var word := key in ["hold", "air", "again", "glowing"]
 		var cap := _label(caps, key, SOFT if word else TEXT)
 		cap.size_flags_vertical = SIZE_SHRINK_CENTER
 		if not word:

@@ -1,5 +1,5 @@
 // Combo trials for Vex (practice mode, F7 cycles them). Format: see striker.ron.
-// A to F are the routes Vex is built around (tested in crates/sim/tests/sim.rs).
+// A to H are the routes Vex is built around (tested in crates/sim/tests/sim.rs).
 [
     (
         name: "A. Basic string",
@@ -43,7 +43,7 @@
             (label: "LMB", moves: ["v_elbow"]),
             (label: "RMB", moves: ["v_knee"]),
             (label: "R", moves: ["v_blade", "v_blade_air"]),
-            (label: "F", moves: ["v_overdrive"]),
+            (label: "F", moves: ["v_jam"]),
         ],
     ),
     (
@@ -57,6 +57,44 @@
             (label: "LMB", moves: ["v_elbow"]),
             (label: "RMB", moves: ["v_knee"]),
             (label: "R", moves: ["v_blade", "v_blade_air"]),
+        ],
+    ),
+    (
+        name: "G. Inner Pulse",
+        steps: [
+            (label: "LMB", moves: ["v_jab"]),
+            (label: "RMB", moves: ["v_body"]),
+            (label: "Q"),
+            (label: "E", moves: ["v_inner"]),
+            (label: "LMB", moves: ["v_jab"]),
+            (label: "LMB", moves: ["v_elbow"]),
+            (label: "LMB", moves: ["v_kick"]),
+            (label: "RMB", moves: ["v_heel"]),
+        ],
+    ),
+    (
+        name: "H. Crossing Cuts",
+        steps: [
+            (label: "LMB", moves: ["v_jab"]),
+            (label: "RMB", moves: ["v_body"]),
+            (label: "Q"),
+            (label: "R", moves: ["v_cross"]),
+            (label: "LMB", moves: ["v_jab"]),
+            (label: "LMB", moves: ["v_elbow"]),
+            (label: "RMB", moves: ["v_knee"]),
+        ],
+    ),
+    (
+        name: "I. Dead Arms",
+        steps: [
+            (label: "LMB", moves: ["v_jab"]),
+            (label: "RMB", moves: ["v_body"]),
+            (label: "Q"),
+            (label: "F", moves: ["v_jam"]),
+            (label: "LMB", moves: ["v_jab"]),
+            (label: "LMB", moves: ["v_elbow"]),
+            (label: "LMB", moves: ["v_kick"]),
+            (label: "RMB", moves: ["v_heel"]),
         ],
     ),
     (

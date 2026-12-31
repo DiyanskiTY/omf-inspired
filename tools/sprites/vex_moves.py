@@ -213,15 +213,16 @@ THIN = {"LH": 0.17, "RH": 0.17, "RK": 0.17}  # half as wide as the streak of a l
 
 def _strike(n, strikes, keys, start=None, cuts=(), span=4.0, both=False, **more):
     """`strikes`: the joint that hits (LH, RH a fist, RE an elbow, RK a knee, RA a foot); it leaves the streak in `cuts`.
-    `both`: the other hand strikes with it. `bare`: how far behind the fist its streak begins, so that the fist shows. `broad`: how
+    Several: each leaves one of the `cuts`, in this order. `both`: the other hand strikes with it. `bare`: how far behind the fist its streak begins, so that the fist shows. `broad`: how
     much further up the leg a kick's streak reaches, 1 is the hip.
     `rings`: (tick, place) where a ring of light opens, and how large if not 1. `burns`: ticks in which her lights burn,
     because the rules give her armour. `edge`: the blade out of her forearm leaves the streak, 1 is as long as the blade. `arms`: light runs up both
     arms from the first tick to the second and stays until the third. `fades`: ticks in which the glow of Overdrive goes out.
     `kindles`: the tick from which her hair glows, as it does after every skill."""
-    follows = [] if both else [k for s in "RL" if not strikes in (s + "H", s + "E") for k in (s + "H", s + "E")]
-    m = _move(n, keys, start=start, strikes=("RH", "LH") if both else (strikes,), ahead={**FIRST, **dict.fromkeys(follows, TRAILING)}, **more)
-    return {"thin": THIN.get(strikes, 0), **m, "cuts": list(cuts), "span": span}
+    limbs = strikes if isinstance(strikes, tuple) else (strikes,)
+    follows = [] if both else [k for s in "RL" if not {s + "H", s + "E"} & {*limbs} for k in (s + "H", s + "E")]
+    m = _move(n, keys, start=start, strikes=("RH", "LH") if both else limbs, ahead={**FIRST, **dict.fromkeys(follows, TRAILING)}, **more)
+    return {"thin": THIN.get(limbs[0], 0), **m, "cuts": list(cuts), "span": span, "by_turns": len(limbs) > 1}
 
 
 def _light_string():

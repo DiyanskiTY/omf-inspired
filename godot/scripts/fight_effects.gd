@@ -4,9 +4,10 @@ extends Node3D
 ##
 ## Flat colours in steps, nothing fades softly. What tells you about a hit is drawn over the fighters, or your
 ## own back would hide it; it is thin or has a hole, so it never covers the one who is hit. Shapes differ, not
-## only colours: a blade leaves a line, a fist a star, a guard a hexagon, armour splinters.
+## only colours: a blade leaves a line, a fist a star, a guard a hexagon, armour splinters, and a blow that goes
+## off inside them comes out of their back.
 
-enum Kind { CUT, RAY, SPARK, SHIELD, SPLINTER, DUST, RING, CRACK }
+enum Kind { CUT, RAY, SPARK, SHIELD, SPLINTER, DUST, RING, PULSE, CRACK }
 
 ## Bright, middle, dark.
 const HIT: Array[Color] = [Color("fffbe8"), Color("ffd27a"), Color("a85a1e")]
@@ -23,6 +24,11 @@ const FALLS := 14.0 ## metres a second, each second
 const MOST := 400 ## pieces at once; the oldest go first
 ## Moving faster than this along the floor kicks up dust, in metres a second. Nobody runs that fast.
 const SKIDS_FROM := 9.0
+## Slowed legs: sparks from one knee and then the other, every so many ticks.
+const LIMPS := 12
+const KNEE := 0.45
+## Jammed arms: the same from the shoulders, this far up a fighter and to the side.
+const SHOULDER := Vector2(0.24, 0.68)
 ## A wave wider than this was charged: it flies upright, as tall as a fighter.
 const BIG_WAVE := 0.8
 const WAVE_TILT := PI / 3.0
@@ -72,7 +78,9 @@ func add_hit(event: Dictionary, way: Vector3, blunt: bool, from: Dictionary, to:
 		return
 	var tones := COUNTER if event.counter else HIT
 	var size := clampf(0.7 + event.damage / 450.0, 0.75, 1.3) * (1.2 if event.counter else 1.0)
-	if blunt:
+	if event.get("inside", false):
+		_burst_out(at - back * (0.35 + to.radius), -back, tones)
+	elif blunt:
 		_star(at, back, 0.85 * size, 7 if event.heavy else 6, tones)
 	else:
 		for side: float in [-0.5, 0.5] if apart > 0.0 else [0.0]:
@@ -124,7 +132,33 @@ func on_tick(fighters: Array) -> void:
 			_dust(f.position, 2 if f.state != was.state else 1, 0.8)
 		elif f.state in ["dodge", "floor_roll"] and was.state != f.state or was.grounded and f.velocity.y > 2.0 and not f.grounded:
 			_dust(f.position, 4, 1.6)
+		if f.grounded and f.state != "knockdown":
+			if f.get("slowed", 0) > 0:
+				_joint_sparks(f, _ticks + i, Vector2(0.15, KNEE))
+			if f.get("jammed", 0) > 0:
+				_joint_sparks(f, _ticks + i + LIMPS / 2, Vector2(SHOULDER.x, SHOULDER.y * f.height))
+		if f.get("hurled", false) and not f.frozen and flat.length() > 1.0:
+			_rushes_by(f, flat.normalized())
 	_before = fighters
+
+
+## From a broken joint `to_side` of the middle and above the floor, on one side and then on the other.
+func _joint_sparks(f: Dictionary, tick: int, joint: Vector2) -> void:
+	if tick % LIMPS != 0:
+		return
+	var side := Vector3.RIGHT.rotated(Vector3.UP, f.facing) * (1.0 if tick % (2 * LIMPS) == 0 else -1.0)
+	for n in 5:
+		var speed := side * _chance.randf_range(2.0, 4.5) + _any_way() * 0.8 + Vector3.UP * _chance.randf_range(0.5, 2.5)
+		_add(Kind.SPARK, f.position + side * joint.x + Vector3.UP * joint.y, speed, 0.05, _chance.randf_range(0.22, 0.4), HIT)
+
+
+## Whoever is thrown so hard that they knock down others: streaks behind the body, dust on the floor below.
+func _rushes_by(f: Dictionary, ahead: Vector3) -> void:
+	for n in 2:
+		var beside := ahead.cross(Vector3.UP) * _chance.randf_range(-0.45, 0.45) + Vector3.UP * _chance.randf_range(-0.6, 0.6)
+		_add(Kind.CUT, f.position + Vector3.UP * f.height * 0.5 + beside - ahead * 0.9, -ahead * 0.9, 0.04, 0.2, HIT)
+	if _ticks % 2 == 0:
+		_dust(f.position * Vector3(1, 0, 1), 2, 1.2)
 
 
 ## Nothing left over from the last match.
@@ -189,6 +223,15 @@ func _star(at: Vector3, facing: Vector3, size: float, rays: int, tones: Array[Co
 		_add(Kind.RAY, at, ray * size * (1.0 if i % 2 else 0.65), 0.07 * size, 0.13, tones)
 
 
+## What went off inside leaves by the back, on the way the blow had: a ring that opens round them, rays and sparks.
+func _burst_out(at: Vector3, way: Vector3, tones: Array[Color]) -> void:
+	_add(Kind.PULSE, at, way, 1.0, 0.28, tones)
+	for i in 7:
+		var side := Vector3.UP.rotated(way, (i + _chance.randf_range(-0.25, 0.25)) * TAU / 7.0)
+		_add(Kind.RAY, at, (side + way * 0.5) * (1.15 if i % 2 else 0.9), 0.055, 0.14, tones)
+	_sparks(at, way * 8.0, 2.6, 16, tones)
+
+
 func _shield(at: Vector3, facing: Vector3, size: float, tones: Array[Color]) -> void:
 	_add(Kind.SHIELD, at, facing, size, 0.2, tones)
 
@@ -247,6 +290,9 @@ func _draw(mesh: ImmediateMesh, pieces: Array[Piece], camera: Camera3D) -> void:
 			Kind.RING:
 				var out := 1.0 - (1.0 - t) * (1.0 - t)
 				_draw_ring(mesh, p, lerpf(p.way.x, p.way.y, out), p.wide * (1.0 - t * 0.85), p.tones[0 if t < 0.3 else 1 if t < 0.75 else 2])
+			Kind.PULSE:
+				var open := p.wide * lerpf(0.35, 1.0, 1.0 - pow(1.0 - t, 3.0))
+				_draw_pulse(mesh, p, open, 0.17 * p.wide * (1.0 - t))
 			Kind.CRACK:
 				var thin := p.way.cross(Vector3.UP).normalized() * p.wide * minf((1.0 - t) * 2.0, 1.0)
 				var bend := p.at + p.way * 0.45 + p.way.cross(Vector3.UP) * p.turn.x * 0.4
@@ -305,6 +351,17 @@ func _draw_ring(mesh: ImmediateMesh, p: Piece, radius: float, thick: float, tone
 		var a := Vector3.RIGHT.rotated(Vector3.UP, i * TAU / 40.0)
 		var b := Vector3.RIGHT.rotated(Vector3.UP, (i + 1) * TAU / 40.0)
 		_quad(mesh, at + a * radius, at + b * radius, at + b * maxf(radius - thick, 0.0), at + a * maxf(radius - thick, 0.0), tone)
+
+
+## An upright ring across its way, dark outside and bright inside.
+func _draw_pulse(mesh: ImmediateMesh, p: Piece, radius: float, thick: float) -> void:
+	for i in 40:
+		var a := Vector3.UP.rotated(p.way, i * TAU / 40.0)
+		var b := Vector3.UP.rotated(p.way, (i + 1) * TAU / 40.0)
+		for band: Array in [[0.0, 0.3, 2], [0.3, 0.75, 1], [0.75, 1.0, 0]]:
+			var out := radius - thick * float(band[0])
+			var hole := radius - thick * float(band[1])
+			_quad(mesh, p.at + a * out, p.at + b * out, p.at + b * hole, p.at + a * hole, p.tones[band[2]])
 
 
 func _triangle(mesh: ImmediateMesh, a: Vector3, b: Vector3, c: Vector3, tone: Color) -> void:

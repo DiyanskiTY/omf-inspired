@@ -768,7 +768,8 @@ func _juggle_checks() -> void:
 			var without := await _route(route[1], degrees, false)
 			var with := await _route(route[1], degrees, true)
 			check("%s, view %d degrees off: %d hits with T off, all %d with it on" % [route[0], degrees, without, with], without < route[2] and with >= route[2])
-	for route: Array in [["striker", "L L L L", [LIGHT, LIGHT, LIGHT, LIGHT], 4], ["striker", "L L Q L L L L", [LIGHT, LIGHT, SKILL_Q, LIGHT, LIGHT, LIGHT, LIGHT], 7], ["striker", "L L Q Shift L E R", [LIGHT, LIGHT, SKILL_Q, DODGE, LIGHT, SKILL_E, HEAVY], 8], ["vex", "L L L R", [LIGHT, LIGHT, LIGHT, HEAVY], 4], ["vex", "L L R, R skill", [LIGHT, LIGHT, HEAVY, SKILL_R], 4]]:
+	for route: Array in [["striker", "L L L L", [LIGHT, LIGHT, LIGHT, LIGHT], 4], ["striker", "L L Q L L L L", [LIGHT, LIGHT, SKILL_Q, LIGHT, LIGHT, LIGHT, LIGHT], 7], ["striker", "L L Q Shift L E R", [LIGHT, LIGHT, SKILL_Q, DODGE, LIGHT, SKILL_E, HEAVY], 8], ["vex", "L L L R", [LIGHT, LIGHT, LIGHT, HEAVY], 4], ["vex", "L L R, R skill", [LIGHT, LIGHT, HEAVY, SKILL_R], 4],
+			["vex", "L R, Q, R skill, L L R", [LIGHT, HEAVY, SKILL_Q, SKILL_R, LIGHT, LIGHT, HEAVY], 7], ["vex", "E, L L R, R skill, L L L R", [SKILL_E, LIGHT, LIGHT, HEAVY, SKILL_R, LIGHT, LIGHT, LIGHT, HEAVY], 10]]:
 		if main.robots[0] != route[0]:
 			main.robots[0] = route[0]
 			main.start_match()
@@ -796,7 +797,7 @@ func _route(buttons: Array, degrees: float, follow: bool, late := 0) -> int:
 	for button: int in buttons:
 		var last: String = me().move
 		for i in 45:
-			if i % 3 == 0:
+			if i % 3 == 0 and (longest > 0 or me().move == ""): # the first one not twice, or L R would become L L
 				_press = button
 			if late > 0:
 				aim.call()
@@ -842,9 +843,128 @@ func _overdrive_checks() -> void:
 		await wait(12)
 	seen.append([me().move, me().glow, Array(me().empowered)])
 	check("Q lights the glow, Q again is the stab and puts it out %s" % [seen],
-		seen[0] == ["", 0, [0, 0, 0, 0]] and seen[1][0] == "v_phase" and seen[1][1] > 200 and seen[1][2] == [1, 0, 0, 0]
+		seen[0] == ["", 0, [0, 0, 0, 0]] and seen[1][0] == "v_phase" and seen[1][1] > 200 and seen[1][2] == [1, 1, 1, 1]
 		and seen[2][0] == "v_stab" and seen[2].slice(1) == [0, [0, 0, 0, 0]] and seen[3][0] == "v_stab")
+
+	# E after another skill: twice the palm, both bars lose the same, and the second blow comes out of their back.
+	const K := Effects.Kind
+	main.start_match()
+	main.set_bot_mode("Stand")
+	await walk_up_to_foe(1.7)
+	await _pieces_after([SKILL_R], 26)
+	var bars := func() -> Vector2: return Vector2(foe().health, foe().armor) * Vector2(1550.0, 900.0) # Striker's
+	var full: Vector2 = bars.call()
+	_press = SKILL_E
+	var out := [] # tick and how far behind the middle of him
+	var pushed := ""
+	for i in 40:
+		await physics_frame
+		pushed = me().move if me().move else pushed
+		for p: Effects.Piece in main._effects._pieces:
+			if p.kind == K.PULSE and out.is_empty():
+				var away: Vector3 = (foe().position - me().position) * Vector3(1, 0, 1)
+				out = [me().frame, (p.at - foe().position).dot(away.normalized())]
+	var lost: Vector2 = full - bars.call()
+	check("E while her hair glows takes %.0f of his health and %.0f of his armor, and its second blow comes out of his back %s" % [lost.x, lost.y, out],
+		pushed == "v_inner" and lost.x > 100.0 and absf(lost.x - lost.y) < 1.5 and out.size() == 2 and out[0] >= 13 and out[1] > 0.3)
+
+	# R after another skill: two cuts, and the word stays over him and sparks fly from his knees as long as his legs are slow.
+	main.start_match()
+	main.set_bot_mode("Stand")
+	await walk_up_to_foe(1.7)
+	await _pieces_after([SKILL_E], 26)
+	_press = SKILL_R
+	await wait(6)
+	var cut: String = me().move
+	var slow := [0, 0] # ticks with slow legs, and those of them without the word
+	var after := -1 # ticks the word stays when they are well again
+	var knees := 0
+	for i in 260:
+		await physics_frame
+		var word: bool = main._hud._notes.any(func(n: Dictionary) -> bool: return n.text == "Slowed" and n.slot == foe().slot)
+		if foe().slowed > 0:
+			slow[0] += 1
+			slow[1] += int(not word)
+			for p: Effects.Piece in main._effects._pieces:
+				knees += int(p.kind == K.SPARK and p.age < 0.02 and absf(p.at.y - foe().position.y - Effects.KNEE) < 0.15)
+		elif slow[0] > 0 and word:
+			after = i
+	check("R while her hair glows slows his legs for %d ticks, %d of them without the word over him, with %d sparks from his knees, and then the word goes" % [slow[0], slow[1], knees],
+		cut == "v_cross" and slow[0] >= 120 and slow[1] <= 2 and knees >= 30 and after > 0 and after < 255)
+
+	# F after another skill: his arms are jammed. The word stays over him and sparks fly from his shoulders as long.
+	main.start_match()
+	main.set_bot_mode("Stand")
+	await walk_up_to_foe(1.7)
+	await _pieces_after([SKILL_E], 26)
+	_press = SKILL_F
+	await wait(6)
+	cut = me().move
+	var long: int = me().overdrive
+	var jam := [0, 0]
+	after = -1
+	var shoulders := 0
+	for i in 320:
+		await physics_frame
+		var word: bool = main._hud._notes.any(func(n: Dictionary) -> bool: return n.text == "Jammed" and n.slot == foe().slot)
+		if foe().jammed > 0:
+			jam[0] += 1
+			jam[1] += int(not word)
+			for p: Effects.Piece in main._effects._pieces:
+				shoulders += int(p.kind == K.SPARK and p.age < 0.02 and absf(p.at.y - foe().position.y - Effects.SHOULDER.y * foe().height) < 0.15)
+		elif jam[0] > 0 and word:
+			after = i
+	check("F while her hair glows jams his arms for %d ticks, %d of them without the word over him, with %d sparks from his shoulders, then the word goes; her Overdrive lasts %d ticks" % [jam[0], jam[1], shoulders, long],
+		cut == "v_jam" and jam[0] >= 180 and jam[1] <= 2 and shoulders >= 30 and after > 0 and after < 315 and long > 580)
+
+	await _thrown_body()
 	main.robots[0] = "striker"
+	main.start_match()
+
+
+## F again throws them so hard that their body knocks down one of their team who stands 5 m behind them.
+func _thrown_body() -> void:
+	const K := Effects.Kind
+	var usual: PackedStringArray = main.robots.duplicate()
+	main.robots = PackedStringArray(["vex", "striker", "striker", "striker", "striker"])
+	main.start_match()
+	main.set_bot_mode("Stand")
+	await wait(20)
+	var line: Vector3 = (foe().position - main.fighters[4].position).normalized()
+	_stick = Vector2(0, -1)
+	for i in 300:
+		var way: Vector3 = foe().position + line * 1.5 - me().position
+		main.camera.yaw = atan2(way.x, way.z)
+		if way.length() < 0.15:
+			break
+		await physics_frame
+	_stick = Vector2.ZERO
+	main.camera.yaw = yaw_to(foe())
+	await wait(12)
+	_press = SKILL_F
+	await wait(45)
+	main.camera.yaw = yaw_to(foe())
+	var from: Vector3 = foe().position
+	_press = SKILL_F
+	var down := {} # slot -> tick
+	var streaks := 0
+	var stars := 0
+	var falls := 180.0 # degrees between where his feet point and where the body came from
+	for i in 70:
+		await physics_frame
+		for f: Dictionary in main.fighters:
+			if f.state in ["launched", "knockdown"] and not down.has(f.slot):
+				down[f.slot] = i
+				if f.slot == 4:
+					falls = rad_to_deg(absf(angle_difference(main._views[4]._fall_yaw, atan2(line.x, line.z))))
+		for p: Effects.Piece in main._effects._pieces:
+			if p.age < 0.02:
+				streaks += int(p.kind == K.CUT)
+				stars += int(p.kind == K.RAY and (p.at - main.fighters[4].position).length() < 2.2)
+	var far: float = foe().position.distance_to(from)
+	check("F again throws him %.1f m, past streaks (%d), and his body knocks down the one behind him %s, with a star (%d), who falls away from it (%d degrees off)" % [far, streaks, down, stars, falls],
+		far > 5.0 and down.size() == 2 and down.has(4) and down[4] > down[1] and streaks >= 20 and stars >= 6 and falls < 20.0)
+	main.robots = usual
 	main.start_match()
 
 

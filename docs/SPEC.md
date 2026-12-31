@@ -38,23 +38,23 @@ Base damage before archetype (Rushdown ×1.05), back bonus and combo scaling. Fr
 | L L | slash2 | 7/3/18 (chain from 18) | 140 | stun 26; Iaido |
 | L L L | spinning_cut | 9/4/18 (chain from 20) | 160 | stun 30, push |
 | L L L L | heavy_finisher | 12/4/24 | 220 | knockdown (safe ender, loses the launch) |
-| R | heavy_slash | 14/4/22 | 220 | stun |
-| L R | rising_cut | 10/4/16 | 220 | launch (alternative launcher) |
-| L L R | sweep | 12/4/22 | 230 | knockdown |
+| R | heavy_slash | 14/4/22 | 170 | stun |
+| L R | rising_cut | 10/4/16 | 180 | launch (alternative launcher) |
+| L L R | sweep | 12/4/22 | 200 | knockdown |
 | hold R | breaker | 14/4/24 | 300 | guard break, super armour, knockdown |
 | air L L | air1/2 | 7/4/16 (chain from 20) | 140/140 | juggle (keeps them floating) |
 | air R (or after air L / L L) | cross_slash | 8/5/18 | 200 | aerial cross-slash, spikes down |
-| Q tap | rising_blade | 5/4/14 | 240 | launcher; 7 s cooldown |
+| Q tap | rising_blade | 5/4/14 | 200 | launcher; 7 s cooldown |
 | Q hold | rising_spin | 8/21/22, 3 hits | 80+80+140 | slower, carries them higher |
 | E | razor_spin | 5/20/18, 4 hits | 70×3+150 | spinning dash, steer with WASD; on hit cancels into another skill; 9 s |
 | air E | razor_spin_air | 5/15/16, 3 hits | 70×2+150 | diagonal spin down through the target |
-| R tap | sonic_blade | 8/1/16 | 180 | projectile 24 m/s, brief stagger; 11 s |
-| R hold | sonic_blade_charged | 10/1/20 | 260 | slower, bigger projectile, knockdown |
-| air R skill | sonic_blade_air | 8/1/16 | 180 | fires 35° down |
+| R tap | sonic_blade | 8/1/16 | 150 | projectile 24 m/s, brief stagger; 11 s |
+| R hold | sonic_blade_charged | 10/1/20 | 200 | slower, bigger projectile, knockdown |
+| air R skill | sonic_blade_air | 8/1/16 | 150 | fires 35° down |
 | F | blade_storm | 12/32/40, 8 hits | 70×7+280 | ultimate: dash + slash storm + launch; 45 s cooldown (no meter) |
 | Shift after a launch | pursuit | 18 m/s, ≤24 ticks | — | combat dash up to a launched target (15 stamina, 45 ticks after your hit) |
 
-Combo routes (tested): L L Q, Shift, air L, R · L L Q, Shift, air L, E, R (≈1025, ~3.2 per tank) · R(Sonic) hit, Shift, L L Q, air L, E · L L Q, Shift, air L, E, F (≈1130, ~2.9 per tank).
+Combo routes (tested): L L Q, Shift, air L, R · L L Q, Shift, air L, E, R (≈940, ~3.5 per tank) · R(Sonic) hit, Shift, L L Q, air L, E · L L Q, Shift, air L, E, F (≈1090, ~3 per tank).
 
 ## Moves (Vex — female combat robot, technical rushdown, unarmed)
 Rushdown archetype. SP 100 (regen 25/s after 0.8 s); dodge and Q share it; a perfect dodge refunds 10. Frames at 60 Hz, base damage.
@@ -75,22 +75,31 @@ Rushdown archetype. SP 100 (regen 25/s after 0.8 s); dodge and Q share it; a per
 | Q | v_phase | 1/12/8 | — | dash toward WASD, invulnerable 1-9, 20 SP, flows into L, R and every skill, hit or not; 5 s |
 | Q again while Q's glow lasts | v_stab | 9/4/24 | 220 | Twin Blades: both arm blades into the stomach, stun 36, flows into L/R on hit; no SP, starts Q's 5 s anew |
 | E | v_palm | 7/3/16 | 130 | Pulse Palm: hits through super armour, stun 36; 8 s |
+| E while she glows | v_inner | 7/12/14, 2 hits | 60+90 | Inner Pulse: health and armor both lose the full damage; through super armour, stun 44, flows into L/R on hit; same cooldown |
 | R | v_blade | 8/5/22 | 170 | Arm Blade: advancing slash, cancels into a skill on hit; 10 s |
+| R while she glows | v_cross | 8/16/20, 2 hits | 110+150 | Crossing Cuts: the same cut, then one back through the knees; the second slows their legs for 2 s; cancels into a skill on hit; same cooldown |
 | air R skill | v_blade_air | 7/5/18 | 170 | Arm Blade in the air: quicker, hangs for a moment; same cooldown |
 | F | v_overdrive | 10/6/22 | 200 | armoured strike + 8 s Overdrive (recovery x1.5 speed, dodge x1.3 speed at half cost); 45 s |
-| F in Overdrive | v_od_finisher | 8/5/26 | 320 | knockdown; ends Overdrive |
+| F while she glows | v_jam | 10/14/20, 2 hits | 80+120 | Dead Arms: left fist into one shoulder, right fist into the other, armoured; the second jams their arms: no skills for 3 s; Overdrive lasts 10 s; same cooldown |
+| F in Overdrive | v_od_finisher | 8/5/26 | 320 | knockdown, throws them about 7 m, and their body knocks down each of their team it hits (120); ends Overdrive |
 
-Routes (tested): A. L L L · B. L L R, R(skill) · C. perfect dodge, L, E, R · D. L L, Q + direction, R · E. L L R, R(skill), F · F. L R, Q, Q, L L R, R(skill) · L R, Q, Q, L L L R (#87).
+Routes (tested): A. L L L · B. L L R, R(skill) · C. perfect dodge, L, E, R · D. L L, Q + direction, R · E. L L R, R(skill), F · F. L R, Q, Q, L L R, R(skill) · L R, Q, Q, L L L R (#87) · G. L R, Q, E, L L L R (#88) · R(skill), E, L · L R, Q, Q, L L R, R(skill), E · H. L R, Q, R(skill), L L R (#90) · I. L R, Q, F, L L L R (#91) · L R, Q, R(skill), L L L R · E, L L R, R(skill), L L L R.
 
 ## Rules
 - Air: one air string per jump — L L, L R (cross slash), a single L or a single R. Air attacks follow the jump arc (normal gravity, no floating); hits ~22 frames apart. After it ends, no more air attacks until landing; you fall and continue the combo from the ground (or with skills). Never lifts the fighter.
 - Strings: a press during a move starts the next move in the string when its chain window opens; hits of a string land ~17-22 frames apart however fast you press (skill cancels and pursuit also wait for the chain window). Chain windows open whether or not the move hit, but after a swing that touched nobody the next attack comes 4 ticks later (`whiff_delay`, #80); a hit and a block keep the rhythm. Strings end; enders have long recovery.
+- **A skill goes before a strike that still waits (#89):** a skill cancels a normal attack as soon as the move allows it, and it wins over a light or heavy pressed before it. L L, heavy and at once R (skill) gives the blade without the third strike; wait until that strike has begun, then press, and you get both. That timing is meant, for every fighter.
 - Rock-paper-scissors: **guard** beats normal attacks from the front (±70°) but roots you to the spot: you can turn, not walk; **guard break** (power attack) beats guard and staggers 50 ticks; **dodge** (invulnerable frames 1–10, Vex 1–9) beats everything if timed.
 - Holding heavy (or a skill with a hold version) roots you to the spot, like guarding: you can turn, not walk. In the air you go on along your jump. A power attack comes out by itself at full charge: Striker 18 ticks, Vex 30.
 - Super armour (Striker's power attack, Vex's R) ignores stun hits but not launches/knockdowns.
 - Juggles (values in `assets/rules/combat.ron`): every hit on an airborne fighter counts as an air hit. Air hits lift 5 → 3.5 → 2.5 m/s, and launchers on an airborne fighter are capped to that lift. Each air hit adds 10% gravity. The 4th air hit ends the combo: forced hard knockdown, "COMBO END" on the HUD, no hits until they land and get up (invulnerable). The count resets only after they recover.
 - Skills: never count toward the air-hit limit, reset it when they hit an airborne fighter (so a full L L L L fits after a skill), can hit after COMBO END, and can cancel the recovery of any normal attack. A skill that hit can flow into a normal attack, and skills marked `cancel_into_skills` (Razor Spin) into another skill; a blocked one can do neither (#80). Cooldowns keep each skill to once per combo. No ultimate meter: F is a long cooldown.
-- **Glow (Vex, #83):** Q, E, R and F light her hair for 4 seconds, hit or miss. While it glows her next skill is the empowered one, and that puts the glow out; L and R leave it alone. Built so far: Q again after Q is Twin Blades, once for each dash. After E or R, Q is still the dash. E, R and F have no empowered version yet: they light the glow again. F again in Overdrive puts it out. In Overdrive every skill that has an empowered version is empowered.
+- **Glow (Vex, #83):** Q, E, R and F light her hair for 4 seconds, hit or miss. While it glows her next skill is the empowered one, and that puts the glow out; L and R leave it alone. Built so far: Q again after Q is Twin Blades, once for each dash. After E or R, Q is still the dash. E while it glows is Inner Pulse (#88), R is Crossing Cuts (#90), F is Dead Arms (#91). R in the air has no empowered version: it lights the glow again. F in Overdrive is always the finisher and puts the glow out, so Dead Arms comes only when Q, E or R lit it and F is ready. In Overdrive every skill that has an empowered version is empowered.
+- **Hitting the inside (Vex's glowing E, #88):** the armor bar does not protect the health behind it. Armor loses what it would lose anyway, and health loses the full damage as well. The combo counter shows both together, so on a full armor bar it is about 300 damage from two blows. Without armor left it is a hit like any other. Her two blows count as one for how fast the stun of a combo shortens (`one_blow`), so L L L R after them holds. A guard blocks both.
+- **Slowed legs (Vex's glowing R, #90):** whoever her second, low cut hits walks at 60% (`slowed_walk`) for 2 seconds (`slows`), counted from when they can act again; being hit or thrown again stops the count, another low cut starts it anew. Dodge, jump, guard, attacks and moving in the air stay as they are. A guard, a dodge or a miss of the second cut keeps your legs whole, and a knockout heals them. SLOWED stands over them as long as it lasts, and sparks come from their knees.
+- **Jammed arms (Vex's glowing F, #91):** whoever her second fist hits can't use a skill for 3 seconds (`jams`), not on the ground, not in the air, neither tapped nor held, counted from when they can act again; being hit or thrown again stops the count. Strikes, guard, dodge, jump and breaking out stay as they are, cooldowns go on running, and a skill pressed meanwhile does nothing and holds nothing up. A guard, a dodge or a miss of the second fist keeps your arms whole, and a knockout heals them. JAMMED stands over them as long as it lasts, sparks come from their shoulders, and your own four skill keys turn red.
+- **A thrown body (Vex's F in Overdrive, #92):** she throws them so hard (15 m/s, before 8) that until they land their body is a projectile: everybody of their team it touches takes 120 damage and goes down, once each, as a hit of hers. A guard towards the body blocks it, a dodge goes through it, and whoever the kick itself hits is not hit by a body too. Her own team is safe. Only this kick does it (`hurls`), also when it knocks them out.
+- **The first cut of the glowing R pulls down (#90):** somebody in the air comes down into the low cut instead of floating over it, to 0.25 m (`pulled_to`), never onto the floor.
 - **Q goes into anything (Vex, #83):** from its 14th tick into L, R or any skill, hit or not; pressed earlier it waits. Pushed towards the enemy of her combo (up to 60 degrees to their side, `dash_stops`) the dash ends in front of them instead of sliding round, with T on or off. Further to the side, or outside a combo, she slips past as before.
 - Tap/hold skills: a skill with a `held` variant waits up to `skill_hold_ticks` (12) — release = tap version, keep holding = hold version.
 - Iaido Rhythm (passive): on moves marked `iaido`, pressing the next attack within 6 ticks after the hit lands = PERFECT cancel, the next move skips 3 startup frames. No meter, no damage bonus.
@@ -100,7 +109,7 @@ Routes (tested): A. L L L · B. L L R, R(skill) · C. perfect dodge, L, E, R · 
 - Getting hit never turns the defender; you choose who to face.
 - **Combo follow (#76, an option, off at the start since #78; T):** off, every attack goes where you aim, and Shift after a launch goes to the enemy of your combo who is closest to that aim. On, the first hit is aimed by you. After a clean hit your attacks, standing, walking and charging turn to that enemy, wherever they are around you, while they are in hit stun, launched or guard-broken and within 5 m (a flying blade: as far as it flies). A swing already on its way goes on to them if they merely recover, and Vex's Q hands them on to the attack after it; a dodge or a burst shakes it off. It never adds distance. One swing on several enemies: the combo is on the one closest to your aim. You pick somebody else between two attacks by turning the aim at least 30 degrees since your last hit, to within 20 degrees of another enemy at most 4 m away. Guard keeps your real aim, dodge and Vex's Q the movement keys; Shift after a launch goes to the enemy of the combo. The camera never turns by itself. Values in `combat.ron`, TODO(tune).
 - **Swings are as wide as they are drawn (#76):** a hit also reaches to each side by the `arc` of the move, no further than ahead, and hits everyone there with full damage. Degrees to each side: Striker E, air E and F 180 (all around); L, L L, L L L, R, L L R and his strikes in the air 45; L R, L L L L, Q and hold Q 30; hold R 10. Vex R skill 40; round kicks 35; elbows and air hooks 25; straight fists, palms, knee and front kick 15. On top of that comes the width of the hit itself, so 45 means about 90 at 1.5 m. All TODO(tune).
-- Damage = move base × archetype multiplier (Tank 0.9 / Zoner 1.0 / Rushdown 1.05) × 1.5 for a back hit that opens a combo × combo scaling (100/95/90/85/80/75/70%, then 62/54/46/38/32/27/23/20%). Striker's main route (L L Q, Shift, air L, E, R) ≈ 1025: ~3.2 combos to kill a tank; with F as the ender ≈ 1130: ~2.9. Longest all-in routes ≈ 1400 (43% of a tank).
+- Damage = move base × archetype multiplier (Tank 0.9 / Zoner 1.0 / Rushdown 1.05) × 1.5 for a back hit that opens a combo × combo scaling (100/95/90/85/80/75/70%, then 62/54/46/38/32/27/23/20%). Striker's main route (L L Q, Shift, air L, E, R) ≈ 940: ~3.5 combos to kill a tank; with F as the ender ≈ 1090: ~3. The hardest he can do in ten presses is 45% of a tank (#93).
 - Combo stun decay: each extra hit shortens stun by 8%, down to 40%.
 - Repeat penalty: the same move used again in one combo does 70% / 50% / 35% damage on its 2nd / 3rd / 4th+ use, with 90% / 80% stun and air lift (a multi-hit move is one use, and each enemy hit by one swing counts their own). Varied routes beat looping the string.
 - Jump-cancel: Space during a ground attack that hit or was blocked jumps out of it, from the move's chain window (or recovery); not on whiff; a string press made first goes first. L R, Space, air L L, then a ground L on landing is one combo.

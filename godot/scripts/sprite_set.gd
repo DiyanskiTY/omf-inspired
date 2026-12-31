@@ -5,7 +5,7 @@ class_name SpriteSet
 var pages: Array[Texture2D] = []
 var clips: Dictionary = {}
 ## Moves made after the last sprites were drawn show another one: this version only waits to be removed.
-const STAND_INS := {"move/v_reach": "move/v_heavy2", "move/v_stab": "move/v_heavy2"}
+const STAND_INS := {"move/v_reach": "move/v_heavy2", "move/v_stab": "move/v_heavy2", "move/v_inner": "move/v_palm", "move/v_cross": "move/v_blade", "move/v_jam": "move/v_overdrive"}
 
 
 static func load_for(robot: String) -> SpriteSet:

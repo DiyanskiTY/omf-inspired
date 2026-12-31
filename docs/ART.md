@@ -44,6 +44,10 @@ How the game is drawn and what every new picture, figure and effect has to follo
 |---|---|
 | a line of light along the cut, yellow | a blade hit; a second line across it: heavy; longer and orange-red: counter hit; very long: knocked out |
 | a star with a hole, yellow | a fist, elbow, knee or foot hit |
+| a ring round the enemy, with rays and sparks flying away behind them | the second blow of Vex's glowing E: it went off inside them |
+| SLOWED over somebody, and sparks from the knees, left and right by turns | the low cut of Vex's glowing R: they walk slower as long as you see it |
+| JAMMED over somebody, and sparks from the shoulders, left and right by turns | Vex's glowing F: they can't use skills as long as you see it. On you, your four skill keys turn red and count down |
+| somebody flying in a bundle of streaks, with dust below | thrown by Vex's F in Overdrive: the body knocks down their team. A star where it hits one |
 | a blue hexagon | blocked |
 | blue splinters | guard broken |
 | steel splinters | the armour took it; many at once: the armour is gone |

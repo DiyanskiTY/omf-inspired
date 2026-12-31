@@ -16,8 +16,8 @@ use bevy::prelude::*;
 
 pub use data::{
     AnimSetDef, Archetype, ArchetypeStats, ArenaDef, AttackInput, ClipDef, Empowered, FinisherDef,
-    Limb, MoveDef, OverdriveDef, Reaction, RobotDef, RosterDef, RosterEntry, SkillCancel, Swing,
-    TrialDef, TrialStep,
+    HurlDef, Limb, MoveDef, OverdriveDef, Reaction, RobotDef, RosterDef, RosterEntry, SkillCancel,
+    Swing, TrialDef, TrialStep,
 };
 pub use fighter::*;
 pub use input::{Buttons, ControlInput, PlayerInput};
@@ -146,6 +146,13 @@ pub struct MatchRules {
     /// A dash into the enemy of your combo ends when it touches them, unless
     /// they are more than this many degrees to the side of its way.
     pub dash_stops: f32,
+    /// How fast somebody with slowed legs walks (1 = as always). Everything
+    /// else they do stays as it is.
+    pub slowed_walk: f32,
+    /// A hit that pulls somebody in the air down (`Stun` with a `knockback.up`
+    /// below 0) brings them to about this many metres up for the next hit of
+    /// the move, so they don't land in between.
+    pub pulled_to: f32,
 
     /// Burst (press guard while being comboed): needs this many hits taken,
     /// costs stamina, once per combo. Invulnerable for `burst_ticks`; enemies
@@ -266,6 +273,8 @@ impl Default for MatchRules {
             combo_switch_aim: 20.0,
             combo_switch_range: 4.0,
             dash_stops: 60.0,
+            slowed_walk: 0.6,
+            pulled_to: 0.25,
             burst_min_hits: 3,
             burst_stamina: 50.0,
             burst_ticks: 20,
@@ -417,7 +426,7 @@ pub struct HitLanded {
     pub defender: PlayerSlot,
     pub move_id: String,
     pub limb: Limb,
-    /// Damage actually dealt (0 when blocked).
+    /// What it took from health and armor together (0 when blocked).
     pub damage: i32,
     pub position: Vec3,
     pub blocked: bool,
@@ -434,6 +443,12 @@ pub struct HitLanded {
     pub knocked_out: bool,
     /// Hit them during their attack's startup (or after a perfect dodge).
     pub counter: bool,
+    /// Hit by the body of this fighter, thrown by the attacker
+    /// (`MoveDef::hurls`).
+    pub body: Option<PlayerSlot>,
+    /// The last blow of a move that works on the inside: it goes off within
+    /// them (see `MoveDef::inside`).
+    pub inside: bool,
 }
 
 pub struct SimPlugin;

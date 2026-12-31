@@ -313,7 +313,7 @@ def trails(kind):
     Also where a ring of light opens (`rings`, a number behind the place makes it larger or smaller), the ticks in which the lights
     burn (`burns`), until when the arm that was charged stays lit (`arm`), from when to when light runs up both arms and until
     when it stays (`arms`), the ticks in which the glow of Overdrive goes out (`fades`), and
-    from which tick on her hair glows (`kindles`). `blunt`: a limb strikes, not a blade. `apart`: metres between two blades that
+    from which tick on her hair glows (`kindles`). `by_turns`: each limb leaves one of the cuts, not all of them. `blunt`: a limb strikes, not a blade. `apart`: metres between two blades that
     strike together."""
     out = {}
     for name, m in MVS[kind].items():
@@ -322,7 +322,7 @@ def trails(kind):
         found, span = streaks(m)
         cuts = []
         thin = m.get("thin", 0)
-        for limb, (start, end, *stays) in itertools.product(m.get("strikes", (None,)), found):
+        for limb, (start, end, *stays) in (zip if m.get("by_turns") else itertools.product)(m.get("strikes", (None,)), found):
             rows = []
             for t in np.arange(start, end + 0.01, 0.2):
                 q = at(m, t)

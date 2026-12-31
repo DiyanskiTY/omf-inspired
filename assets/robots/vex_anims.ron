@@ -52,9 +52,12 @@ AnimSetDef(
         "v_phase":        (clip: "Vex_Dash", hit: Some(0.04), end: Some(0.5)),
         "v_stab":         (clip: "Vex_DoublePalm", hit: Some(0.27), end: Some(0.8)),
         "v_palm":         (clip: "Vex_Palm", hit: Some(0.12), end: Some(0.6)),
+        "v_inner":        (clip: "Vex_Palm", hit: Some(0.12), end: Some(0.6)),
         "v_blade":        (clip: "Sword_Dash", hit: Some(0.29), end: Some(0.9)),
+        "v_cross":        (clip: "Sword_Dash", hit: Some(0.29), end: Some(0.9)),
         "v_blade_air":    (clip: "Sword_Regular_A", hit: Some(0.25), end: Some(0.43)),
         "v_overdrive":    (clip: "Shield_Dash", hit: Some(0.2), end: Some(0.9)),
+        "v_jam":          (clip: "Shield_Dash", hit: Some(0.2), end: Some(0.9)),
         "v_od_finisher":  (clip: "MC_Roundhouse", start: 0.35, hit: Some(0.92), end: Some(1.7)),
     },
 )

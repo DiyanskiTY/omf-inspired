@@ -1183,6 +1183,9 @@ fn a_vex_bot_goes_from_her_dash_into_every_other_skill() {
                 FighterState::Free,
                 Meters::for_robot(&r),
             ));
+            // Or somebody is knocked out half way.
+            let mut health = app.world_mut().get_mut::<Health>(e).unwrap();
+            health.current = health.max;
         }
         app.world_mut().entity_mut(a).insert(Bot {
             mode: BotMode::Fight,
@@ -1204,7 +1207,7 @@ fn a_vex_bot_goes_from_her_dash_into_every_other_skill() {
             before = now;
         }
     }
-    for skill in ["v_stab", "v_palm", "v_blade", "v_overdrive"] {
+    for skill in ["v_stab", "v_inner", "v_cross", "v_jam"] {
         let (n, hits) = next.get(skill).copied().unwrap_or_default();
         assert!(n >= 5 && hits * 10 >= n * 9, "{skill}: {next:?}");
     }
@@ -2035,14 +2038,14 @@ fn ids(hits: &[HitLanded]) -> Vec<&str> {
     hits.iter().map(|h| h.move_id.as_str()).collect()
 }
 
-fn tank_durability() -> f32 {
+fn tank() -> ArchetypeStats {
     let rules = MatchRules::from_ron(RULES).unwrap();
-    let t = rules
-        .archetypes
-        .iter()
-        .find(|a| a.archetype == Archetype::Tank)
-        .unwrap();
-    (t.health + t.armor) as f32
+    let mut all = rules.archetypes.into_iter();
+    all.find(|a| a.archetype == Archetype::Tank).unwrap()
+}
+
+fn tank_durability() -> f32 {
+    (tank().health + tank().armor) as f32
 }
 
 #[test]
@@ -3353,7 +3356,7 @@ fn vex_route_e_ends_in_overdrive() {
     let rules = MatchRules::from_ron(RULES).unwrap();
     let hits = run_route_with(vex(), &[L, L, R, RS, F], 0);
     let got = ids(&hits);
-    assert_eq!(*got.last().unwrap(), "v_overdrive", "{got:?}");
+    assert_eq!(got[got.len() - 2..], ["v_jam", "v_jam"], "{got:?}");
     assert_eq!(
         hits.last().unwrap().combo_hits as usize,
         got.len(),
@@ -3652,9 +3655,9 @@ fn vex_dash_goes_into_every_skill_as_soon_as_into_a_strike() {
         );
         for (button, id) in [
             (Buttons::SKILL1, "v_stab"),
-            (Buttons::SKILL2, "v_palm"),
-            (Buttons::SKILL3, "v_blade"),
-            (Buttons::SKILL4, "v_overdrive"),
+            (Buttons::SKILL2, "v_inner"),
+            (Buttons::SKILL3, "v_cross"),
+            (Buttons::SKILL4, "v_jam"),
         ] {
             assert_eq!(
                 after_dash(button, wait),
@@ -3754,21 +3757,11 @@ fn the_overdrive_finisher_puts_the_glow_out() {
     assert_eq!((meters(&app, a).glow, meters(&app, a).overdrive), (0, 0));
 }
 
-/// No robot has one of these yet: a skill whose empowered version takes its
-/// place while she glows, as any skill can light it.
+/// The empowered version of a skill takes its place while she glows, as any
+/// skill can light it.
 #[test]
 fn a_glowing_skill_takes_the_place_of_the_normal_one() {
-    let mut r = (*vex()).clone();
-    let mut palm = r.moves[r.move_index("v_palm").unwrap()].clone();
-    palm.id = "v_palm_glowing".into();
-    palm.empowered = Empowered::Glowing;
-    r.moves.push(palm);
-    let mut blade = r.moves[r.move_index("v_blade").unwrap()].clone();
-    blade.id = "v_blade_glowing".into();
-    blade.empowered = Empowered::Glowing;
-    r.moves.push(blade);
-    r.validate().unwrap();
-    let r = Arc::new(r);
+    let r = vex();
     let mut app = app();
     let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, r.clone());
     let press = |app: &mut App, b: Buttons| {
@@ -3779,7 +3772,7 @@ fn a_glowing_skill_takes_the_place_of_the_normal_one() {
     };
     // Normal, empowered, normal: it uses the glow up, and its cooldown counts.
     assert_eq!(press(&mut app, Buttons::SKILL1), "v_phase");
-    assert_eq!(press(&mut app, Buttons::SKILL2), "v_palm_glowing");
+    assert_eq!(press(&mut app, Buttons::SKILL2), "v_inner");
     assert_eq!(meters(&app, a).glow, 0);
     assert_eq!(press(&mut app, Buttons::SKILL3), "v_blade");
     assert_eq!(press(&mut app, Buttons::SKILL2), "", "on cooldown");
@@ -3795,8 +3788,839 @@ fn a_glowing_skill_takes_the_place_of_the_normal_one() {
     m.cooldowns = [0; 4];
     m.glow = 0;
     m.overdrive = 300;
-    assert_eq!(press(&mut app, Buttons::SKILL2), "v_palm_glowing");
-    assert_eq!(press(&mut app, Buttons::SKILL3), "v_blade_glowing");
+    assert_eq!(press(&mut app, Buttons::SKILL2), "v_inner");
+    assert_eq!(press(&mut app, Buttons::SKILL3), "v_cross");
+    // F starts it and lights the glow; F again is the finisher all the same.
+    for (glow, first) in [(0, "v_overdrive"), (100, "v_jam")] {
+        let m = &mut app.world_mut().get_mut::<Meters>(a).unwrap();
+        (m.cooldowns, m.glow, m.overdrive) = ([0; 4], glow, 0);
+        assert_eq!(press(&mut app, Buttons::SKILL4), first);
+        assert!(meters(&app, a).overdrive > 0);
+        assert_eq!(press(&mut app, Buttons::SKILL4), "v_od_finisher");
+        assert_eq!((meters(&app, a).glow, meters(&app, a).overdrive), (0, 0));
+    }
+}
+
+#[test]
+fn a_glowing_f_jams_their_arms() {
+    let r = vex();
+    let of = |id: &str| r.moves[r.move_index(id).unwrap()].clone();
+    let (normal, jam) = (of("v_overdrive"), of("v_jam"));
+    let last = jam.finisher.unwrap();
+    // Not stronger than the normal one: other, and a longer Overdrive.
+    assert_eq!(jam.damage + last.damage, normal.damage);
+    let (mut app, a, d) = glowing_duel();
+    tap(&mut app, a, 0.0, Buttons::SKILL4);
+    assert_eq!(move_id(&app, a, &r), "v_jam");
+    let m = meters(&app, a);
+    assert_eq!((m.glow, m.overdrive), (0, jam.overdrive - 1));
+    assert!(m.overdrive > normal.overdrive && m.cooldowns[3] > 0);
+    // Two blows, and only the second one jams.
+    let mut hits = Vec::new();
+    while hits.len() < 2 {
+        assert_eq!(meters(&app, d).jammed, 0);
+        step(&mut app);
+        hits.extend(drain_hits(&mut app));
+    }
+    assert_eq!(meters(&app, d).jammed, jam.jams);
+    let shown: Vec<_> = hits.iter().map(|h| (h.damage, h.combo_hits)).collect();
+    assert_eq!(
+        shown,
+        [(dealt(jam.damage, 1), 1), (dealt(last.damage, 2), 2)]
+    );
+    until_free(&mut app, a);
+    assert!(drain_hits(&mut app).is_empty(), "two blows, not more");
+
+    // The normal one leaves their arms alone, and so does the finisher.
+    let (mut app, a, d) = armored_duel();
+    for id in ["v_overdrive", "v_od_finisher"] {
+        tap(&mut app, a, 0.0, Buttons::SKILL4);
+        assert_eq!(move_id(&app, a, &r), id);
+        until_free(&mut app, a);
+        assert_eq!(ids(&drain_hits(&mut app)), [id]);
+        assert_eq!(meters(&app, d).jammed, 0);
+    }
+}
+
+#[test]
+fn a_blocked_or_missed_glowing_f_jams_nobody() {
+    let (mut app, a, d) = glowing_duel();
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::GUARD);
+    run(&mut app, 2);
+    let before = bars(&app, d);
+    tap(&mut app, a, 0.0, Buttons::SKILL4);
+    let (mut blocked, mut open) = (0, 0);
+    while move_id(&app, a, &vex()) == "v_jam" {
+        step(&mut app);
+        blocked += drain_hits(&mut app).iter().filter(|h| h.blocked).count();
+        open += u32::from(blocked == 2 && state(&app, d) == FighterState::Guard);
+    }
+    assert_eq!(
+        (blocked, bars(&app, d), meters(&app, d).jammed),
+        (2, before, 0)
+    );
+    // The guard can strike first. She has her Overdrive all the same.
+    assert!(open >= 4, "{open} ticks");
+    assert!(meters(&app, a).overdrive > 500);
+
+    // Away in time before the second blow.
+    let (mut app, a, d) = glowing_duel();
+    tap(&mut app, a, 0.0, Buttons::SKILL4);
+    while drain_hits(&mut app).is_empty() {
+        step(&mut app);
+    }
+    app.world_mut().get_mut::<Body>(d).unwrap().position = Vec3::splat(9.0) * Vec3::new(1., 0., 1.);
+    until_free(&mut app, a);
+    assert!(drain_hits(&mut app).is_empty());
+    assert_eq!(meters(&app, d).jammed, 0);
+}
+
+#[test]
+fn a_glowing_f_goes_through_a_strike() {
+    // Super armour through both blows, like the normal one.
+    let (mut app, a, d) = glowing_duel();
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::LIGHT);
+    run(&mut app, 3);
+    tap(&mut app, a, 0.0, Buttons::SKILL4);
+    let mut by_her = 0;
+    let mut by_them = 0;
+    while move_id(&app, a, &vex()) == "v_jam" {
+        step(&mut app);
+        for h in drain_hits(&mut app) {
+            by_her += u32::from(h.move_id == "v_jam");
+            by_them += u32::from(h.move_id != "v_jam");
+        }
+    }
+    assert_eq!((by_her, by_them), (2, 1));
+}
+
+/// What comes of pressing this for some ticks: the moves that start.
+fn started(app: &mut App, e: Entity, r: &RobotDef, buttons: Buttons, ticks: u32) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    for t in 0..ticks {
+        // Held, and let go for one tick in every thirty.
+        let b = if t % 30 == 29 { Buttons::NONE } else { buttons };
+        input(app, e, Vec2::ZERO, 0.0, b);
+        step(app);
+        let now = move_id(app, e, r);
+        if !now.is_empty() && ids.last() != Some(&now) {
+            ids.push(now);
+        }
+    }
+    input(app, e, Vec2::ZERO, 0.0, Buttons::NONE);
+    ids
+}
+
+#[test]
+fn jammed_arms_use_no_skills_for_three_seconds() {
+    // Hit by her, and then she stands still. The time starts when they can act.
+    let jams = vex().moves[vex().move_index("v_jam").unwrap()].jams as u32;
+    assert_eq!(jams, 180);
+    let (mut app, a, d) = glowing_duel();
+    tap(&mut app, a, 0.0, Buttons::SKILL4);
+    for _ in 0..40 {
+        if meters(&app, d).jammed == 0 {
+            step(&mut app);
+        }
+    }
+    assert_eq!(meters(&app, d).jammed as u32, jams);
+    while state(&app, d) != FighterState::Free {
+        assert_eq!(meters(&app, d).jammed as u32, jams);
+        step(&mut app);
+    }
+    let mut waited = 0u32;
+    while move_id(&app, d, &robot()).is_empty() {
+        assert_eq!(state(&app, d), FighterState::Free);
+        tap(&mut app, d, PI, Buttons::SKILL2);
+        waited += 1;
+        if move_id(&app, d, &robot()).is_empty() {
+            step(&mut app); // lets go of the key
+            waited += 1;
+        }
+        assert!(waited < 400);
+    }
+    assert!(waited.abs_diff(jams) <= 2, "{waited} ticks");
+}
+
+/// No key of either fighter, tapped or held, on the ground or in the air,
+/// glowing or in Overdrive.
+#[test]
+fn jammed_arms_use_no_skill_of_any_kind() {
+    let keys = [
+        Buttons::SKILL1,
+        Buttons::SKILL2,
+        Buttons::SKILL3,
+        Buttons::SKILL4,
+    ];
+    for r in [robot(), vex()] {
+        for (key, jump, glow, overdrive) in keys.iter().flat_map(|k| {
+            [(0, 0), (200, 0), (0, 300)]
+                .into_iter()
+                .flat_map(move |(g, o)| [(*k, false, g, o), (*k, true, g, o)])
+        }) {
+            for (jammed, works) in [(100, false), (0, true)] {
+                let mut app = app();
+                let e = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, r.clone());
+                let mut m = app.world_mut().get_mut::<Meters>(e).unwrap();
+                (m.jammed, m.glow, m.overdrive) = (jammed, glow, overdrive);
+                if jump {
+                    tap(&mut app, e, 0.0, Buttons::JUMP);
+                    run(&mut app, 4);
+                }
+                let got = started(&mut app, e, &r, key, 25);
+                assert_eq!(!got.is_empty(), works, "{} {key:?} {jump} {got:?}", r.id);
+            }
+        }
+    }
+}
+
+#[test]
+fn jammed_arms_strike_guard_dodge_jump_and_break_out_as_always() {
+    let goes = |jammed: u16, press: &[(u32, Buttons)]| {
+        let mut app = app();
+        let e = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+        app.world_mut().get_mut::<Meters>(e).unwrap().jammed = jammed;
+        let mut way = Vec::new();
+        for t in 0..90 {
+            let b = press.iter().rev().find(|(from, _)| *from <= t);
+            let b = b.map_or(Buttons::NONE, |(_, b)| *b);
+            input(&mut app, e, Vec2::ZERO, 0.0, b);
+            step(&mut app);
+            way.push((body(&app, e).position, state(&app, e)));
+        }
+        way
+    };
+    use Buttons as B;
+    for press in [
+        &[(0, B::LIGHT), (2, B::NONE), (12, B::LIGHT)][..],
+        &[(0, B::HEAVY), (2, B::NONE)],
+        &[(0, B::HEAVY)],
+        &[(0, B::GUARD)],
+        &[(0, B::DODGE), (2, B::NONE)],
+        &[(0, B::JUMP), (2, B::NONE), (8, B::LIGHT)],
+    ] {
+        assert_eq!(goes(200, press), goes(0, press), "{press:?}");
+    }
+    // Breaking out of a combo.
+    let (mut app, _, d) = glowing_duel();
+    let mut m = app.world_mut().get_mut::<Meters>(d).unwrap();
+    (m.jammed, m.stamina) = (200, 100.0);
+    *app.world_mut().get_mut::<ComboTaken>(d).unwrap() = ComboTaken {
+        hits: 3,
+        ..default()
+    };
+    *app.world_mut().get_mut::<FighterState>(d).unwrap() = FighterState::HitStun { remaining: 30 };
+    tap(&mut app, d, PI, Buttons::GUARD);
+    step(&mut app);
+    assert!(meters(&app, d).stamina < 60.0, "{:?}", state(&app, d));
+}
+
+#[test]
+fn jammed_arms_are_as_good_as_new_after_a_knockout() {
+    let (mut app, a, d) = glowing_duel();
+    app.world_mut().get_mut::<Health>(d).unwrap().current = 20;
+    let mut m = app.world_mut().get_mut::<Meters>(d).unwrap();
+    (m.armor, m.jammed) = (0.0, 90);
+    tap(&mut app, a, 0.0, Buttons::SKILL4);
+    run(&mut app, 30);
+    assert!(matches!(state(&app, d), FighterState::KnockedOut { .. }));
+    assert_eq!(meters(&app, d).jammed, 0);
+}
+
+/// Vex in Overdrive, somebody in front of her, and more of them at these
+/// places: `(team, metres ahead, metres to the side)`.
+fn with_a_crowd(at: &[(u8, f32, f32)]) -> (App, Entity, Entity, Vec<Entity>) {
+    let (mut app, a, d) = armored_duel();
+    app.world_mut().get_mut::<Meters>(a).unwrap().overdrive = 300;
+    let crowd = at.iter().enumerate().map(|(i, (team, ahead, side))| {
+        let at = Vec3::new(*side, 0.0, *ahead);
+        let e = spawn(&mut app, i as u8 + 2, *team, at, PI);
+        input(&mut app, e, Vec2::ZERO, PI, Buttons::NONE);
+        e
+    });
+    let crowd = crowd.collect();
+    (app, a, d, crowd)
+}
+
+/// F again, until everybody lies or stands: all hits.
+fn throw(app: &mut App, a: Entity) -> Vec<HitLanded> {
+    tap(app, a, 0.0, Buttons::SKILL4);
+    assert_eq!(move_id(app, a, &vex()), "v_od_finisher");
+    let mut hits = Vec::new();
+    for _ in 0..80 {
+        step(app);
+        hits.extend(drain_hits(app));
+    }
+    hits
+}
+
+#[test]
+fn the_finisher_throws_them_far_and_their_body_knocks_down_their_team() {
+    let r = vex();
+    let kick = &r.moves[r.move_index("v_od_finisher").unwrap()];
+    let body_hit = kick.hurls.unwrap();
+    // Two of them in a row behind, one well to the side, one of hers in between.
+    let at = [(1, 4.0, 0.2), (1, 6.0, -0.2), (1, 5.0, 4.0), (0, 5.0, 0.0)];
+    let (mut app, a, d, crowd) = with_a_crowd(&at);
+    let from = body(&app, d).position;
+    let full: Vec<_> = crowd.iter().map(|e| bars(&app, *e)).collect();
+    let hits = throw(&mut app, a);
+    // The kick does as much as before, and each of them is hit once, by her.
+    let who: Vec<_> = hits.iter().map(|h| (h.defender.0, h.damage)).collect();
+    let small = dealt(body_hit.damage, 1);
+    assert_eq!(who, [(1, dealt(kick.damage, 1)), (2, small), (3, small)]);
+    assert!(hits.iter().all(|h| h.attacker.0 == 0 && !h.blocked));
+    let bodies: Vec<_> = hits.iter().map(|h| h.body.map(|s| s.0)).collect();
+    assert_eq!(bodies, [None, Some(1), Some(1)]);
+    assert!(small < dealt(kick.damage, 1) / 2);
+    for (e, was) in crowd.iter().zip(full).skip(2) {
+        assert_eq!(bars(&app, *e), was);
+        assert_eq!(state(&app, *e), FighterState::Free);
+    }
+    assert!(crowd[..2].iter().all(|e| state(&app, *e).is_reeling()));
+    // Alone they fly further than the 4 m of before.
+    let (mut app, a, d, _) = with_a_crowd(&[]);
+    assert_eq!(throw(&mut app, a).len(), 1);
+    let far = body(&app, d).position.distance(from);
+    assert!((6.0..9.0).contains(&far), "{far} m");
+}
+
+#[test]
+fn nobody_takes_both_the_kick_and_a_body() {
+    let r = vex();
+    let kick = &r.moves[r.move_index("v_od_finisher").unwrap()];
+    // Side by side, a step apart, and one right behind the other.
+    for at in [(1, 1.4, 1.25), (1, 1.6, -1.3), (1, 2.65, 0.0)] {
+        let (mut app, a, _, _) = with_a_crowd(&[at]);
+        let hits = throw(&mut app, a);
+        let mut who: Vec<_> = hits.iter().map(|h| h.defender.0).collect();
+        who.sort();
+        assert_eq!(who, [1, 2], "{at:?}");
+        assert_eq!(hits[0].damage, dealt(kick.damage, 1));
+    }
+    // Three close together: the body reaches the last one before the kick does.
+    let (mut app, a, _, _) = with_a_crowd(&[(1, 2.8, 1.0), (1, 2.5, 0.3)]);
+    let mut who: Vec<_> = throw(&mut app, a).iter().map(|h| h.defender.0).collect();
+    who.sort();
+    assert_eq!(who, [1, 2, 3]);
+    // Nor do two of them hit each other when she leaves the kick with a dodge.
+    let (mut app, a, _, _) = with_a_crowd(&[(1, 2.4, 0.0)]);
+    tap(&mut app, a, 0.0, Buttons::SKILL4);
+    let mut hits = Vec::new();
+    for _ in 0..80 {
+        input(&mut app, a, Vec2::NEG_Y, 0.0, Buttons::NONE);
+        if hits.len() == 2 {
+            input(&mut app, a, Vec2::NEG_Y, 0.0, Buttons::DODGE);
+        }
+        step(&mut app);
+        hits.extend(drain_hits(&mut app));
+    }
+    assert_eq!(hits.len(), 2);
+    // Whoever blocks the kick right beside them has no body to block too.
+    let (mut app, a, _, crowd) = with_a_crowd(&[(1, 1.4, 1.0)]);
+    input(&mut app, crowd[0], Vec2::ZERO, PI, Buttons::GUARD);
+    let hits = throw(&mut app, a);
+    let who: Vec<_> = hits.iter().map(|h| (h.defender.0, h.blocked)).collect();
+    assert_eq!(who, [(1, false), (2, true)]);
+}
+
+#[test]
+fn a_flying_body_takes_nothing_from_her() {
+    // The kick is over when the body hits: she doesn't freeze again, the one
+    // she kicked stays the one she hit last, and a counter hit that she earned
+    // in the meantime is still hers.
+    let (mut app, a, _, _) = with_a_crowd(&[(1, 5.0, 0.0)]);
+    tap(&mut app, a, 0.0, Buttons::SKILL4);
+    while drain_hits(&mut app).is_empty() {
+        step(&mut app);
+    }
+    run(&mut app, 8);
+    let tempo = |app: &App| *app.world().get::<Tempo>(a).unwrap();
+    assert_eq!(tempo(&app).hitstop, 0);
+    app.world_mut().get_mut::<Tempo>(a).unwrap().counter_window = 60;
+    let hit = loop {
+        step(&mut app);
+        assert!(tempo(&app).counter_window > 0);
+        if let Some(h) = drain_hits(&mut app).pop() {
+            break h;
+        }
+    };
+    assert_eq!((hit.defender.0, hit.counter), (2, false));
+    assert_eq!(tempo(&app).hitstop, 0);
+    let last = app.world().get::<LastHit>(a).unwrap().0;
+    assert_eq!(last.unwrap().0, PlayerSlot(1));
+}
+
+#[test]
+fn a_flying_body_can_be_blocked_and_dodged() {
+    // Guarding towards it.
+    let (mut app, a, _, crowd) = with_a_crowd(&[(1, 5.0, 0.0)]);
+    input(&mut app, crowd[0], Vec2::ZERO, PI, Buttons::GUARD);
+    let before = bars(&app, crowd[0]);
+    let hits = throw(&mut app, a);
+    assert_eq!(hits.len(), 2);
+    assert!(hits[1].blocked && hits[1].damage == 0);
+    assert_eq!(bars(&app, crowd[0]), before);
+    // Dodging through it, at the last moment: a perfect dodge.
+    let (mut app, a, d, crowd) = with_a_crowd(&[(1, 5.0, 0.0)]);
+    notes(&mut app);
+    let mut hits = 0;
+    tap(&mut app, a, 0.0, Buttons::SKILL4);
+    for _ in 0..80 {
+        let close = body(&app, crowd[0]).position.z - body(&app, d).position.z;
+        if close < 2.0 && state(&app, crowd[0]) == FighterState::Free {
+            input(&mut app, crowd[0], Vec2::X, PI, Buttons::DODGE);
+        }
+        step(&mut app);
+        let landed = drain_hits(&mut app);
+        hits += landed.iter().filter(|h| h.defender.0 == 2).count();
+    }
+    assert_eq!(hits, 0);
+    let perfect: Vec<_> = notes(&mut app).iter().map(|n| (n.slot.0, n.kind)).collect();
+    assert_eq!(perfect, [(2, NoteKind::PerfectDodge)]);
+}
+
+#[test]
+fn a_body_is_dangerous_only_while_it_flies_from_that_kick() {
+    // Somebody else walks into them as they lie there.
+    let (mut app, a, d, crowd) = with_a_crowd(&[(1, 12.0, 0.0)]);
+    tap(&mut app, a, 0.0, Buttons::SKILL4);
+    while !matches!(state(&app, d), FighterState::Knockdown { .. }) {
+        step(&mut app);
+    }
+    assert_eq!(drain_hits(&mut app).len(), 1);
+    assert_eq!(app.world().get::<ComboTaken>(d).unwrap().hurled, None);
+    let at = body(&app, d).position;
+    app.world_mut().get_mut::<Body>(crowd[0]).unwrap().position = at + Vec3::Z * 0.3;
+    run(&mut app, 30);
+    assert!(drain_hits(&mut app).is_empty());
+
+    // Rolling off just before the floor ends it too, and so does a guard.
+    let (mut app, a, d, crowd) = with_a_crowd(&[(1, 5.0, 0.0)]);
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::GUARD);
+    run(&mut app, 2);
+    let hits = throw(&mut app, a);
+    assert!(hits.len() == 1 && hits[0].blocked);
+    assert_eq!(state(&app, crowd[0]), FighterState::Free);
+
+    // Breaking out in the air ends the flight as well.
+    let (mut app, a, d, crowd) = with_a_crowd(&[(1, 5.0, 0.0)]);
+    let v = vex();
+    tap(&mut app, a, 0.0, Buttons::SKILL4);
+    while drain_hits(&mut app).is_empty() {
+        app.world_mut().get_mut::<ComboTaken>(d).unwrap().hits = 3;
+        step(&mut app);
+    }
+    app.world_mut().get_mut::<ComboTaken>(d).unwrap().hits = 3;
+    assert!(state(&app, d).is_reeling() && move_id(&app, a, &v) == "v_od_finisher");
+    while app.world().get::<Tempo>(d).unwrap().hitstop > 0 {
+        step(&mut app);
+    }
+    tap(&mut app, d, PI, Buttons::GUARD);
+    assert!(matches!(state(&app, d), FighterState::Burst { .. }));
+    let at = body(&app, d);
+    assert!(!at.grounded);
+    app.world_mut().get_mut::<Body>(crowd[0]).unwrap().position = at.position + Vec3::Z * 0.6;
+    run(&mut app, 10);
+    assert!(drain_hits(&mut app).is_empty());
+
+    // Thrown by anything else a body does nothing, however fast it flies.
+    let (mut app, _, d, crowd) = with_a_crowd(&[(1, 4.0, 0.0)]);
+    let mut b = app.world_mut().get_mut::<Body>(d).unwrap();
+    (b.velocity, b.grounded) = (Vec3::new(0.0, 5.0, 15.0), false);
+    *app.world_mut().get_mut::<FighterState>(d).unwrap() = FighterState::Launched {
+        full: true,
+        floaty: false,
+    };
+    let mut closest = 9.0_f32;
+    for _ in 0..40 {
+        step(&mut app);
+        let gap = body(&app, d).position - body(&app, crowd[0]).position;
+        closest = closest.min(gap.xz().length());
+    }
+    assert!(closest < 1.25, "they touch: {closest} m");
+    assert!(drain_hits(&mut app).is_empty());
+    assert_eq!(state(&app, crowd[0]), FighterState::Free);
+}
+
+#[test]
+fn the_body_of_somebody_knocked_out_knocks_their_team_down_too() {
+    let (mut app, a, d, crowd) = with_a_crowd(&[(1, 3.6, 0.0)]);
+    app.world_mut().get_mut::<Health>(d).unwrap().current = 20;
+    app.world_mut().get_mut::<Meters>(d).unwrap().armor = 0.0;
+    let hits = throw(&mut app, a);
+    assert!(hits[0].knocked_out);
+    assert_eq!(hits.len(), 2);
+    assert!(state(&app, crowd[0]).is_reeling());
+}
+
+#[test]
+fn a_skill_that_cannot_come_holds_no_strike_up() {
+    // L, L and a skill, all at once: jammed, the elbow comes and nothing more.
+    let (mut app, a, _) = glowing_duel();
+    app.world_mut().get_mut::<Meters>(a).unwrap().jammed = 200;
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 8);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    tap(&mut app, a, 0.0, Buttons::SKILL3);
+    run(&mut app, 40);
+    assert_eq!(ids(&drain_hits(&mut app)), ["v_jab", "v_elbow"]);
+}
+
+/// Vex and a Striker with all his armor in front of her.
+fn armored_duel() -> (App, Entity, Entity) {
+    let mut app = app();
+    let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, vex());
+    let d = spawn_robot(&mut app, 1, 1, Vec3::Z * 1.4, PI, robot());
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::NONE);
+    (app, a, d)
+}
+
+/// The same, and her hair glows.
+fn glowing_duel() -> (App, Entity, Entity) {
+    let (mut app, a, d) = armored_duel();
+    app.world_mut().get_mut::<Meters>(a).unwrap().glow = 200;
+    (app, a, d)
+}
+
+/// What is left of somebody: health, armor.
+fn bars(app: &App, e: Entity) -> (i32, i32) {
+    (health(app, e), meters(app, e).armor.round() as i32)
+}
+
+#[test]
+fn a_glowing_e_takes_health_and_armor_alike() {
+    let inner = vex().moves[vex().move_index("v_inner").unwrap()].clone();
+    let last = inner.finisher.unwrap().damage;
+    // (armor they have left, what the two blows take of it)
+    let (one, two) = (dealt(inner.damage, 1), dealt(last, 2));
+    for (left, soaked) in [
+        (robot().max_armor, [one, two]),
+        (one + 10, [one, 10]),
+        (0, [0, 0]),
+    ] {
+        let (mut app, a, d) = glowing_duel();
+        app.world_mut().get_mut::<Meters>(d).unwrap().armor = left as f32;
+        let before = bars(&app, d);
+        tap(&mut app, a, 0.0, Buttons::SKILL2);
+        assert_eq!(move_id(&app, a, &vex()), "v_inner");
+        run(&mut app, 25);
+        let hits = drain_hits(&mut app);
+        // All of it goes to the health, whatever armor there is, and the
+        // numbers on the screen count both bars.
+        let shown: Vec<_> = hits.iter().map(|h| (h.damage, h.combo_hits)).collect();
+        assert_eq!(shown, [(one + soaked[0], 1), (two + soaked[1], 2)]);
+        assert_eq!(hits[1].combo_damage, one + two + soaked[0] + soaked[1]);
+        // Only the last blow bursts out of their back.
+        assert_eq!([hits[0].inside, hits[1].inside], [false, true]);
+        let after = bars(&app, d);
+        assert_eq!(before.0 - after.0, one + two, "health, armor {left}");
+        assert_eq!(before.1 - after.1, soaked[0] + soaked[1], "armor {left}");
+    }
+    // The normal one stops at the armor.
+    let (mut app, a, d) = armored_duel();
+    let before = bars(&app, d);
+    tap(&mut app, a, 0.0, Buttons::SKILL2);
+    run(&mut app, 25);
+    let hits = drain_hits(&mut app);
+    assert_eq!(ids(&hits), ["v_palm"]);
+    assert!(!hits[0].inside);
+    let after = bars(&app, d);
+    assert!(after.0 == before.0 && after.1 < before.1, "{after:?}");
+}
+
+#[test]
+fn a_glowing_e_knocks_out_through_armor() {
+    let (mut app, a, d) = glowing_duel();
+    app.world_mut().get_mut::<Health>(d).unwrap().current = 40;
+    tap(&mut app, a, 0.0, Buttons::SKILL2);
+    run(&mut app, 12);
+    assert!(matches!(state(&app, d), FighterState::KnockedOut { .. }));
+    assert!(bars(&app, d).1 > 500, "{:?}", bars(&app, d));
+}
+
+#[test]
+fn a_glowing_e_goes_through_super_armor_and_not_through_a_guard() {
+    // The Striker dummy starts its armoured power attack.
+    let (mut app, a, d) = glowing_duel();
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::HEAVY);
+    run(&mut app, robot().charge_ticks as u32 + 2);
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::NONE);
+    tap(&mut app, a, 0.0, Buttons::SKILL2);
+    run(&mut app, 20);
+    let hits = drain_hits(&mut app);
+    assert_eq!(ids(&hits), ["v_inner", "v_inner"]);
+    assert!(hits.iter().all(|h| !h.armored));
+
+    // Somebody who guards loses nothing, and is ready before she is.
+    let (mut app, a, d) = glowing_duel();
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::GUARD);
+    run(&mut app, 2);
+    let before = bars(&app, d);
+    tap(&mut app, a, 0.0, Buttons::SKILL2);
+    let (mut blocked, mut open) = (0, 0);
+    while move_id(&app, a, &vex()) == "v_inner" {
+        // Neither a strike nor a skill gets her out of it.
+        tap(&mut app, a, 0.0, Buttons::LIGHT | Buttons::SKILL3);
+        let hits = drain_hits(&mut app);
+        assert!(hits.iter().all(|h| !h.inside), "nothing gets inside");
+        blocked += hits.iter().filter(|h| h.blocked).count();
+        open += u32::from(blocked == 2 && state(&app, d) == FighterState::Guard);
+    }
+    assert_eq!((blocked, bars(&app, d)), (2, before));
+    // About as long as after the normal one.
+    assert!((4..12).contains(&open), "{open} ticks");
+}
+
+#[test]
+fn a_glowing_r_cuts_there_and_back_and_slows_their_legs() {
+    let cross = vex().moves[vex().move_index("v_cross").unwrap()].clone();
+    let back = cross.finisher.unwrap();
+    let (mut app, a, d) = glowing_duel();
+    tap(&mut app, a, 0.0, Buttons::SKILL3);
+    assert_eq!(
+        (move_id(&app, a, &vex()).as_str(), meters(&app, a).glow),
+        ("v_cross", 0)
+    );
+    let mut hits = Vec::new();
+    while hits.is_empty() {
+        step(&mut app);
+        hits.extend(drain_hits(&mut app));
+    }
+    // The first cut goes through the chest and leaves the legs alone.
+    assert!(hits[0].position.y > 1.1, "{}", hits[0].position);
+    assert_eq!(meters(&app, d).slowed, 0);
+    while hits.len() < 2 {
+        step(&mut app);
+        hits.extend(drain_hits(&mut app));
+    }
+    assert!(hits[1].position.y < 0.8, "{}", hits[1].position);
+    assert_eq!(meters(&app, d).slowed, cross.slows);
+    let shown: Vec<_> = hits.iter().map(|h| (h.damage, h.combo_hits)).collect();
+    assert_eq!(
+        shown,
+        [(dealt(cross.damage, 1), 1), (dealt(back.damage, 2), 2)]
+    );
+    until_free(&mut app, a);
+    assert!(drain_hits(&mut app).is_empty(), "two cuts, not more");
+
+    // Neither the normal one has it nor the one in the air, glowing or not.
+    let (mut app, a, d) = armored_duel();
+    tap(&mut app, a, 0.0, Buttons::SKILL3);
+    run(&mut app, 20);
+    assert_eq!(ids(&drain_hits(&mut app)), ["v_blade"]);
+    assert_eq!(meters(&app, d).slowed, 0);
+    let (mut app, a, d) = glowing_duel();
+    tap(&mut app, a, 0.0, Buttons::JUMP);
+    run(&mut app, 6);
+    tap(&mut app, a, 0.0, Buttons::SKILL3);
+    run(&mut app, 20);
+    assert_eq!(ids(&drain_hits(&mut app)), ["v_blade_air"]);
+    assert_eq!(meters(&app, d).slowed, 0);
+}
+
+#[test]
+fn a_blocked_or_missed_second_cut_slows_nobody() {
+    let (mut app, a, d) = glowing_duel();
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::GUARD);
+    run(&mut app, 2);
+    let before = bars(&app, d);
+    tap(&mut app, a, 0.0, Buttons::SKILL3);
+    let (mut blocked, mut open) = (0, 0);
+    while move_id(&app, a, &vex()) == "v_cross" {
+        // Neither a strike nor a skill gets her out of it.
+        tap(&mut app, a, 0.0, Buttons::LIGHT | Buttons::SKILL2);
+        blocked += drain_hits(&mut app).iter().filter(|h| h.blocked).count();
+        open += u32::from(blocked == 2 && state(&app, d) == FighterState::Guard);
+    }
+    assert_eq!(
+        (blocked, bars(&app, d), meters(&app, d).slowed),
+        (2, before, 0)
+    );
+    // The guard has the first strike, by more than the quickest one takes.
+    assert!((10..20).contains(&open), "{open} ticks");
+
+    // Over the low one: whoever is in the air above it is not hit.
+    let (mut app, a, d) = glowing_duel();
+    tap(&mut app, a, 0.0, Buttons::SKILL3);
+    let cross = &vex().moves[vex().move_index("v_cross").unwrap()];
+    while !state(&app, a)
+        .current_move(&vex())
+        .is_some_and(|(m, f)| m.is_last_hit(f + 1))
+    {
+        let mut b = app.world_mut().get_mut::<Body>(d).unwrap();
+        (b.position, b.grounded) = (Vec3::new(9.0, 0.0, 9.0), true);
+        step(&mut app);
+    }
+    drain_hits(&mut app);
+    let at = body(&app, a).position + Vec3::new(0.0, 2.4, 1.3);
+    for _ in 0..cross.active / 2 {
+        let mut b = app.world_mut().get_mut::<Body>(d).unwrap();
+        (b.position, b.velocity, b.grounded) = (at, Vec3::ZERO, false);
+        step(&mut app);
+    }
+    assert!(drain_hits(&mut app).is_empty());
+}
+
+/// The second cut is at the height of the knees, so the first one brings
+/// somebody in the air down to it, but not onto the floor.
+#[test]
+fn the_first_cut_pulls_somebody_in_the_air_down_into_the_second() {
+    for height in [0.1, 0.4, 0.8, 1.2, 1.6] {
+        for floaty in [true, false] {
+            let (mut app, a, d) = glowing_duel();
+            tap(&mut app, a, 0.0, Buttons::SKILL3);
+            let mut hits = Vec::new();
+            while hits.is_empty() {
+                // Held there until the first cut comes.
+                let mut b = app.world_mut().get_mut::<Body>(d).unwrap();
+                (b.position.y, b.velocity, b.grounded) = (height, Vec3::ZERO, false);
+                let mut now = app.world_mut().get_mut::<FighterState>(d).unwrap();
+                *now = FighterState::Launched {
+                    full: false,
+                    floaty,
+                };
+                step(&mut app);
+                hits.extend(drain_hits(&mut app));
+            }
+            let mut at = f32::NAN;
+            while hits.len() < 2 && state(&app, a) != FighterState::Free {
+                at = body(&app, d).position.y;
+                step(&mut app);
+                hits.extend(drain_hits(&mut app));
+            }
+            let seen = format!("from {height} m, floaty {floaty}: at {at} m, {hits:?}");
+            assert_eq!(hits.len(), 2, "{seen}");
+            assert_eq!(hits[1].combo_hits, hits[0].combo_hits + 1, "{seen}");
+            assert!(at < 0.9, "{seen}");
+            // And that one throws them up again, for the rest of the combo.
+            assert!(body(&app, d).velocity.y > 2.0, "{seen}");
+        }
+    }
+}
+
+/// Metres somebody gets in each of the next ticks, pushing `way`.
+fn paces(app: &mut App, e: Entity, way: Vec2, buttons: Buttons, ticks: u32) -> Vec<f32> {
+    (0..ticks)
+        .map(|_| {
+            let from = body(app, e).position;
+            input(app, e, way, 0.0, buttons);
+            step(app);
+            (body(app, e).position - from).xz().length()
+        })
+        .collect()
+}
+
+#[test]
+fn slowed_legs_walk_slower_for_two_seconds() {
+    let slows = vex().moves[vex().move_index("v_cross").unwrap()].slows as u32;
+    assert_eq!(slows, 120);
+    // Cut, and then she stands still. The time starts when they can walk.
+    let (mut app, a, d) = glowing_duel();
+    tap(&mut app, a, 0.0, Buttons::SKILL3);
+    while meters(&app, d).slowed == 0 {
+        step(&mut app);
+    }
+    while state(&app, d) != FighterState::Free {
+        assert_eq!(meters(&app, d).slowed as u32, slows);
+        step(&mut app);
+    }
+    let all = robot().walk_speed / 60.0;
+    let walked = paces(&mut app, d, Vec2::X, Buttons::NONE, slows + 20);
+    let slow = walked.iter().take_while(|m| **m < 0.99 * all).count() as u32;
+    assert!(slow.abs_diff(slows) <= 1, "{slow} ticks");
+    for m in &walked[1..slow as usize] {
+        assert!((m - rules().slowed_walk * all).abs() < 1e-3, "{m}");
+    }
+    assert!(
+        walked[slow as usize..]
+            .iter()
+            .all(|m| (m - all).abs() < 1e-3)
+    );
+}
+
+#[test]
+fn slowed_legs_dodge_jump_guard_and_strike_as_always() {
+    let moves = |slowed: u16, buttons: Buttons| {
+        let mut app = app();
+        let e = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
+        app.world_mut().get_mut::<Meters>(e).unwrap().slowed = slowed;
+        let mut way = Vec::new();
+        for t in 0..30 {
+            input(
+                &mut app,
+                e,
+                Vec2::ZERO,
+                0.0,
+                if t < 2 { buttons } else { Buttons::NONE },
+            );
+            step(&mut app);
+            way.push((body(&app, e).position, state(&app, e)));
+        }
+        way
+    };
+    for b in [
+        Buttons::DODGE,
+        Buttons::JUMP,
+        Buttons::GUARD,
+        Buttons::LIGHT,
+        Buttons::SKILL2,
+    ] {
+        assert_eq!(moves(100, b), moves(0, b), "{b:?}");
+    }
+}
+
+#[test]
+fn slowed_legs_are_as_good_as_new_after_a_knockout() {
+    let (mut app, a, d) = glowing_duel();
+    app.world_mut().get_mut::<Health>(d).unwrap().current = 20;
+    app.world_mut().get_mut::<Meters>(d).unwrap().armor = 0.0;
+    app.world_mut().get_mut::<Meters>(d).unwrap().slowed = 90;
+    tap(&mut app, a, 0.0, Buttons::SKILL3);
+    run(&mut app, 30);
+    assert!(matches!(state(&app, d), FighterState::KnockedOut { .. }));
+    assert_eq!(meters(&app, d).slowed, 0);
+    until_free(&mut app, d);
+    assert_eq!(meters(&app, d).slowed, 0);
+}
+
+#[test]
+fn vex_goes_into_a_glowing_r_and_on_from_it() {
+    let cross = ["v_cross", "v_cross"];
+    for reaction in [0, 2] {
+        // Out of the dash and out of the palm, and on into a string or a skill.
+        is_one_combo(
+            &[L, R, Q, RS, L, L, L, R],
+            reaction,
+            &[
+                &["v_jab", "v_body"],
+                &cross[..],
+                &["v_jab", "v_elbow", "v_kick", "v_heel"],
+            ]
+            .concat(),
+        );
+        is_one_combo(
+            &[L, R, Q, RS, E, L],
+            reaction,
+            &[&["v_jab", "v_body"], &cross[..], &["v_palm", "v_jab"]].concat(),
+        );
+        // Both cuts reach somebody her knee threw up.
+        is_one_combo(
+            &[E, L, L, R, RS],
+            reaction,
+            &[&["v_palm", "v_jab", "v_elbow", "v_knee"], &cross[..]].concat(),
+        );
+        is_one_combo(
+            &[E, L, L, R, RS, F],
+            reaction,
+            &[
+                &["v_palm", "v_jab", "v_elbow", "v_knee"],
+                &cross[..],
+                &["v_overdrive"],
+            ]
+            .concat(),
+        );
+    }
 }
 
 #[test]
@@ -3815,6 +4639,54 @@ fn an_empowered_move_needs_a_glow_and_a_normal_version() {
         r.moves[i].empowered = Empowered::Again;
     });
     assert!(e.contains("v_heavy"), "{e}");
+    let e = broken(&|r| {
+        let i = r.move_index("v_cross").unwrap();
+        let last = r.moves[i].finisher.as_mut().unwrap();
+        last.hitbox.as_mut().unwrap().radius = 0.0;
+    });
+    assert!(e.contains("v_cross"), "{e}");
+    let e = broken(&|r| {
+        let i = r.move_index("v_od_finisher").unwrap();
+        r.moves[i].hurls.as_mut().unwrap().radius = 0.0;
+    });
+    assert!(e.contains("hurls"), "{e}");
+}
+
+/// A last hit with a hitbox of its own reaches as far to the side as that one
+/// says, not as the hits before it.
+#[test]
+fn the_second_cut_is_as_wide_as_its_own_arc() {
+    let cuts_at_the_side = |arc: f32| {
+        let mut r = (*vex()).clone();
+        let i = r.move_index("v_cross").unwrap();
+        r.moves[i]
+            .finisher
+            .as_mut()
+            .unwrap()
+            .hitbox
+            .as_mut()
+            .unwrap()
+            .arc = arc;
+        let mut app = app();
+        let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, Arc::new(r));
+        let side = 60.0_f32.to_radians();
+        let at = Vec3::new(side.sin(), 0.0, side.cos()) * 1.5;
+        let d = spawn(&mut app, 1, 1, at, PI);
+        let mut m = app.world_mut().get_mut::<Meters>(a).unwrap();
+        (m.glow, m.lit_by) = (100, 1);
+        tap(&mut app, a, 0.0, Buttons::SKILL3);
+        let mut hits = 0;
+        for _ in 0..40 {
+            // She stays where she is, and so do they.
+            for (e, at) in [(a, Vec3::ZERO), (d, at)] {
+                app.world_mut().get_mut::<Body>(e).unwrap().position = at;
+            }
+            step(&mut app);
+            hits += drain_hits(&mut app).len();
+        }
+        hits
+    };
+    assert_eq!((cuts_at_the_side(40.0), cuts_at_the_side(0.0)), (2, 1));
 }
 
 /// Every hit of the route lands, and all of them in one combo.
@@ -3833,13 +4705,86 @@ fn is_one_combo(steps: &[(Buttons, u32)], reaction: u32, want: &[&str]) {
 fn vex_dash_carries_a_combo_into_her_skills() {
     for reaction in [0, 2] {
         is_one_combo(&[L, R, Q, Q], reaction, &["v_jab", "v_body", "v_stab"]);
-        is_one_combo(&[L, R, Q, E], reaction, &["v_jab", "v_body", "v_palm"]);
+        is_one_combo(
+            &[L, R, Q, E],
+            reaction,
+            &["v_jab", "v_body", "v_inner", "v_inner"],
+        );
         is_one_combo(
             &[L, R, Q, Q, L, L, R, RS],
             reaction,
             &[
                 "v_jab", "v_body", "v_stab", "v_jab", "v_elbow", "v_knee", "v_blade",
             ],
+        );
+    }
+}
+
+/// A skill pressed while a strike still waits goes first. Whoever wants both
+/// waits until the strike has begun: that timing is part of the game (#89).
+#[test]
+fn a_skill_goes_before_a_strike_that_still_waits() {
+    let route = |early: bool| {
+        let (mut app, a, _) = vex_duel();
+        let until = |app: &mut App, id: &str| {
+            for _ in 0..60 {
+                if move_id(app, a, &vex()) == id {
+                    return;
+                }
+                step(app);
+            }
+            panic!("no {id}");
+        };
+        tap(&mut app, a, 0.0, Buttons::LIGHT);
+        run(&mut app, 5);
+        tap(&mut app, a, 0.0, Buttons::LIGHT);
+        until(&mut app, "v_elbow");
+        tap(&mut app, a, 0.0, Buttons::HEAVY);
+        if !early {
+            until(&mut app, "v_knee");
+        }
+        tap(&mut app, a, 0.0, Buttons::SKILL3);
+        until(&mut app, "v_blade");
+        run(&mut app, 12);
+        let hits = drain_hits(&mut app);
+        ids(&hits).join(" ")
+    };
+    assert_eq!(route(true), "v_jab v_elbow v_blade");
+    assert_eq!(route(false), "v_jab v_elbow v_knee v_blade");
+}
+
+/// The skill that lights the glow goes into E, and E into her strings.
+#[test]
+fn vex_goes_into_a_glowing_e_and_on_from_it() {
+    let inner = ["v_inner", "v_inner"];
+    for reaction in [0, 2] {
+        is_one_combo(
+            &[L, R, Q, E, L, L, L, R],
+            reaction,
+            &[
+                &["v_jab", "v_body"],
+                &inner[..],
+                &["v_jab", "v_elbow", "v_kick", "v_heel"],
+            ]
+            .concat(),
+        );
+        is_one_combo(
+            &[RS, E, L],
+            reaction,
+            &[&["v_blade"], &inner[..], &["v_jab"]].concat(),
+        );
+        // Q again uses the glow up, the blade lights it once more. E catches
+        // them in the air.
+        is_one_combo(
+            &[L, R, Q, Q, L, L, R, RS, E],
+            reaction,
+            &[
+                &[
+                    "v_jab", "v_body", "v_stab", "v_jab", "v_elbow", "v_knee", "v_blade",
+                ],
+                &inner[..],
+            ]
+            .concat(),
         );
     }
 }
@@ -3909,12 +4854,19 @@ fn vex_presses(keys: &[Buttons], rhythm: Rhythm) -> Vec<HitLanded> {
 /// kick have to stun long enough even then, and not only for somebody who
 /// presses each button on the very tick (#87).
 #[test]
-fn vex_goes_on_with_a_whole_string_after_twin_blades() {
+fn vex_goes_on_with_a_whole_string_after_her_empowered_skills() {
     use Buttons as B;
-    let (l, h, q, blade) = (B::LIGHT, B::HEAVY, B::SKILL1, B::SKILL3);
+    let (l, h, q, e, blade) = (B::LIGHT, B::HEAVY, B::SKILL1, B::SKILL2, B::SKILL3);
     let after = [0, 3, 6, 8].map(Rhythm::After);
     let mash = [2, 3, 5, 7].map(Rhythm::Mash);
-    let routes: [(&[Buttons], &[&str]); 3] = [
+    let routes: [(&[Buttons], &[&str]); 8] = [
+        // Both fists of the glowing F count as one as well.
+        (
+            &[l, h, q, B::SKILL4, l, l, l, h],
+            &[
+                "v_jab", "v_body", "v_jam", "v_jam", "v_jab", "v_elbow", "v_kick", "v_heel",
+            ],
+        ),
         (
             &[l, h, q, q, l, l, l, h],
             &[
@@ -3930,6 +4882,32 @@ fn vex_goes_on_with_a_whole_string_after_twin_blades() {
         (
             &[l, h, q, l, l, l, h],
             &["v_jab", "v_body", "v_jab", "v_elbow", "v_kick", "v_heel"],
+        ),
+        // Both hits of the glowing E count as one for the stun after it.
+        (
+            &[l, h, q, e, l, l, l, h],
+            &[
+                "v_jab", "v_body", "v_inner", "v_inner", "v_jab", "v_elbow", "v_kick", "v_heel",
+            ],
+        ),
+        (
+            &[l, h, q, e, l, l, h, blade],
+            &[
+                "v_jab", "v_body", "v_inner", "v_inner", "v_jab", "v_elbow", "v_knee", "v_blade",
+            ],
+        ),
+        // The same for both cuts of the glowing R.
+        (
+            &[l, h, q, blade, l, l, l, h],
+            &[
+                "v_jab", "v_body", "v_cross", "v_cross", "v_jab", "v_elbow", "v_kick", "v_heel",
+            ],
+        ),
+        (
+            &[l, h, q, blade, l, l, h],
+            &[
+                "v_jab", "v_body", "v_cross", "v_cross", "v_jab", "v_elbow", "v_knee",
+            ],
         ),
     ];
     let mut dropped = Vec::new();
@@ -4026,6 +5004,7 @@ struct Search {
     r: Arc<RobotDef>,
     keys: Vec<Buttons>,
     skip: u16,
+    how: How,
     found: Found,
 }
 
@@ -4042,6 +5021,9 @@ impl Search {
     /// All ways to go on from here with the combo `so_far` of `ticks`.
     fn go_on(&mut self, so_far: &mut Vec<String>, ticks: u32) {
         assert!(so_far.len() < 40, "goes on for ever: {so_far:?}");
+        if so_far.len() >= self.how.most {
+            return;
+        }
         let here = remember(&self.app, self.who);
         for key in self.keys.clone() {
             if key == Buttons::JUMP && so_far.last().is_none_or(|m| m == "jump") {
@@ -4058,7 +5040,16 @@ impl Search {
             return self.go_on(so_far, ticks);
         };
         self.found.tried += 1;
-        let Some((id, took)) = self.press(*key) else {
+        let here = remember(&self.app, self.who);
+        let mut done = self.press(*key);
+        if done.is_none() && self.how.waits {
+            go_back(&mut self.app, self.who, here);
+            done = self.wait().and_then(|pause| {
+                let (id, took) = self.press(*key)?;
+                Some((id, pause + took))
+            });
+        }
+        let Some((id, took)) = done else {
             return;
         };
         so_far.push(id);
@@ -4076,6 +5067,31 @@ impl Search {
 
     fn combo(&self) -> ComboTaken {
         *self.app.world().get(self.who[1]).unwrap()
+    }
+
+    /// Waits until the move is over. The ticks it took; None if there is none,
+    /// or if they got out.
+    fn wait(&mut self) -> Option<u32> {
+        let [a, d] = self.who;
+        let hits = self.combo().hits;
+        for t in 0..90 {
+            if state(&self.app, a) == FighterState::Free {
+                return (t > 0).then_some(t);
+            }
+            let to = body(&self.app, d).position - body(&self.app, a).position;
+            input(
+                &mut self.app,
+                a,
+                Vec2::ZERO,
+                to.x.atan2(to.z),
+                Buttons::NONE,
+            );
+            step(&mut self.app);
+            if self.combo().hits < hits {
+                return None;
+            }
+        }
+        None
     }
 
     /// Presses a button and waits until the next one makes sense. The move
@@ -4118,7 +5134,8 @@ impl Search {
             {
                 started = Some((m.id.clone(), m.no_hit));
             }
-            let ready = current.is_none_or(|(m, f)| m.in_recovery(f) || m.can_chain(f));
+            let ready = current.is_none_or(|(m, f)| m.in_recovery(f) || m.can_chain(f))
+                && !blade_flies(&mut self.app);
             match &started {
                 Some((id, no_hit)) if ready => {
                     let goes_on = combo.hits > hits || *no_hit;
@@ -4132,14 +5149,40 @@ impl Search {
     }
 }
 
+/// Whether a blade is on its way.
+fn blade_flies(app: &mut App) -> bool {
+    let world = app.world_mut();
+    world.query::<&Projectile>().iter(world).next().is_some()
+}
+
+/// How a search is done.
+#[derive(Clone, Copy)]
+struct How {
+    /// A wall right behind the enemy.
+    wall: bool,
+    /// The enemy faces the fighter. Otherwise they turn round, so the first
+    /// hit is one in the back and does more.
+    faces: bool,
+    /// What does not come out at once is pressed again when the move is over.
+    waits: bool,
+    /// No more presses than this in one combo.
+    most: usize,
+}
+
 /// Searches with these keys on several threads, from the first hit on somebody
-/// who stands there, in the open or with a wall right `behind` them.
-fn search(r: &Arc<RobotDef>, keys: &[Buttons], behind: bool) -> Found {
+/// who stands there.
+fn search(r: &Arc<RobotDef>, keys: &[Buttons], how: How) -> Found {
     let start = || {
         let mut app = app();
         let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, r.clone());
-        let d = spawn_robot(&mut app, 1, 1, Vec3::Z * 1.4, PI, robot());
-        if behind {
+        // As much armor as a tank: her glowing E takes it twice.
+        let mut big = (*robot()).clone();
+        (big.max_health, big.max_armor) = (tank().health, tank().armor);
+        let d = spawn_robot(&mut app, 1, 1, Vec3::Z * 1.4, PI, Arc::new(big));
+        if how.faces {
+            input(&mut app, d, Vec2::ZERO, PI, Buttons::NONE);
+        }
+        if how.wall {
             for (e, z) in [(a, 12.9), (d, 14.3)] {
                 app.world_mut().get_mut::<Body>(e).unwrap().position.z = z;
             }
@@ -4150,6 +5193,7 @@ fn search(r: &Arc<RobotDef>, keys: &[Buttons], behind: bool) -> Found {
             r: r.clone(),
             keys: keys.to_vec(),
             skip: rules().perfect_startup_skip,
+            how,
             found: Found::default(),
         }
     };
@@ -4194,7 +5238,13 @@ const HER_KEYS: [Buttons; 5] = [
 
 /// Every order of these keys ends, and in time.
 fn no_order_is_endless(keys: &[Buttons], wall: bool, tried: u32, damage: f32, ticks: u32) {
-    let found = search(&vex(), keys, wall);
+    let how = How {
+        wall,
+        faces: false,
+        waits: false,
+        most: usize::MAX,
+    };
+    let found = search(&vex(), keys, how);
     let part = found.hardest.0 as f32 / tank_durability();
     println!("{} orders tried", found.tried);
     println!("{part:.3} of a tank: {:?}", found.hardest);
@@ -4211,13 +5261,22 @@ fn no_order_of_her_strikes_and_skills_is_endless() {
     }
 }
 
-// Many more orders: `cargo test -p sim -- --ignored no_order`. With F the
-// hardest was over the ceiling before she had the stab: 45.7% of a tank.
+// Many more orders: `cargo test -p sim -- --ignored no_order`.
+#[test]
+#[ignore = "takes ten seconds"]
+fn no_order_with_overdrive_is_endless() {
+    // Out in the open nothing reaches them after F again: it throws them.
+    let keys = [&HER_KEYS[..], &[Buttons::SKILL4]].concat();
+    no_order_is_endless(&keys, false, 200_000, COMBO_DAMAGE_CEILING, 360);
+}
+
 #[test]
 #[ignore = "takes half a minute"]
-fn no_order_with_overdrive_is_endless() {
+fn no_order_with_overdrive_is_endless_at_a_wall() {
+    // The wall gives them back. Over the ceiling since before she had the
+    // stab: 45.7% of a tank then.
     let keys = [&HER_KEYS[..], &[Buttons::SKILL4]].concat();
-    no_order_is_endless(&keys, false, 1_000_000, 0.5, 420);
+    no_order_is_endless(&keys, true, 1_000_000, 0.5, 420);
 }
 
 #[test]
@@ -4227,6 +5286,119 @@ fn no_order_with_jumps_is_endless() {
     // 43% of a tank and 391 ticks at most.
     let keys = [&HER_KEYS[..3], &[Buttons::JUMP]].concat();
     no_order_is_endless(&keys, false, 50_000, COMBO_DAMAGE_CEILING, 420);
+}
+
+/// The fighter presses these one after the other, each `late` ticks after the
+/// last hit and once more that long after they can act again. A press longer
+/// than a tick is held until the move comes. The moves that came out and the
+/// hits, on somebody with a tank's bars who only stands there.
+fn one_by_one(
+    r: Arc<RobotDef>,
+    keys: &[(Buttons, u32)],
+    late: u32,
+    wall: bool,
+) -> (usize, Vec<HitLanded>) {
+    let mut app = app();
+    let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, r.clone());
+    let mut big = (*robot()).clone();
+    (big.max_health, big.max_armor) = (tank().health, tank().armor);
+    let d = spawn_robot(&mut app, 1, 1, Vec3::Z * 1.4, PI, Arc::new(big));
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::NONE);
+    if wall {
+        for (e, z) in [(a, 12.9), (d, 14.3)] {
+            app.world_mut().get_mut::<Body>(e).unwrap().position.z = z;
+        }
+    }
+    let (mut begun, mut last, mut hits) = (0, None, Vec::new());
+    // Whether the last move has hit, ticks since then and ticks they could act.
+    let (mut landed, mut since, mut idle, mut holding) = (true, late, 0, false);
+    for _ in 0..600 {
+        let go = landed && (since == late || idle == late + 1);
+        let key = keys.get(begun).filter(|_| go || holding);
+        holding = key.is_some_and(|(_, ticks)| *ticks > 1);
+        let to = body(&app, d).position - body(&app, a).position;
+        let walk = if to.xz().length() > 1.4 {
+            to.xz().normalize()
+        } else {
+            Vec2::ZERO
+        };
+        let press = key.map_or(Buttons::NONE, |k| k.0);
+        input(&mut app, a, walk, to.x.atan2(to.z), press);
+        step(&mut app);
+        let got = drain_hits(&mut app);
+        since += 1;
+        if !got.is_empty() {
+            (landed, since) = (true, 0);
+        }
+        hits.extend(got);
+        let now = state(&app, a);
+        idle = if now == FighterState::Free {
+            idle + 1
+        } else {
+            0
+        };
+        let now = now.current_move(&r).map(|(m, f)| (m.id.clone(), f));
+        if let Some((id, frame)) = &now
+            && last.as_ref().is_none_or(|(i, f)| i != id || frame < f)
+        {
+            begun += 1;
+            (landed, holding) = (false, false);
+        }
+        last = now;
+    }
+    (begun, hits)
+}
+
+#[test]
+fn strikers_hardest_combos_stay_under_the_ceiling() {
+    // The hardest of about 250,000 orders of up to ten presses (nine at a
+    // wall), before and after his heavy hits were made weaker.
+    const HOLD_RS: (Buttons, u32) = (Buttons::SKILL3, 20);
+    let limit = (tank_durability() * COMBO_DAMAGE_CEILING) as i32;
+    let mut over = Vec::new();
+    for (keys, wall, speeds) in [
+        (&[R, Q, L, L, R, RS, E, F][..], false, &[0, 3][..]),
+        (&[Q, R, L, L, R, RS, L, R, E, F], false, &[0, 3]),
+        (&[R, Q, L, L, L, L, RS, R, E, F], false, &[0]),
+        (&[L, L, L, L, Q, R, L, R, E, F], false, &[0, 3]),
+        (&[L, L, L, L, Q, R, RS, R, E, F], false, &[0, 3]),
+        (&[L, R, R, Q, L, L, L, L, E, F], false, &[0, 3]),
+        (&[Q, R, HOLD_RS, L, L, L, L, E, F], true, &[0, 3]),
+    ] {
+        for &late in speeds {
+            let (begun, hits) = one_by_one(robot(), keys, late, wall);
+            let got = ids(&hits);
+            assert_eq!(begun, keys.len(), "{late} late: {got:?}");
+            let last = hits.last().unwrap();
+            assert_eq!(last.combo_hits as usize, got.len(), "{late} late: {got:?}");
+            println!("{} presses, {late} late: {}", keys.len(), last.combo_damage);
+            if last.combo_damage > limit {
+                over.push((last.combo_damage, got.join(" ")));
+            }
+        }
+    }
+    assert!(over.is_empty(), "over {limit}: {over:#?}");
+}
+
+#[test]
+#[ignore = "takes twenty seconds"]
+fn no_order_of_his_strikes_and_skills_is_too_hard() {
+    // With the pauses a player makes to start a new string. Ten presses at
+    // most, nine at a wall: longer combos get over it, see docs/STATUS.md.
+    let keys = [&HER_KEYS[..], &[Buttons::SKILL4]].concat();
+    for (wall, most) in [(false, 10), (true, 9)] {
+        let how = How {
+            wall,
+            faces: true,
+            waits: true,
+            most,
+        };
+        let found = search(&robot(), &keys, how);
+        let part = found.hardest.0 as f32 / tank_durability();
+        println!("{} orders, {part:.3}: {:?}", found.tried, found.hardest);
+        assert!(found.tried > 200_000, "{}", found.tried);
+        assert!(part <= COMBO_DAMAGE_CEILING, "{part}: {:?}", found.hardest);
+    }
 }
 
 #[test]
@@ -4374,7 +5546,7 @@ fn combos_hold_with_your_own_aim() {
     let jump = (Buttons::JUMP, 1);
     let (s, v) = (robot(), vex());
     // On the ground first, then in the air. The number: degrees past them.
-    let routes: [(Route, f32); 27] = [
+    let routes: [(Route, f32); 31] = [
         (("Striker L L L L", s.clone(), vec![L, L, L, L]), 40.0),
         (("Striker L L R", s.clone(), vec![L, L, R]), 40.0),
         (
@@ -4448,7 +5620,35 @@ fn combos_hold_with_your_own_aim() {
             25.0,
         ),
         (("Vex L L R Q Q", v.clone(), vec![L, L, R, Q, Q]), 25.0),
-        (("Vex L R Q F", v.clone(), vec![L, R, Q, F]), 20.0),
+        (
+            (
+                "Vex L R Q R(skill) L L R",
+                v.clone(),
+                vec![L, R, Q, RS, L, L, R],
+            ),
+            30.0,
+        ),
+        (
+            (
+                "Vex E L L R R(skill) L L L R",
+                v.clone(),
+                vec![E, L, L, R, RS, L, L, L, R],
+            ),
+            30.0,
+        ),
+        (
+            ("Vex E L L R R(skill) F", v.clone(), vec![E, L, L, R, RS, F]),
+            10.0,
+        ),
+        (("Vex L R Q F", v.clone(), vec![L, R, Q, F]), 30.0),
+        (
+            (
+                "Vex L R Q F L L L R",
+                v.clone(),
+                vec![L, R, Q, F, L, L, L, R],
+            ),
+            30.0,
+        ),
         // Two that carry you past the enemy when you aim past them, so the
         // next hit comes from too far or with them behind you. Wider hits
         // don't change that.
@@ -4462,7 +5662,7 @@ fn combos_hold_with_your_own_aim() {
         ),
         (
             ("Vex L L R R(skill) F", v.clone(), vec![L, L, R, RS, F]),
-            5.0,
+            15.0,
         ),
     ];
     let mut dropped = Vec::new();

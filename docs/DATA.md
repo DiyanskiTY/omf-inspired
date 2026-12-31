@@ -47,14 +47,19 @@ Needed: `id`, `input`, `startup`, `active`, `recovery`, `damage`, `reaction`, `k
 | `damage` | before archetype, back bonus and combo scaling | |
 | `reaction` | `Stun`, `Launch`, `Knockdown` | |
 | `hitstun`, `blockstun` | ticks the enemy can't act | 0 |
-| `knockback` | `forward` and `up` speed | |
+| `knockback` | `forward` and `up` speed. A `Stun` with `up` below 0 pulls somebody in the air down for the next hit of the move, not lower than `pulled_to` in `combat.ron` | |
 | `hitbox` | a ball: `forward` and `up` from the feet, `radius`. `arc`: a swing also hits this many degrees to each side; the ball comes round to each enemy, but never reaches further than ahead (180 = all around) | `arc` 0 |
 | `hits` | number of hits spread over `active` | 1 |
-| `finisher` | `damage`, `reaction`, `knockback` of the last hit | like the others |
+| `finisher` | `damage`, `reaction`, `knockback` of the last hit, and a `hitbox` of its own if it hits somewhere else | like the others |
 | `carry` | the hits before the last take the enemy along | no |
 | `hitstop` | own freeze time | from combat.ron |
 | `guard_break` | breaks guard | no |
 | `pierce_armor` | hits through super armour | no |
+| `inside` | the armor bar does not protect the health behind it: both lose the full damage, and both count for the combo | no |
+| `slows` | ticks for which the last hit slows their legs (`slowed_walk` in `combat.ron`), counted from when they can act again; not through a guard | 0 |
+| `jams` | ticks for which the last hit jams their arms: no skills, counted from when they can act again; not through a guard | 0 |
+| `hurls` | until they land, the body of whoever the last hit throws hits everybody of their team it touches, once each, and knocks them down: `damage`, `knockback`, `radius` of the ball round the middle of the body | none |
+| `one_blow` | all hits of the move together shorten the stun of the combo once, not each of them | no |
 | `floaty` | launched enemies hang longer | no |
 | `ground_bounce` | spikes an airborne enemy into a bounce, once per combo | no |
 | `projectile` | fires instead of hitting: `speed`, `radius`, `lifetime`, `forward`, `up`, `pitch_degrees` | melee |
@@ -85,7 +90,7 @@ Needed: `id`, `input`, `startup`, `active`, `recovery`, `damage`, `reaction`, `k
 
 `limb` and `swing` only told the old client which arm to move. Any value works.
 
-**Refused when loading:** zero `active`; an `arc` below 0 or above 180; `hits` more than `active`; `chain_from` past the end; `after` naming a missing move or one without `chain_from`; the same `id` twice; two moves with the same `input`, `after`, `air`, `held`, `empowered` and `overdrive_finisher`; no ground light attack; overdrive moves on a fighter without `overdrive`; an `empowered` move on a fighter without `glow_ticks`, or on a key without a normal skill.
+**Refused when loading:** zero `active`; an `arc` below 0 or above 180; a last hit whose own `hitbox` has no radius; `hurls` without a radius; `hits` more than `active`; `chain_from` past the end; `after` naming a missing move or one without `chain_from`; the same `id` twice; two moves with the same `input`, `after`, `air`, `held`, `empowered` and `overdrive_finisher`; no ground light attack; overdrive moves on a fighter without `overdrive`; an `empowered` move on a fighter without `glow_ticks`, or on a key without a normal skill.
 
 ## A fighter (`RobotDef`)
 

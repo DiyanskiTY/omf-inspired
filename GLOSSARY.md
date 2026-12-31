@@ -82,6 +82,22 @@ _Avoid_: charge, buff, Overdrive (that is F)
 The version of a skill that comes out while she glows, and puts the glow out.
 _Avoid_: enhanced, EX, charged
 
+**Inside**:
+What Vex's glowing E hits: the armor bar does not protect the health behind it, both lose the full damage.
+_Avoid_: true damage, penetration, armour break (super armour is something else)
+
+**Slowed legs**:
+What the second, low cut of Vex's glowing R does: they walk slower for 2 seconds, everything else stays as fast.
+_Avoid_: slow (as a noun), root, cripple, debuff
+
+**Jammed arms**:
+What the second fist of Vex's glowing F does: no skills for 3 seconds, everything else works.
+_Avoid_: silence, disarm, debuff
+
+**Thrown body**:
+Somebody kicked away by Vex's F in Overdrive: until they land, their body knocks down everybody of their team it touches.
+_Avoid_: projectile (that is a flying blade), ragdoll
+
 **Ultimate**:
 The skill on F: strongest, longest cooldown, no meter.
 _Avoid_: super

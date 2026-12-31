@@ -27,9 +27,12 @@ AIR           Space, then  L L  or  L R / R (axe kick: floor bounce)
 Q             Phase Step   dash toward WASD, dodges, 20 SP; flows into any attack or skill
                            Q again while her hair glows = Twin Blades (stab, flows into L or R)
 E             Pulse Palm   short palm, hits through super armour
+                           while her hair glows = Inner Pulse (two hits, armor does not protect health)
 R             Arm Blade    advancing slash (also in the air), punishable if blocked
+                           while her hair glows = Crossing Cuts (two cuts, the low one slows their legs)
 F             Overdrive    opening strike + 8 s faster recovery and cheaper, faster dodge;
-                           F again during it = Overdrive finisher
+                           while her hair glows = Dead Arms (two fists, no skills for them, 10 s)
+                           F again during it = Overdrive finisher (throws them into their team)
 NOTE                       only L, L L, L R, L L R cancel into skills, and only when they hit; Q always does
 ROUTES        skills in [ ]  L L L    L L R [R]    perfect dodge, L [E] R    L L [Q] R    L L R [R] [F]    L R [Q] [Q] L L R [R]",
         ),
