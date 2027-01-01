@@ -4,7 +4,8 @@ extends PanelContainer
 ## The game stands still while it is open. It only says what was chosen; `main_3d.gd` starts it.
 
 ## `picks`: who fights in each slot, your team first; "" = left to chance. `where`: the arena, "" = left to chance.
-signal fight_chosen(per_side: int, picks: PackedStringArray, where: String)
+## `mode`: how it is won, one of `MODES`.
+signal fight_chosen(per_side: int, picks: PackedStringArray, where: String, mode: String)
 ## `robot`: whom you want to play, "" = whoever you played before.
 signal practice_chosen(robot: String, where: String)
 
@@ -12,12 +13,18 @@ const Parts := preload("res://scripts/page_parts.gd")
 const MOST := 5 ## on each side
 const CHANCE := "Random"
 const FONT_SIZE := 16
+## What each mode is called, and how you win it.
+const MODES := {
+	"rounds": ["Rounds", "Win rounds by knocking everybody out. Out means out until the next round."],
+	"zone": ["Zone", "Hold the ring: with more fighters in it than the others you score. It moves, and whoever is out comes back."],
+}
 
 ## Ids of the fighters there are.
 var roster: PackedStringArray = []
 ## The arenas there are, as `SimHost.arenas` lists them, and the id of the one chosen, "" = left to chance.
 var arenas: Array[Dictionary] = []
 var where := ""
+var mode := "rounds"
 var per_side := 1
 
 ## One for each place, your team first (0 to 4), then the others (5 to 9).
@@ -51,7 +58,7 @@ func open() -> void:
 	_open()
 
 
-## The end of a match: `words` is who won, `score` the rounds.
+## The end of a match: `words` is who won, `score` the rounds or points.
 func open_result(words: String, score: String) -> void:
 	_result = {"words": words, "score": score}
 	_show_result()
@@ -97,7 +104,6 @@ func _show_result() -> void:
 func _show_choice() -> void:
 	var page := _new_page()
 	Parts.label(page, "New match", Parts.TITLE, Parts.BOLD, 24).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	Parts.label(page, "Win rounds by knocking everybody out. Out means out until the next round.", Parts.SOFT).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_space(page, 4.0)
 	var sizes := _row(page)
 	var one_of := ButtonGroup.new()
@@ -111,14 +117,22 @@ func _show_choice() -> void:
 		button.button_group = one_of
 		button.button_pressed = size_ == per_side
 	var place := _row(page)
+	var rule := Parts.label(page, "", Parts.SOFT)
 	var about := Parts.label(page, "", Parts.SOFT)
-	about.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	for line: Label in [rule, about]:
+		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var names := MODES.keys()
+	var how := _button(place, "", func() -> void: mode = names[(names.find(mode) + 1) % names.size()])
+	how.custom_minimum_size.x = 190.0
 	var ids := PackedStringArray(arenas.map(func(a: Dictionary) -> String: return a.id))
 	var arena := _button(place, "", func() -> void: where = _after(where, ids))
 	arena.custom_minimum_size.x = 260.0
 	var say := func() -> void:
+		how.text = "Mode: %s" % MODES[mode][0]
 		arena.text = "Stage: %s" % (arenas[ids.find(where)].name if where else CHANCE)
+		rule.text = MODES[mode][1]
 		about.text = _about(arenas[ids.find(where)]) if where else "Left to chance, for every match anew."
+	how.pressed.connect(say)
 	arena.pressed.connect(say)
 	say.call()
 	page.move_child(sides, -1) # the fighters come below
@@ -172,7 +186,7 @@ func _choice(who: String, place: int) -> String:
 
 func _fight() -> void:
 	close()
-	fight_chosen.emit(per_side, _picks.slice(0, per_side) + _picks.slice(MOST, MOST + per_side), where)
+	fight_chosen.emit(per_side, _picks.slice(0, per_side) + _picks.slice(MOST, MOST + per_side), where, mode)
 
 
 func _practice() -> void:

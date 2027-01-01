@@ -13,6 +13,7 @@ pub mod hazards;
 pub mod input;
 pub mod rounds;
 mod systems;
+pub mod zone;
 
 use bevy::ecs::schedule::ScheduleLabel;
 use bevy::prelude::*;
@@ -27,6 +28,7 @@ pub use ground::{Ground, Outline, Part, PartDef, Stairs, StairsDef, Wall};
 pub use hazards::{Core, CoreDef, Fire, FireDef, Panels, PanelsDef, Shocked, WireDef};
 pub use input::{Buttons, ControlInput, PlayerInput};
 pub use rounds::{MatchState, Phase, RoundRules, back_to_start};
+pub use zone::{PlaceDef, Zone, ZoneRules, ZoneTeam, ZonesDef};
 
 /// Simulation rate. TODO(measure): the original's internal tick rate.
 pub const TICK_HZ: f64 = 60.0;
@@ -65,6 +67,8 @@ pub enum MatchMode {
     Practice,
     /// Knocked out is out until the next round, see `rounds`.
     Rounds,
+    /// Holding a ring that moves, see `zone`.
+    Zone,
 }
 
 /// Match and combo rules. Loaded from `assets/rules/combat.ron` by the
@@ -207,6 +211,8 @@ pub struct MatchRules {
 
     /// How long a match in rounds and its parts last.
     pub rounds: RoundRules,
+    /// The same for a match in zone mode, and how it is won.
+    pub zone: ZoneRules,
 
     /// How bots that fight back use their skills and get off the floor.
     pub bots: BotRules,
@@ -234,6 +240,8 @@ pub struct BotRules {
     pub floor_roll_chance: u32,
     /// Ticks a panel, the core or fire glows before it walks off or round it.
     pub panel_notice: u16,
+    /// Zone mode: holds heavy against somebody who guards, to break it.
+    pub break_chance: u32,
 }
 
 impl Default for BotRules {
@@ -247,6 +255,7 @@ impl Default for BotRules {
             skill_to_skill_chance: 50,
             floor_roll_chance: 50,
             panel_notice: 25,
+            break_chance: 50,
         }
     }
 }
@@ -313,6 +322,7 @@ impl Default for MatchRules {
             wall_bounce_keep: 0.4,
             ground_bounce_lift: 6.0,
             rounds: RoundRules::default(),
+            zone: ZoneRules::default(),
             bots: BotRules::default(),
             archetypes: vec![
                 ArchetypeStats {
@@ -478,6 +488,7 @@ impl Plugin for SimPlugin {
             .init_resource::<SimTick>()
             .init_resource::<MatchRules>()
             .init_resource::<MatchState>()
+            .init_resource::<Zone>()
             .init_resource::<Panels>()
             .init_resource::<Core>()
             .init_resource::<Fire>()
@@ -540,7 +551,9 @@ impl Plugin for SimPlugin {
                 SimSchedule,
                 (
                     systems::practice_rules,
+                    zone::hold.run_if(zone::is_on),
                     rounds::match_flow,
+                    zone::come_back.run_if(zone::is_on),
                     systems::advance_tick,
                 )
                     .chain()

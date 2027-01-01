@@ -150,6 +150,19 @@ MatchRules(
         pause_ticks: 180,     // 3 s from the end of a round to the next one
     ),
 
+    // ---- Zone mode: the team with more fighters in the ring scores (#108). TODO(tune) ----
+    zone: ZoneRules(
+        to_win: 60,              // points, one for each second a team scores
+        to_win_alone: 40,        // the same in 1v1
+        fight_ticks: 18000,      // 5 min, then more points win
+        stay_ticks: 1800,        // 30 s, then the ring moves to another place
+        announce_ticks: 300,     // 5 s before that everybody sees where to
+        back_ticks: 300,         // knocked out: back after 5 s
+        safe_ticks: 120,         // then nobody can hit you for 2 s, or until you strike or step into the ring
+        back_from_enemies: 12.0, // you come back along the walls, this far from enemies if there is room (m)
+        back_from_zone: 14.0,    // and about this far from the ring
+    ),
+
     // ---- Bots that fight back: skills and getting off the floor (chances in %) ----
     bots: BotRules(
         // They think of opening with a skill every 30 to 60 ticks, and do it
@@ -162,5 +175,6 @@ MatchRules(
         skill_to_skill_chance: 50, // Razor Spin or Arm Blade hits: straight into another skill
         floor_roll_chance: 50,     // knocked down: rolls away instead of getting up on the spot
         panel_notice: 25,          // ticks until they see that a panel glows, and keep off it
+        break_chance: 50,          // zone mode: holds heavy against somebody who stands there guarding
     ),
 )

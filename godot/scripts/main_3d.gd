@@ -1,6 +1,6 @@
 extends Node3D
 ## The 3D game (DECISIONS #53): one player and bots, seen from the raised camera, in
-## a match of rounds or in practice. Robots without a 3D figure yet are grey stand-ins.
+## a match or in practice. Robots without a 3D figure yet are grey stand-ins.
 ##
 ## The rules run in Rust (`SimHost`, see rust/src/lib.rs). Each physics tick
 ## (60 Hz) this script hands over the local input, advances the match by one
@@ -67,7 +67,7 @@ var _pressed := 0
 var _mouse_held := 0
 var _shake := 0.0
 ## How the match stands (`SimHost.match_state`); practice has no rounds.
-var _match := {"phase": "practice", "round": 0}
+var _match := {"phase": "practice", "round": 0, "mode": "practice"}
 ## Ticks for which the one on show has been out, and since the match ended.
 var _out_for := 0
 var _over_for := 0
@@ -83,6 +83,7 @@ var _has_hazards := false
 @onready var _panels: Node3D = $Panels
 @onready var _core: MeshInstance3D = $Core
 @onready var _fire: Node3D = $Fire
+@onready var _zone: Node3D = $Zone
 @onready var _aim_line: MeshInstance3D = $AimLine
 @onready var _hud: Control = $Hud/Panel
 @onready var _move_list: Control = $Hud/MoveList
@@ -96,9 +97,9 @@ func _ready() -> void:
 		page.visibility_changed.connect(func() -> void: _hud.visible = not (_move_list.visible or _menu.visible))
 	_menu.roster = ROSTER
 	_menu.visibility_changed.connect(_free_mouse_for_menu)
-	_menu.fight_chosen.connect(func(per_side: int, picks: PackedStringArray, where: String) -> void:
+	_menu.fight_chosen.connect(func(per_side: int, picks: PackedStringArray, where: String, mode: String) -> void:
 		_go_to(where)
-		start_rounds(per_side, picks))
+		start_fight(per_side, picks, mode))
 	_menu.practice_chosen.connect(_start_practice)
 	if not ClassDB.class_exists("SimHost"):
 		_stop("The Rust part is not built yet.\nClose Godot, run  cargo build  in the folder  godot/rust , then open the project again.")
@@ -115,7 +116,7 @@ func _ready() -> void:
 
 ## Practice: you against `robots`. Nobody wins, and there are keys for trying things out.
 func start_match() -> void:
-	_start(robots, PackedInt32Array(), 0)
+	_start(robots, PackedInt32Array(), 0, "")
 
 
 ## The next match is in this arena, "" = any of them.
@@ -131,14 +132,15 @@ func _start_practice(robot: String, where: String) -> void:
 	start_match()
 
 
-## A match in rounds with this many on each side. `picks`: who fights in each slot, your team first; "" = left to chance.
-func start_rounds(per_side: int, picks: PackedStringArray) -> void:
+## A match with this many on each side, in "rounds" or for the "zone". `picks`: who fights in each slot, your team first;
+## "" = left to chance.
+func start_fight(per_side: int, picks: PackedStringArray, mode := "rounds") -> void:
 	var line_up := PackedStringArray()
 	var teams := PackedInt32Array()
 	for slot in per_side * 2:
 		line_up.append(picks[slot] if picks[slot] else ROSTER.pick_random())
 		teams.append(slot / per_side)
-	_start(line_up, teams, randi())
+	_start(line_up, teams, randi(), mode)
 
 
 func _assets() -> String:
@@ -146,8 +148,8 @@ func _assets() -> String:
 
 
 ## `teams`: one number for each fighter, none = practice. `chance` decides what the bots leave to it.
-func _start(line_up: PackedStringArray, teams: PackedInt32Array, chance: int) -> void:
-	var problem: String = _host.start(_assets(), line_up, arena, teams, chance)
+func _start(line_up: PackedStringArray, teams: PackedInt32Array, chance: int, mode: String) -> void:
+	var problem: String = _host.start(_assets(), line_up, arena, teams, chance, mode)
 	if not problem.is_empty():
 		_stop(problem)
 		return
@@ -196,9 +198,10 @@ func _draw_arena() -> void:
 	camera.floor_at = _host.floor_at if _arena.has_levels() else Callable()
 	_effects.floor_at = _arena.floor_at if _arena.has_levels() else Callable()
 	_aim_line.floor_at = _effects.floor_at
+	_zone.floor_at = _effects.floor_at
 
 
-## Rounds are being fought, not practice.
+## Somebody can win, so it is not practice.
 func in_match() -> bool:
 	return _match.phase != "practice"
 
@@ -254,7 +257,14 @@ func _show(slot: int) -> void:
 	camera.jump_to(fighters[slot].position)
 
 
-## Once you are out of the round: the next one of your team who is not, or the one before.
+## They were out and are back somewhere else (zone mode), so nothing slides there from where they lay.
+func _come_back(slot: int) -> void:
+	_views[slot].start_over(fighters[slot])
+	if slot == LOCAL_SLOT:
+		_show(slot)
+
+
+## Once you are out: the next one of your team who is not, or the one before.
 func _watch_next(step: int) -> void:
 	for i in range(1, fighters.size()):
 		var slot := posmod(watched + i * step, fighters.size())
@@ -291,9 +301,12 @@ func _physics_process(_delta: float) -> void:
 	_host.set_input(LOCAL_SLOT, input[0], input[1], input[2])
 	_host.tick()
 	ticks += 1
+	var before := fighters
 	fighters = _host.fighters()
 	for i in _views.size():
 		_views[i].on_tick(fighters[i])
+		if _match.mode == "zone" and before[i].state == "knocked_out" and fighters[i].state != "knocked_out":
+			_come_back(i)
 	var hits: Array[Dictionary] = []
 	for event: Dictionary in _host.take_events():
 		_hud.add_event(event)
@@ -325,6 +338,8 @@ func _show_floor() -> void:
 	_panels.on_tick(_host.panels())
 	_core.on_tick(_host.core())
 	_fire.on_tick(_host.fire(), _effects.floor_at)
+	_hud.zone = _host.zone()
+	_zone.on_tick(_hud.zone, fighters[LOCAL_SLOT].team)
 	_arena.on_tick(_host.core(), _host.fire())
 
 
@@ -387,11 +402,21 @@ func _process(delta: float) -> void:
 	_hud.fraction = fraction
 	_hud.fighters = fighters
 	_aim_line.visible = not in_match() or fighters[watched].state != "knocked_out"
-	_hud.out_line = "" if not _is_out() or _match.phase != "fight" else "You are out" if watched == LOCAL_SLOT else "You are out. Watching %s   Click: next" % fighters[watched].name
+	_hud.out_line = _out_line()
 	_hud.status = "" if in_match() else "Bots %d   Your health %s   Theirs %s   Skills %s   Floor hazards %s   Follow %s\nCamera %.1f m, %d deg   Mouse %d%%   Caught by %d attacks, %d from off screen" % [
 		fighters.size() - 1, "locked" if my_health_locked else "unlocked", "locked" if bot_health_locked else "unlocked",
 		"instant" if instant_cooldowns else "normal", "none" if not _has_hazards else "on" if floor_hazards else "off", "on" if combo_follow else "off",
 		camera.distance + camera.pulled_back, camera.tilt_degrees, roundi(camera.mouse_speed / 0.004 * 100.0), surprises.caught, surprises.unseen]
+
+
+## What stands at the bottom while you are out.
+func _out_line() -> String:
+	if not _is_out() or _match.phase != "fight":
+		return ""
+	var back := "Back in %d" % ceili(fighters[LOCAL_SLOT].back_in / 60.0) if fighters[LOCAL_SLOT].back_in > 0 else ""
+	if watched == LOCAL_SLOT:
+		return "You are out" + (". " + back if back else "")
+	return "%s. Watching %s   Click: next" % [back if back else "You are out", fighters[watched].name] # no room for both
 
 
 func _move_camera(delta: float) -> void:
@@ -507,13 +532,14 @@ func _open_menu() -> void:
 		_menu.open()
 		return
 	var team: int = fighters[LOCAL_SLOT].team
+	var score: PackedInt32Array = _match.points if _match.mode == "zone" else _match.wins
 	var mine := 0
 	var theirs := 0
 	for i: int in _match.teams.size():
 		if _match.teams[i] == team:
-			mine = _match.wins[i]
+			mine = score[i]
 		else:
-			theirs = maxi(theirs, _match.wins[i])
+			theirs = maxi(theirs, score[i])
 	_menu.open_result(_hud.outcome(_match.winners, team, "You win", "You lose", "Drawn match"), "%d : %d" % [mine, theirs])
 
 

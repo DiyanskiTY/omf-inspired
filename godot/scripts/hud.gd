@@ -3,6 +3,7 @@ extends Control
 ## practice help. Reads snapshots only.
 
 const Bars := preload("res://scripts/bars.gd")
+const ZoneRing := preload("res://scripts/zone_ring.gd")
 const REGULAR := preload("res://fonts/Silkscreen-Regular.ttf")
 const BOLD := preload("res://fonts/Silkscreen-Bold.ttf")
 const INK := Bars.INK
@@ -20,14 +21,18 @@ const WORD_FADES := 0.3
 const WORD := 16 ## font size; 8 is too small to catch in a fight
 const GOLD := Color("f0d9a0")
 const LOCKED := "health locked" ## next to a name whose bars stay full
-## A match: room for rounds and clock, how much more for how many are left, the seconds at its end in which the
-## clock is gold, how long "Fight" stays (ticks) and how far down the large words are: between you and the others,
-## who at the start of a round stand further up on the screen.
+## A match: room for rounds and clock, how much more for each line below (how many are left, where the ring is),
+## the seconds at its end in which the clock is gold, how long "Fight" stays (ticks) and how far down the large words
+## are: between you and the others, who at the start of a round stand further up on the screen.
 const SCORE := Vector2(212.0, 24.0)
 const LEFT_LINE := 18.0
 const HURRY := 10
 const FIGHT_STAYS := 50
 const WORDS_AT := 176.0
+const SAFE := "Safe"
+## Keys among the slots for the arrows to the ring of zone mode and to the place it goes to next.
+const RING := -1
+const NEXT_RING := -2
 const ROUND_LOST := "Round lost"
 const MATCH_LOST := "You lose"
 ## The panels in the corners reach this far off the screen, so whatever gets pushed away comes inwards.
@@ -45,6 +50,8 @@ var help := HELP
 var status := ""
 ## How the match stands (`SimHost.match_state`), empty in the 2D version. Practice has no score.
 var match_state := {}
+## The ring of zone mode (`SimHost.zone`), empty without one.
+var zone := {}
 ## Said at the bottom once you are out of the round.
 var out_line := ""
 ## Where a point of the arena is drawn: func(Vector3) -> Vector2. The 2D view is
@@ -118,7 +125,10 @@ func _process(delta: float) -> void:
 			_keep_note("Slowed", f.slot)
 		if f.get("jammed", 0) > 0:
 			_keep_note("Jammed", f.slot)
-	_notes = _notes.filter(func(n: Dictionary) -> bool: return n.age < WORD_STAYS + WORD_FADES)
+		if f.get("safe", 0) > 0:
+			_keep_note(SAFE, f.slot)
+	_notes = _notes.filter(func(n: Dictionary) -> bool: # nobody may look safe who no longer is
+		return n.age < (0.01 if n.text == SAFE else WORD_STAYS + WORD_FADES))
 	_combo.age += delta
 	_rival_age += delta
 	# A wide swing hits several at once: the large bar shows the one your combo is on.
@@ -164,6 +174,9 @@ func _draw() -> void:
 			places[f.slot] = Rect2(heads[f.slot] - Vector2(Bars.SMALL.x / 2.0, 11.0), Bars.SMALL)
 		if f.team != me.team and not arrows.has(f.slot) and f.combo_hits > longest.combo_hits:
 			longest = f
+	for ring: Array in _rings_out_of_sight(me):
+		arrows[ring[0]] = _to_edge(ring[1])
+		places[ring[0]] = Rect2(arrows[ring[0]][0] - ARROW / 2.0, ARROW)
 	var rival: Dictionary = fighters[_rival] if _rival >= 0 else foes[0] if foes.size() == 1 else {}
 	var inside := Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0))
 	var taken := _panels(not rival.is_empty())
@@ -178,7 +191,10 @@ func _draw() -> void:
 	var small := _bars.make_room(_only(places, on_screen), taken, inside, _delta)
 	_placed = small.merged(round_the_edge)
 	for slot: int in arrows:
-		_off_screen(fighters[slot], me, round_the_edge[slot].get_center(), arrows[slot][1])
+		if slot < 0:
+			_to_ring(slot, me, round_the_edge[slot].get_center(), arrows[slot][1])
+		else:
+			_off_screen(fighters[slot], me, round_the_edge[slot].get_center(), arrows[slot][1])
 	for slot: int in on_screen:
 		_bars.draw_small(self, small[slot], fighters[slot], fighters[slot].team != me.team, slot == _rival and foes.size() > 1, heads[slot])
 	_draw_combo()
@@ -248,10 +264,11 @@ func _out_box() -> Rect2:
 ## In a corner: whoever is far away stands in the middle of the upper edge.
 func _score_box() -> Rect2:
 	var teams: int = match_state.teams.size()
-	return Rect2(14.0, 4.0, SCORE.x, SCORE.y + (LEFT_LINE if fighters.size() > teams else 0.0))
+	return Rect2(14.0, 4.0, SCORE.x, SCORE.y + (LEFT_LINE if fighters.size() > teams else 0.0) + (0.0 if zone.is_empty() else LEFT_LINE))
 
 
-## Rounds won on each side of the clock, yours on the left, and how many are still in the round.
+## Rounds won or points on each side of the clock, yours on the left. Below it how many are still in the round or stand
+## in the ring, and where that is.
 func _score(me: Dictionary) -> void:
 	var box := _score_box()
 	var middle := box.get_center().x
@@ -262,20 +279,33 @@ func _score(me: Dictionary) -> void:
 		var mine: bool = match_state.teams[i] == me.team
 		var side := -1.0 if mine else 1.0
 		var color := View.FRIEND if mine else View.FOE
-		for n: int in match_state.to_win: # the first one won is next to the clock
+		if not zone.is_empty():
+			var points: int = match_state.points[i]
+			var line := Rect2(middle + side * 64.0 - 34.0, box.position.y + 20.0, 68.0, 3.0)
+			_write(str(points), Vector2(line.get_center().x, box.position.y + 16.0), color.lightened(0.35), BOLD if zone.holds == match_state.teams[i] else REGULAR, 16, HORIZONTAL_ALIGNMENT_CENTER)
+			draw_rect(line, PANEL)
+			var full := line.size.x * minf(float(points) / match_state.to_win, 1.0)
+			draw_rect(Rect2(line.position.x if mine else line.end.x - full, line.position.y, full, line.size.y), color)
+		for n: int in match_state.to_win if zone.is_empty() else 0: # the first one won is next to the clock
 			var pip := Rect2(middle + side * (42.0 + n * 16.0) - 6.0, box.position.y + 6.0, 12.0, 12.0)
 			draw_rect(pip, color if n < match_state.wins[i] else PANEL)
 			draw_rect(pip, color, false, 1.0)
 		var team := fighters.filter(func(f: Dictionary) -> bool: return f.team == match_state.teams[i])
 		if team.size() > 1:
 			var left := team.filter(func(f: Dictionary) -> bool: return not _is_out(f)).size()
-			_write("%d left" % left, Vector2(middle + side * 60.0, box.position.y + 36.0), color.lightened(0.35), REGULAR, 16, HORIZONTAL_ALIGNMENT_CENTER)
+			_write("%d left" % left if zone.is_empty() else "%d in" % zone.inside[i], Vector2(middle + side * 60.0, box.position.y + 36.0), color.lightened(0.35), REGULAR, 16, HORIZONTAL_ALIGNMENT_CENTER)
+	if not zone.is_empty():
+		var seconds_left := ceili(zone.left / 60.0)
+		var moves := zone.has("next_at")
+		_write("%s next: %d" % [zone.next_name, seconds_left] if moves else zone.name, Vector2(middle, box.end.y - 5.0), GOLD if moves else TEXT, REGULAR, 16, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 ## What is said in large letters now, and a smaller line below it: ["", ""] = nothing.
 func _words_now(me: Dictionary) -> PackedStringArray:
 	var why := "Time up" if match_state.time_up else ""
 	match match_state.phase:
+		"countdown" when not zone.is_empty():
+			return ["Hold the ring", "First to %d points" % match_state.to_win]
 		"countdown":
 			return ["Round %d" % match_state.round, ""]
 		"fight" when _full_clock - match_state.clock < FIGHT_STAYS:
@@ -419,7 +449,8 @@ func _skills(me: Dictionary) -> void:
 
 ## Where arrows may be: clear of the help text and the enemy's bars above, and of your bars and skills below.
 func _free_area() -> Rect2:
-	return Rect2(26.0, 70.0, size.x - 52.0, size.y - 70.0 - 90.0)
+	var top := maxf(70.0, _score_box().end.y + ARROW.y / 2.0 + 2.0) if _in_match() else 70.0
+	return Rect2(26.0, top, size.x - 52.0, size.y - top - 90.0)
 
 
 ## Where on the edge a point off the screen is, and which way: [place, direction].
@@ -429,6 +460,35 @@ func _to_edge(at: Vector2) -> Array:
 	var room := _free_area().size / 2.0
 	var reach := minf(room.x / maxf(absf(way.x), 0.01), room.y / maxf(absf(way.y), 0.01))
 	return [(middle + way * reach).round(), way.normalized()]
+
+
+## The ring and the place it goes to next, if you are not in it and can't see its middle: [key, where that is].
+func _rings_out_of_sight(me: Dictionary) -> Array:
+	var out := []
+	for ring: Array in [[RING, zone.get("at")], [NEXT_RING, zone.get("next_at")]]:
+		if ring[1] == null or _way_to(me, ring[1]) <= 0.0:
+			continue
+		var spot: Vector2 = to_screen.call(Vector3(ring[1].x, me.position.y, ring[1].y))
+		if not Rect2(Vector2.ZERO, size).grow(-6.0).has_point(spot):
+			out.append([ring[0], spot])
+	return out
+
+
+## Metres until you are in a ring here.
+func _way_to(me: Dictionary, at: Vector2) -> float:
+	return Vector2(me.position.x, me.position.z).distance_to(at) - zone.radius
+
+
+## The arrow to the ring: a ring too, in the colour of whoever scores. The one to the next place is thinner.
+func _to_ring(key: int, me: Dictionary, spot: Vector2, way: Vector2) -> void:
+	var now := key == RING
+	var holds := ZoneRing.Holds.NOBODY if not now or zone.holds < 0 else ZoneRing.Holds.MINE if zone.holds == me.team else ZoneRing.Holds.THEIRS
+	var color := ZoneRing.color_of(holds)
+	draw_circle(spot, 12.0, INK)
+	draw_arc(spot, 9.0, 0.0, TAU, 24, color, 4.0 if now else 1.5)
+	var side := way.orthogonal() * (6.0 if now else 4.0)
+	draw_colored_polygon(PackedVector2Array([spot + way * 21.0, spot + way * 13.0 + side, spot + way * 13.0 - side]), color)
+	_write("%d m" % ceili(_way_to(me, zone.at if now else zone.next_at)), spot + Vector2(0.0, 20.0 if way.y < 0.5 else -14.0), color.lightened(0.3), REGULAR, 8, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 ## A marker pointing at an enemy you can't see.

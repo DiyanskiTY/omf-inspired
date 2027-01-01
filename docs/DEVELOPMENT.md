@@ -35,7 +35,7 @@ Prints how many pictures a second ten fighters get, the figures alone and in the
 ## Where things are
 | folder | what |
 |---|---|
-| `crates/sim` | the rules, in Rust; `tests/` has theirs: `sim.rs`, `defence.rs`, `rounds.rs`, `hazards.rs`, `arenas.rs`, `heights.rs` |
+| `crates/sim` | the rules, in Rust; `tests/` has theirs: `sim.rs`, `defence.rs`, `rounds.rs`, `hazards.rs`, `arenas.rs`, `heights.rs`, `zone.rs` |
 | `assets` | all gameplay numbers ([DATA.md](DATA.md)) |
 | `godot` | the game: `main_3d.tscn` is current, `main.tscn` the 2D version |
 | `godot/rust` | the bridge between them ([BRIDGE.md](BRIDGE.md)) |

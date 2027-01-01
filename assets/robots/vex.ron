@@ -13,7 +13,7 @@
 //   L L L R          spinning heel kick: knocks them away
 //   R  /  R R        turning elbow (armoured) / double palm (guard pressure)
 //   hold R           reaching palm: long, breaks a guard
-// Skills: Q Phase Step (dash, SP), E Pulse Palm (breaks armour), R Arm Blade
+// Skills: Q Phase Step (dash), E Pulse Palm (breaks armour), R Arm Blade
 // (advancing slash, also in the air), F Overdrive (opening strike + 8 s
 // power-up; F again for the Overdrive finisher). Only L, L L (and the knee,
 // body blow) cancel into skills, and only when they hit; Q always does.
@@ -31,7 +31,7 @@ RobotDef(
     name: "Vex",
     archetype: Rushdown,
     max_stamina: 100,
-    // SP: 25/s after 0.8 s; dodge and Q share it.
+    // SP: 25/s after 0.8 s. For dodge and guard, skills cost none (#109).
     stamina_regen: 25.0,
     stamina_delay: 48,
     radius: 0.55,
@@ -208,7 +208,7 @@ RobotDef(
         ),
         // ---- Skills ----
         // Q Phase Step: dash along the movement keys (straight ahead with
-        // none), invulnerable frames 1-9, 20 SP; flows into L or R and into
+        // none), invulnerable frames 1-9; flows into L or R and into
         // every skill.
         MoveDef(
             id: "v_phase", input: Skill1, no_hit: true, dash: true, track_aim: false,
@@ -216,7 +216,7 @@ RobotDef(
             startup: 1, active: 12, recovery: 8,
             damage: 0, reaction: Stun,
             knockback: (forward: 0.0, up: 0.0), lunge: 14.0,
-            invuln: 9, stamina_cost: 20.0, flow_normals: true, flow_skills: true,
+            invuln: 9, flow_normals: true, flow_skills: true,
             cooldown: 300,
             hitbox: (forward: 0.0, up: 0.0, radius: 0.0),
             limb: LeftLeg, swing: Thrust,

@@ -511,7 +511,7 @@ func _spectators_cheer() -> void:
 
 func _match_checks() -> void:
 	main.floor_hazards = false
-	main.start_rounds(3, PackedStringArray(["striker", "vex", "striker", "vex", "striker", "vex"]))
+	main.start_fight(3, PackedStringArray(["striker", "vex", "striker", "vex", "striker", "vex"]))
 	want = [Vector2.ZERO, main.camera.yaw, 0]
 	await wait(60)
 	check("nothing glows before Fight", main._host.match_state().phase == "countdown" and not fire().lit)
@@ -521,10 +521,10 @@ func _match_checks() -> void:
 	var ticks := [0]
 	check("but there the fire always comes, %d ticks after Fight" % EVERY, await until(func() -> bool: ticks[0] += 1; return fire().lit) and absi(ticks[0] - EVERY) <= 3)
 	check("and burns", await until(burns, WARNS + 2) and flames_shown() == 1)
-	main.start_rounds(1, PackedStringArray(["striker", "vex"]))
+	main.start_fight(1, PackedStringArray(["striker", "vex"]))
 	check("a new match starts without", not fire().lit and flames_shown() == 0 and main._fire.live.is_empty() and arena._front == PackedFloat32Array([0, 0, 0, 0]))
 	var parts := arena.find_children("*", "", true, false).size()
-	main.start_rounds(1, PackedStringArray(["striker", "vex"]))
+	main.start_fight(1, PackedStringArray(["striker", "vex"]))
 	await wait(2)
 	check("and does not build it a second time", arena == main.get_node("Arena") and arena.find_children("*", "", true, false).size() == parts)
 	main.arena = "orbit"

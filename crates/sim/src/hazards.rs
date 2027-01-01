@@ -752,7 +752,8 @@ fn strike(
         let lying = matches!(*state, FighterState::Knockdown { .. });
         // Whoever lies there or flies through only takes the damage.
         let goes_on = lying || matches!(*state, FighterState::Launched { .. });
-        if *struck & bit != 0 || state.is_invulnerable(&robot.0) && !lying || !on(&body) {
+        let untouched = state.is_invulnerable(&robot.0) && !lying || meters.safe > 0;
+        if *struck & bit != 0 || untouched || !on(&body) {
             continue;
         }
         *struck |= bit;

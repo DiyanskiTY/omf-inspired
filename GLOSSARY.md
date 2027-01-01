@@ -37,7 +37,7 @@ _Avoid_: AI, NPC, CPU
 ### A match
 
 **Match**:
-A fight in rounds between teams. It is over when a team has won 3 rounds. Practice is not a match.
+A fight between teams that somebody can win: in rounds, over when a team has won 3, or in zone mode, over at 60 points. Practice is not a match.
 _Avoid_: game, battle
 
 **Round**:
@@ -45,7 +45,7 @@ From "Round 1" on the screen until only one team is standing or the time is up.
 _Avoid_: set, stage
 
 **Out**:
-Knocked out in a match: no part in it until the next round.
+Knocked out in a match: no part in it until the next round, in zone mode for 5 seconds.
 _Avoid_: dead, eliminated
 
 **Arena**:
@@ -101,8 +101,32 @@ Hit by the fire.
 _Avoid_: shocked, on fire
 
 **Draw**:
-A round nobody won, so both teams get it, or a match both teams end with the same number of rounds.
+A round nobody won, so both teams get it, or a match both teams end with the same number of rounds or points.
 _Avoid_: tie, double KO
+
+**Mode**:
+How a match is won: Rounds or Zone.
+_Avoid_: game type, rule set
+
+**Zone**:
+The mode in which a place on the floor counts.
+_Avoid_: capture the point, king of the hill
+
+**Ring**:
+The place that counts in zone mode. To **hold** it is to have more fighters in it than any other team.
+_Avoid_: zone (that is the mode), point, circle
+
+**Place**:
+One of the five spots of an arena where the ring can be, each with a name you can say: "Moon".
+_Avoid_: point, location
+
+**Point**:
+One second of holding the ring.
+_Avoid_: score (that is all of them), tick
+
+**Safe**:
+Just back in zone mode: nothing can hit you until you strike, step into the ring, or 2 seconds are over.
+_Avoid_: invulnerable (that is a dodge or getting up), spawn protection
 
 ### Time
 

@@ -21,7 +21,7 @@ All fighters share the same combat rules and controls; they differ in moves, sta
 | dodge | Shift (+ direction): 4.3 m dash (Vex: roll), invulnerable frames 1-10; knocked down: roll away for free | B |
 | jump | Space | A |
 | skills 1–4 | Q E R F (tap; some have a hold version) | D-pad |
-| menu: match or practice, and where | M, Esc closes it | — |
+| menu: match or practice, which mode, and where | M, Esc closes it | — |
 
 ## Resources
 - **Archetypes** (base HP / armor, in `assets/rules/combat.ron`): Tank/grappler 1950 / 1300 · Zoner/ranged 1650 / 850 · Rushdown/melee/assassin 1550 / 900. Striker = Rushdown.
@@ -58,7 +58,7 @@ Base damage before archetype (Rushdown ×1.05), back bonus and combo scaling. Fr
 Combo routes (tested): L L Q, Shift, air L, R · L L Q, Shift, air L, E, R (≈940, ~3.5 per tank) · R(Sonic) hit, Shift, L L Q, air L, E · L L Q, Shift, air L, E, F (≈1090, ~3 per tank).
 
 ## Moves (Vex — female combat robot, technical rushdown, unarmed)
-Rushdown archetype. SP 100 (regen 25/s after 0.8 s); dodge and Q share it; a perfect dodge refunds 10. Frames at 60 Hz, base damage.
+Rushdown archetype. SP 100 (regen 25/s after 0.8 s); a perfect dodge refunds 10. Her skills cost none, Q neither (#109). Frames at 60 Hz, base damage.
 
 | input | move | startup/active/recovery | dmg | effect |
 |---|---|---|---|---|
@@ -73,8 +73,8 @@ Rushdown archetype. SP 100 (regen 25/s after 0.8 s); dodge and Q share it; a per
 | L L L R | v_heel | 10/5/24 | 200 | spinning heel kick, knockdown away |
 | air L L | v_air1/2 | 6/4/14 | 95/105 | juggle |
 | air R / air L R | v_axe(_a) | 9/4/18 | 160 | swinging kick, floor bounce |
-| Q | v_phase | 1/12/8 | — | dash toward WASD, invulnerable 1-9, 20 SP, flows into L, R and every skill, hit or not; 5 s |
-| Q again while Q's glow lasts | v_stab | 9/4/24 | 220 | Twin Blades: both arm blades into the stomach, stun 36, flows into L/R on hit; no SP, starts Q's 5 s anew |
+| Q | v_phase | 1/12/8 | — | dash toward WASD, invulnerable 1-9, flows into L, R and every skill, hit or not; 5 s |
+| Q again while Q's glow lasts | v_stab | 9/4/24 | 220 | Twin Blades: both arm blades into the stomach, stun 36, flows into L/R on hit; starts Q's 5 s anew |
 | E | v_palm | 7/3/16 | 130 | Pulse Palm: hits through super armour, stun 36; 8 s |
 | E while she glows | v_inner | 7/12/14, 2 hits | 60+90 | Inner Pulse: health and armor both lose the full damage; through super armour, stun 44, flows into L/R on hit; same cooldown |
 | R | v_blade | 8/5/22 | 170 | Arm Blade: advancing slash, cancels into a skill on hit; 10 s |
@@ -94,7 +94,7 @@ Routes (tested): A. L L L · B. L L R, R(skill) · C. perfect dodge, L, E, R · 
 - Holding heavy (or a skill with a hold version) roots you to the spot, like guarding: you can turn, not walk. In the air you go on along your jump. A power attack comes out by itself at full charge: Striker 18 ticks, Vex 30.
 - Super armour (Striker's power attack, Vex's R) ignores stun hits but not launches/knockdowns.
 - Juggles (values in `assets/rules/combat.ron`): every hit on an airborne fighter counts as an air hit. Air hits lift 5 → 3.5 → 2.5 m/s, and launchers on an airborne fighter are capped to that lift. Each air hit adds 10% gravity. The 4th air hit ends the combo: forced hard knockdown, "COMBO END" on the HUD, no hits until they land and get up (invulnerable). The count resets only after they recover.
-- Skills: never count toward the air-hit limit, reset it when they hit an airborne fighter (so a full L L L L fits after a skill), can hit after COMBO END, and can cancel the recovery of any normal attack. A skill that hit can flow into a normal attack, and skills marked `cancel_into_skills` (Razor Spin) into another skill; a blocked one can do neither (#80). Cooldowns keep each skill to once per combo. No ultimate meter: F is a long cooldown.
+- Skills: never count toward the air-hit limit, reset it when they hit an airborne fighter (so a full L L L L fits after a skill), can hit after COMBO END, and can cancel the recovery of any normal attack. A skill that hit can flow into a normal attack, and skills marked `cancel_into_skills` (Razor Spin) into another skill; a blocked one can do neither (#80). Cooldowns keep each skill to once per combo. A skill costs its cooldown and no stamina (#109); stamina is for dodge, guard and breaking out. No ultimate meter: F is a long cooldown.
 - **Glow (Vex, #83):** Q, E, R and F light her hair for 4 seconds, hit or miss. While it glows her next skill is the empowered one, and that puts the glow out; L and R leave it alone. Built so far: Q again after Q is Twin Blades, once for each dash. After E or R, Q is still the dash. E while it glows is Inner Pulse (#88), R is Crossing Cuts (#90), F is Dead Arms (#91). R in the air has no empowered version: it lights the glow again. F in Overdrive is always the finisher and puts the glow out, so Dead Arms comes only when Q, E or R lit it and F is ready. In Overdrive every skill that has an empowered version is empowered.
 - **Hitting the inside (Vex's glowing E, #88):** the armor bar does not protect the health behind it. Armor loses what it would lose anyway, and health loses the full damage as well. The combo counter shows both together, so on a full armor bar it is about 300 damage from two blows. Without armor left it is a hit like any other. Her two blows count as one for how fast the stun of a combo shortens (`one_blow`), so L L L R after them holds. A guard blocks both.
 - **Slowed legs (Vex's glowing R, #90):** whoever her second, low cut hits walks at 60% (`slowed_walk`) for 2 seconds (`slows`), counted from when they can act again; being hit or thrown again stops the count, another low cut starts it anew. Dodge, jump, guard, attacks and moving in the air stay as they are. A guard, a dodge or a miss of the second cut keeps your legs whole, and a knockout heals them. SLOWED stands over them as long as it lasts, and sparks come from their knees.
@@ -118,7 +118,7 @@ Routes (tested): A. L L L · B. L L R, R(skill) · C. perfect dodge, L, E, R · 
 - Each move instance hits each defender once; no friendly fire by default.
 - Practice: refill (F4 in the old client, always on in 2D, off in 3D) restores HP and armor whenever a fighter is idle; KO revives after 2 s with full bars.
 - Practice, 3D game (#77): L locks your health and armor, B the bots'; hits land as always, but the bars stay full. 0 to 9 sets the number of bots and starts again.
-- Bots that fight back use their skills: to open, also from further away; to end a string that hits; and after a skill that flows into another one. Vex slips past attacks with Q. Knocked down they roll away half of the time (#81), at a moment you can't know. How often: `bots` in `combat.ron`, TODO(tune). They jump only onto a step (#104) and never hold heavy.
+- Bots that fight back use their skills: to open, also from further away; to end a string that hits; and after a skill that flows into another one. Vex slips past attacks with Q. Knocked down they roll away half of the time (#81), at a moment you can't know. How often: `bots` in `combat.ron`, TODO(tune). They jump only onto a step (#104), and hold heavy only in zone mode (#108).
 - Practice: instant cooldowns (N in the 3D game, off at the start) make every skill ready again at once, for everyone in the match. Stamina costs stay. Only for trying skills out: a skill that cancels into skills (Razor Spin) can then follow itself, so combos have no limit.
 
 ## Match (#95)
@@ -131,6 +131,16 @@ Routes (tested): A. L L L · B. L L R, R(skill) · C. perfect dodge, L, E, R · 
 - From the tick on which a round is decided nobody can act and nothing hurts anybody, a flying blade neither.
 - No friendly fire. The rules count teams, not "yours and theirs", so more than two teams work too; the menu offers two.
 - The practice keys (0 to 9, L, B, N, K, F2, F3, F8) do nothing in a match, and what they switched on does not count there. Bots always fight back.
+
+## Zone (#108)
+The other way to fight a match: the button "Mode" in the menu. A ring on the floor counts, it moves, and whoever is knocked out comes back. 1v1 to 5v5, in every stage. Values: `zone` in `combat.ron`, places and size: `zones` of each arena, all TODO(tune).
+- **Points:** every second the team with more fighters in the ring gets one. As many of both: nobody. Height does not matter, whoever is out does not count, being hit or thrown around in there does. No points for knockouts.
+- **Winning:** 60 points, in 1v1 40. After 5 minutes more points win, as many is a draw. One fight, no rounds.
+- **The ring** is 4 m from its middle to its edge in Orbit, 3 m in the Foundry, 3.5 m in the two grey stages. Each stage has five places for it: the middle, and one before each of its four signs. It starts in the middle, moves every 30 seconds to another one, left to chance, and 5 seconds before you see where. The old place counts until then.
+- **Out** means 5 seconds: you see yourself lie there, then a teammate, and then you stand at the edge of the stage, away from enemies and looking at the ring, with everything full and ready. Nobody and nothing can hit you for 2 seconds, or until you strike or step into the ring. SAFE stands over you as long as it lasts.
+- **Hazards** are as in every match. The core of Orbit covers the ring in the middle, so after 17 seconds everybody has to leave it once.
+- **Bots** go to the ring, and early to the next one, stay well inside, fight whoever is in it or close to it, and don't run after anybody far away. Against somebody who only stands there and guards they hold heavy half of the time (`break_chance`), which they do in no other mode. They leave alone whoever can't be hit.
+- From the last point on nobody can act and nothing hurts anybody, as at the end of a round. The practice keys do nothing.
 
 ## Shape of an arena (#99)
 - An arena is closed all round by straight walls: a square, or an even shape with 4 or more sides (`outline` in its file). Orbit has eight: 37 m across (#107), each wall 15.3 m long, the wire on all of them. Practice Bay is a square.

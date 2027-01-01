@@ -17,8 +17,8 @@ var events = host.take_events()      # sparks, sounds, notes
 
 | call | does |
 |---|---|
-| `arenas(assets_dir)` | every arena there is a file for, in order of the id: `id`, `name`, `about` (a line for the menu), `size` (metres in x and z). A file that is not right is reported and left out |
-| `start(assets_dir, robots, arena, teams, seed)` | loads the data and starts a match, one robot id per slot, in `assets/arenas/<arena>.ron` (`practice_bay` when left out). `teams`: one number per slot starts a match in rounds; left out it is practice, you against all others. `seed` decides what bots leave to chance (0 when left out), so the same seed and inputs give the same fight. Returns "" or what went wrong |
+| `arenas(assets_dir)` | every arena there is a file for, in order of the id: `id`, `name`, `about` (a line for the menu), `size` (metres in x and z), `zones` (zone mode can be played there). A file that is not right is reported and left out |
+| `start(assets_dir, robots, arena, teams, seed, mode)` | loads the data and starts a match, one robot id per slot, in `assets/arenas/<arena>.ron` (`practice_bay` when left out). `teams`: one number per slot starts a match; left out it is practice, you against all others. `mode`: how a match is won, "rounds" (also when left out) or "zone"; practice does not look at it. `seed` decides what bots leave to chance (0 when left out), so the same seed and inputs give the same fight. Returns "" or what went wrong |
 | `match_state()` | where the match stands, see below |
 | `set_input(slot, direction, aim_yaw, buttons)` | input for the next tick only |
 | `tick()` | one step of the rules |
@@ -35,6 +35,7 @@ var events = host.take_events()      # sparks, sounds, notes
 | `panels()` | the ones that glow or shock now: `lit` (their middles, x and z), `left` (ticks until they shock, 0 while they do), `warn`, `live` (ticks they glow and shock), `tile` (from side to side of one of the seven hexagons). Empty `lit` if none |
 | `core()` | the disc in the middle that charges and shocks: `lit` (it does one of the two now), `left` (ticks until it shocks, 0 while it does), `warn`, `live` (ticks it charges and shocks), `next` (ticks until it charges, 0 while it is lit; it stands still at the full time while the floor is switched off or no fight runs), `radius` (metres). Empty if the arena has none |
 | `fire()` | the ring that burns one arc at a time: `lit` (an arc glows or burns now), `arc` (which one; while none is lit, the one that comes next), `left` (ticks until it burns, 0 while it does), `warn`, `live` (ticks it glows and burns), `next` (ticks until the next one glows, 0 while one is lit; stands still at the full time while the floor is switched off or no fight runs) · `from`, `to` (metres from the middle), `high` (metres, feet above this pass over it), `wide` (radians of an arc), `middles` (direction of the middle of each arc, as a yaw). Empty if the arena has none |
+| `zone()` | the ring of zone mode, empty in every other: `at` (its middle, x and z), `name`, `radius` · `holds` (the team that scores now, -1 = nobody), `inside` (how many of each team are in it, in the order of `teams`) · `left` (ticks until it moves), and from the moment it is announced `next_at`, `next_name`. On the tick on which it moves `holds` and `inside` are still those of the old place |
 | `arena_wired()` | whether there is a live wire on the walls |
 | `arena_half_extents()` | half the arena's size |
 | `arena_walls()` | every wall, in order round the arena: `out` (which way it faces away from the middle, x and z), `from_middle` and `length` in metres. Draw the walls from this, don't work them out from the size |
@@ -48,7 +49,7 @@ var events = host.take_events()      # sparks, sounds, notes
 
 **Projectile:** `owner` (slot), `team`, `position`, `prev_position`, `velocity`, `radius`, `ticks_left`.
 
-**Match state:** `phase`: practice, countdown (turn but not act), fight, pause (the round is decided), over · `left` (ticks until the phase ends), `clock` (ticks left on the clock of the round, 0 once it is decided) · `round` (from 1, 0 in practice), `to_win` · `teams` (the team numbers in order), `wins` (rounds of each, same order) · `round_won_by` (teams that got the last round, two after a draw), `time_up` (it ended by the clock), `winners` (once it is over; two = a drawn match).
+**Match state:** `mode`: practice, rounds or zone · `phase`: practice, countdown (turn but not act), fight, pause (the round is decided), over · `left` (ticks until the phase ends), `clock` (ticks left on the clock of the round, 0 once it is decided) · `round` (from 1, 0 in practice), `to_win` (rounds, in zone mode points) · `teams` (the team numbers in order), `wins` (rounds of each, same order), `points` (the same for zone mode, empty otherwise) · `round_won_by` (teams that got the last round, two after a draw), `time_up` (it ended by the clock), `winners` (once it is over; two = a drawn match).
 
 **State:** free, guard, charging, attack, skill_charging, pursuit, dodge, floor_roll, block_stun, guard_broken, hit_stun, launched, knockdown, get_up, burst, knocked_out.
 

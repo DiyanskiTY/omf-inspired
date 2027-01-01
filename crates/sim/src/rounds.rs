@@ -1,6 +1,6 @@
 //! A match in rounds: the last team standing wins a round, enough rounds win
-//! the match. Any number of teams. Practice has none of this
-//! (`MatchMode::Practice`).
+//! the match. Any number of teams. Zone mode (`zone`) is one long round that is
+//! won by points. Practice has none of this (`MatchMode::Practice`).
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -9,6 +9,7 @@ use crate::bot::Bot;
 use crate::fighter::*;
 use crate::hazards::{Core, Fire, Panels};
 use crate::input::{Buttons, ControlInput, PlayerInput};
+use crate::zone::Zone;
 use crate::{MatchMode, MatchRules};
 
 /// How long a match and its parts last (`rounds` in `combat.ron`).
@@ -119,11 +120,14 @@ pub(crate) fn match_flow(
     mut commands: Commands,
     mut state: ResMut<MatchState>,
     fighters: Query<Standing>,
+    zone: Res<Zone>,
     rules: Res<MatchRules>,
 ) {
-    if rules.mode != MatchMode::Rounds {
-        return;
-    }
+    let fight_ticks = match rules.mode {
+        MatchMode::Practice => return,
+        MatchMode::Rounds => rules.rounds.fight_ticks,
+        MatchMode::Zone => rules.zone.fight_ticks,
+    };
     let times = rules.rounds;
     if state.round == 0 {
         let mut teams: Vec<Team> = fighters.iter().map(|f| *f.1).collect();
@@ -138,15 +142,18 @@ pub(crate) fn match_flow(
     state.phase = match state.phase {
         Phase::Countdown { left: 0 | 1 } => {
             state.standing = state.wins.iter().map(|(t, _)| *t).collect();
-            Phase::Fight {
-                left: times.fight_ticks,
-            }
+            Phase::Fight { left: fight_ticks }
         }
         Phase::Countdown { left } => Phase::Countdown { left: left - 1 },
         Phase::Fight { left } => {
             let time_up = left <= 1;
             let teams = teams_left(&fighters);
-            let winners = round_winners(&teams, &state.standing, time_up);
+            let in_rounds = rules.mode == MatchMode::Rounds;
+            let winners = if in_rounds {
+                round_winners(&teams, &state.standing, time_up)
+            } else {
+                zone.winners(time_up)
+            };
             state.standing = teams.iter().map(|t| t.team).collect();
             match winners {
                 None => Phase::Fight { left: left - 1 },
@@ -156,7 +163,8 @@ pub(crate) fn match_flow(
                     }
                     state.round_won_by = winners;
                     state.time_up = time_up;
-                    if state.wins.iter().any(|(_, won)| *won >= times.to_win) {
+                    let to_win = if in_rounds { times.to_win } else { 1 };
+                    if state.wins.iter().any(|(_, won)| *won >= to_win) {
                         Phase::Over
                     } else {
                         Phase::Pause {
@@ -234,7 +242,12 @@ fn round_winners(left: &[TeamLeft], before: &[Team], time_up: bool) -> Option<Ve
 
 /// Whether fighters can act and be hit now. Always in practice.
 pub(crate) fn fighting(rules: Res<MatchRules>, state: Res<MatchState>) -> bool {
-    rules.mode == MatchMode::Practice || matches!(state.phase, Phase::Fight { .. })
+    rules.mode == MatchMode::Practice || still_fighting(&state)
+}
+
+/// The same in a match.
+pub(crate) fn still_fighting(state: &MatchState) -> bool {
+    matches!(state.phase, Phase::Fight { .. })
 }
 
 /// Outside of the fight only the aim of any input counts, whoever it comes
@@ -247,9 +260,7 @@ pub(crate) fn hold_still(mut inputs: Query<&mut ControlInput>) {
     }
 }
 
-/// Everybody back where they started, with full bars and all skills ready,
-/// and nothing in the air. Locked bars, combo follow and what a bot is told
-/// to do stay as they are.
+/// Everybody back where they started (`fresh`), and nothing in the air.
 pub fn back_to_start(world: &mut World) {
     let blades: Vec<Entity> = world
         .query_filtered::<Entity, With<Projectile>>()
@@ -261,34 +272,49 @@ pub fn back_to_start(world: &mut World) {
     world.resource_mut::<Panels>().start_over();
     world.resource_mut::<Core>().start_over();
     world.resource_mut::<Fire>().start_over();
-    let fighters: Vec<_> = world
-        .query::<(Entity, &StartPlace, &Robot, &Health, &ComboFocus)>()
+    *world.resource_mut::<Zone>() = Zone::default();
+    let fighters: Vec<(Entity, StartPlace)> = world
+        .query::<(Entity, &StartPlace)>()
         .iter(world)
-        .map(|(e, start, robot, health, focus)| {
-            (e, *start, robot.0.clone(), health.locked, focus.on)
-        })
+        .map(|(e, start)| (e, *start))
         .collect();
-    for (e, start, robot, locked, follow) in fighters {
-        let mut input = ControlInput::default();
-        input.set(PlayerInput::new(Vec2::ZERO, start.facing, Buttons::NONE));
-        world.entity_mut(e).insert((
-            Body::at(start.position, start.facing),
-            FighterState::Free,
-            Health {
-                locked,
-                ..Health::full(robot.max_health)
-            },
-            Meters::for_robot(&robot),
-            input,
-            ComboTaken::default(),
-            LastHit::default(),
-            ComboFocus::new(follow),
-            Tempo::default(),
-        ));
+    for (e, start) in fighters {
+        fresh(world, e, start);
     }
-    for mut bot in world.query::<&mut Bot>().iter_mut(world) {
+}
+
+/// One fighter in this place as at the start of a match: full bars, all skills
+/// ready, nothing left of the fight so far. Locked bars, combo follow and what
+/// a bot is told to do stay as they are.
+pub(crate) fn fresh(world: &mut World, e: Entity, start: StartPlace) {
+    let mut fighter = world.entity_mut(e);
+    let (Some(robot), Some(health), Some(focus)) = (
+        fighter.get::<Robot>().map(|r| r.0.clone()),
+        fighter.get::<Health>().copied(),
+        fighter.get::<ComboFocus>().map(|f| f.on),
+    ) else {
+        return;
+    };
+    let mut input = ControlInput::default();
+    input.set(PlayerInput::new(Vec2::ZERO, start.facing, Buttons::NONE));
+    fighter.insert((
+        Body::at(start.position, start.facing),
+        FighterState::Free,
+        Health {
+            locked: health.locked,
+            ..Health::full(robot.max_health)
+        },
+        Meters::for_robot(&robot),
+        input,
+        ComboTaken::default(),
+        LastHit::default(),
+        ComboFocus::new(focus),
+        Tempo::default(),
+    ));
+    if let Some(mut bot) = fighter.get_mut::<Bot>() {
         *bot = Bot {
             mode: bot.mode,
+            brawls: bot.brawls,
             recording: bot.recording.clone(),
             ..default()
         };

@@ -40,7 +40,8 @@ Classes set health, armor and damage: **Tank** (1950 / 1300, 0.9x), **Zoner** (1
 | Practice: a dummy with six behaviours, bars refill in the 2D version | built |
 | You against 0 to 9 bots that fight back with strings and skills; anybody's health can be locked | built, as a test |
 | Match in rounds, 1v1 to 5v5, you and bots against bots: knocked out = out for the round, first to 3 rounds (#95) | built |
-| Deathmatch, capture the point | wanted by the owner, no rules yet |
+| Zone, 1v1 to 5v5: the team with more fighters in a ring scores, the ring moves, knocked out = back after 5 seconds (#108) | built, plain |
+| Deathmatch | wanted by the owner, no rules yet |
 | Online, one player per screen | wanted, later; the rules are built for it (same input = same fight) |
 
 ## Arenas
@@ -61,5 +62,7 @@ Suggested answers in brackets. Nothing is built on them before the owner answers
 2. The next fighter: tank or zoner first, from which galaxy? (a tank, animal-like, to be as different from both as possible)
 3. Grabs or throws? Sprint? (a grab for the tank only, no sprint)
 4. The game's real name. "omf-inspired" is only the folder (#6).
+
+Answered with #108: who scores (more fighters in the ring, not only whoever is alone in it), how long you are out in zone mode (5 seconds), rounds there (none).
 
 Answered with #95: rounds (first to 3, 90 seconds, the last team standing), friendly fire (off), what a knocked out player sees (a teammate who still fights).

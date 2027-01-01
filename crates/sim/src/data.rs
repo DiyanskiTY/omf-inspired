@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::fighter::Team;
 use crate::ground::{Ground, Outline, PartDef};
 use crate::hazards::{CoreDef, FireDef, PanelsDef, WireDef};
+use crate::zone::ZonesDef;
 
 /// Which attack button starts or continues a string.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -838,7 +839,7 @@ pub struct ArenaDef {
     pub outline: Outline,
     /// Starting places in practice, by slot.
     pub spawns: Vec<SpawnPoint>,
-    /// How teams line up for a match in rounds.
+    /// How teams line up for a match.
     pub line_up: LineUp,
     /// What hurts you here: a wire on the walls, panels in the floor, the core
     /// in the middle, fire out of a ring round it.
@@ -849,6 +850,8 @@ pub struct ArenaDef {
     /// What is higher or lower than the rest of the floor (none = all flat).
     #[serde(default)]
     pub parts: Vec<PartDef>,
+    /// Where the ring of zone mode can be (none = not for zone mode).
+    pub zones: Option<ZonesDef>,
 }
 
 impl ArenaDef {
@@ -878,6 +881,11 @@ impl ArenaDef {
                 .map_err(|e| format!("arena '{}': {e}", def.id))?;
         }
         Ground::check(&def).map_err(|e| format!("arena '{}': {e}", def.id))?;
+        if let Some(zones) = &def.zones {
+            zones
+                .check(&Ground::new(&def))
+                .map_err(|e| format!("arena '{}': {e}", def.id))?;
+        }
         Ok(def)
     }
 

@@ -19,8 +19,8 @@ use sim::{
     Arena, ArenaDef, AttackInput, Body, Buttons, CombatNote, ComboFocus, ComboTaken, ControlInput,
     Core, Empowered, FighterState, Fire, Ground, Health, HitLanded, MatchMode, MatchRules,
     MatchState, Meters, NoteKind, Panels, Phase, PlayerInput, PlayerSlot, Projectile, Robot,
-    RobotDef, RosterDef, Shocked, SimRng, SimSchedule, SimSet, Team, Tempo, active_hitbox,
-    fighter_bundle,
+    RobotDef, RosterDef, Shocked, SimRng, SimSchedule, SimSet, Team, Tempo, Zone, ZoneTeam,
+    active_hitbox, fighter_bundle,
 };
 
 struct OmfExtension;
@@ -100,9 +100,23 @@ impl Content {
 }
 
 /// Builds the match app: slot 0 takes input from Godot, every other fighter is
-/// a bot. With one entry in `teams` for each fighter it is a match in rounds;
-/// without any it is practice, everybody else on the other team.
-fn build_match(content: &Content, robot_ids: &[String], teams: &[Team]) -> Result<App, String> {
+/// a bot. With one entry in `teams` for each fighter it is a match, in rounds or
+/// in zone mode; without any it is practice, everybody else on the other team.
+fn build_match(
+    content: &Content,
+    robot_ids: &[String],
+    teams: &[Team],
+    mode: &str,
+) -> Result<App, String> {
+    let mode = match mode {
+        _ if teams.is_empty() => MatchMode::Practice,
+        "rounds" => MatchMode::Rounds,
+        "zone" if content.arena.zones.is_none() => {
+            return Err(format!("no zones in arenas/{}.ron", content.arena.id));
+        }
+        "zone" => MatchMode::Zone,
+        other => return Err(format!("no mode called {other}")),
+    };
     if !teams.is_empty() && teams.len() != robot_ids.len() {
         return Err(format!(
             "{} fighters but {} teams",
@@ -122,9 +136,7 @@ fn build_match(content: &Content, robot_ids: &[String], teams: &[Team]) -> Resul
                 // Handed over for a bot, it counts instead of what the bot does.
                 .after(drive_bots),
         );
-    if !teams.is_empty() {
-        app.world_mut().resource_mut::<MatchRules>().mode = MatchMode::Rounds;
-    }
+    app.world_mut().resource_mut::<MatchRules>().mode = mode;
     for (i, id) in robot_ids.iter().enumerate() {
         let robot = content
             .roster
@@ -215,8 +227,9 @@ struct SimHost {
 #[godot_api]
 impl SimHost {
     /// Every arena there is, in order of its id: `id`, `name`, `about` (a line
-    /// for whoever chooses one) and `size` (metres in x and z). A file that is
-    /// not right is reported and left out.
+    /// for whoever chooses one), `size` (metres in x and z) and `zones` (whether
+    /// zone mode can be played there). A file that is not right is reported and
+    /// left out.
     #[func]
     fn arenas(&self, assets_dir: GString) -> Array<VarDictionary> {
         let mut out = Array::new();
@@ -229,6 +242,7 @@ impl SimHost {
                     d.set("about", arena.about.as_str());
                     let (x, z) = arena.half_extents;
                     d.set("size", Vector2::new(x * 2.0, z * 2.0));
+                    d.set("zones", arena.zones.is_some());
                     out.push(&d);
                 }
             }
@@ -239,9 +253,10 @@ impl SimHost {
 
     /// Load the data files and start a match. `robots` lists the robot id for
     /// each slot; slot 0 is the local fighter. `arena` is a file in
-    /// `assets/arenas`. With `teams`, one number for each slot, it is a match in
-    /// rounds, without it practice. `seed` decides everything that is left to
-    /// chance, 0 = always the same. Returns "" or what went wrong.
+    /// `assets/arenas`. With `teams`, one number for each slot, it is a match,
+    /// without it practice. `seed` decides everything that is left to chance, 0 =
+    /// always the same. `mode` of a match: "rounds" or "zone". Returns "" or what
+    /// went wrong.
     #[func]
     fn start(
         &mut self,
@@ -250,12 +265,13 @@ impl SimHost {
         #[opt(default = "practice_bay")] arena: GString,
         #[opt(default = &PackedInt32Array::new())] teams: PackedInt32Array,
         #[opt(default = 0)] seed: i64,
+        #[opt(default = "rounds")] mode: GString,
     ) -> GString {
         let ids: Vec<String> = robots.as_slice().iter().map(|s| s.to_string()).collect();
         let teams: Vec<Team> = teams.as_slice().iter().map(|t| Team(*t as u8)).collect();
         let dir = assets_dir.to_string();
         let result = Content::load(Path::new(&dir), &arena.to_string()).and_then(|content| {
-            let mut app = build_match(&content, &ids, &teams)?;
+            let mut app = build_match(&content, &ids, &teams, &mode.to_string())?;
             if seed != 0 {
                 app.insert_resource(SimRng::new(seed as u64));
             }
@@ -304,6 +320,8 @@ impl SimHost {
         let mut out = Array::new();
         let Some(app) = &mut self.app else { return out };
         let world = app.world_mut();
+        let rules = world.resource::<MatchRules>();
+        let comes_back = (rules.mode == MatchMode::Zone).then_some(rules.zone.back_ticks);
         let mut query = world.query::<(
             &PlayerSlot,
             &Team,
@@ -344,6 +362,14 @@ impl SimHost {
             d.set("hit_at", vec3(hit_at));
             d.set("hit_radius", hit_radius);
             d.set("invulnerable", state.is_invulnerable(robot));
+            // Just back after a knockout: ticks nobody can hit them yet.
+            d.set("safe", meters.safe as i64);
+            // Out: ticks until they are back, 0 = never by themselves.
+            let back_in = match (state, comes_back) {
+                (FighterState::KnockedOut { ticks }, Some(all)) => all.saturating_sub(*ticks),
+                _ => 0,
+            };
+            d.set("back_in", back_in as i64);
             d.set("radius", robot.radius);
             d.set("height", robot.height);
             d.set("frozen", tempo.hitstop > 0);
@@ -381,20 +407,32 @@ impl SimHost {
         out
     }
 
-    /// How the match stands: `phase` ("practice", or countdown, fight, pause,
-    /// over), `left` (ticks of it), `clock` (ticks the fight can still last, 0
-    /// once it is decided), `round`, `to_win`, `wins` (rounds won by each of
-    /// `teams`), `round_won_by` and `winners` (teams; more than one = a draw) and
-    /// `time_up` (the clock decided the last round).
+    /// How the match stands: `mode` (practice, rounds, zone), `phase`
+    /// ("practice", or countdown, fight, pause, over), `left` (ticks of it),
+    /// `clock` (ticks the fight can still last, 0 once it is decided), `round`,
+    /// `to_win` (rounds, or points in zone mode), `wins` (rounds won by each of
+    /// `teams`), `points` (the same in zone mode, otherwise empty),
+    /// `round_won_by` and `winners` (teams; more than one = a draw) and `time_up`
+    /// (the clock decided the last round).
     #[func]
     fn match_state(&self) -> VarDictionary {
         let mut d = VarDictionary::new();
         let Some(app) = &self.app else { return d };
         let state = app.world().resource::<MatchState>();
         let rules = app.world().resource::<MatchRules>();
+        let zone = app.world().resource::<Zone>();
+        let (mode, whole, to_win) = match rules.mode {
+            MatchMode::Practice => ("practice", 0, 0),
+            MatchMode::Rounds => (
+                "rounds",
+                rules.rounds.fight_ticks,
+                rules.rounds.to_win.into(),
+            ),
+            MatchMode::Zone => ("zone", rules.zone.fight_ticks, zone.to_win),
+        };
         let (phase, left, clock) = match state.phase {
             _ if rules.mode == MatchMode::Practice => ("practice", 0, 0),
-            Phase::Countdown { left } => ("countdown", left, rules.rounds.fight_ticks),
+            Phase::Countdown { left } => ("countdown", left, whole),
             Phase::Fight { left } => ("fight", left, left),
             Phase::Pause { left } => ("pause", left, 0),
             Phase::Over => ("over", 0, 0),
@@ -402,16 +440,53 @@ impl SimHost {
         let numbers = |of: &[Team]| -> PackedInt32Array { of.iter().map(|t| t.0 as i32).collect() };
         let (teams, wins): (Vec<Team>, Vec<i32>) =
             state.wins.iter().map(|(t, won)| (*t, *won as i32)).unzip();
+        let points: PackedInt32Array = zone.teams.iter().map(|t| t.points() as i32).collect();
+        d.set("mode", mode);
         d.set("phase", phase);
         d.set("left", left as i64);
         d.set("clock", clock as i64);
         d.set("round", state.round as i64);
-        d.set("to_win", rules.rounds.to_win as i64);
+        d.set("to_win", to_win as i64);
         d.set("teams", &numbers(&teams));
         d.set("wins", &PackedInt32Array::from(wins));
+        d.set("points", &points);
         d.set("round_won_by", &numbers(&state.round_won_by));
         d.set("winners", &numbers(&state.winners()));
         d.set("time_up", state.time_up);
+        d
+    }
+
+    /// The ring of zone mode: `at` (its middle, x and z), `name`, `radius`,
+    /// `holds` (the team that scores now, -1 = nobody), `inside` (how many of
+    /// each team are in it, in the order of `teams` of `match_state`), `left`
+    /// (ticks until it moves), and once everybody may know it `next_at` and
+    /// `next_name`. Empty in any other mode.
+    #[func]
+    fn zone(&self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(app) = &self.app else { return d };
+        let world = app.world();
+        let (zone, arena) = (world.resource::<Zone>(), world.resource::<Arena>());
+        let in_zone_mode = world.resource::<MatchRules>().mode == MatchMode::Zone;
+        let Some(def) = arena.0.zones.as_ref().filter(|_| in_zone_mode) else {
+            return d;
+        };
+        let middle = |place: usize| {
+            let at = def.middle(place);
+            Vector2::new(at.x, at.y)
+        };
+        let inside = |t: &ZoneTeam| t.inside as i32;
+        d.set("at", middle(zone.at));
+        d.set("name", def.places[zone.at].name.as_str());
+        d.set("radius", def.radius);
+        d.set("holds", zone.holds.map_or(-1, |t| t.0 as i64));
+        let inside: PackedInt32Array = zone.teams.iter().map(inside).collect();
+        d.set("inside", &inside);
+        d.set("left", zone.left as i64);
+        if let Some(next) = zone.next {
+            d.set("next_at", middle(next));
+            d.set("next_name", def.places[next].name.as_str());
+        }
         d
     }
 

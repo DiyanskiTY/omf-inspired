@@ -16,6 +16,14 @@ ArenaDef(
     // it begins to charge, then every `every` ticks. After `warn` ticks it shocks for `live` ticks, once each.
     // More than 90 damage makes the hardest combos harder. TODO(tune)
     core: Some((radius: 6.7, first: 900, every: 1200, warn: 120, live: 180, damage: 90, stun: 40)),
+    // Zone mode (#108): the middle first, then before the four signs. Radius in metres. TODO(tune)
+    zones: Some((radius: 4.0, places: [
+        (name: "Middle", at: (0.0, 0.0)),
+        (name: "Sun", at: (0.0, 13.0)),
+        (name: "Stones", at: (13.0, 0.0)),
+        (name: "Moon", at: (0.0, -13.0)),
+        (name: "Eye", at: (-13.0, 0.0)),
+    ])),
     spawns: [
         (position: (0.0, 0.0, -4.0), yaw: 0.0),
         (position: (0.0, 0.0, 4.0), yaw: 3.14159265),

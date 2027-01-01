@@ -23,6 +23,12 @@ Rules first, looks second. A redraw never touches timing, reach or damage; a bal
    - Only add a new field to `MoveDef` when no existing one can express it. Make it optional so other robots stay the same.
 3. **Old client:** every move needs a line in `assets/robots/<robot>_anims.ron`, or the test `animation_set_uses_real_moves_and_clips` fails. Borrow the clip of a similar move.
 4. **Balance.** These tests must stay green without loosening them: `spamming_cannot_lock_a_defender_forever`, `juggles_stop_at_the_air_hit_limit`, the route tests, `looping_the_string_is_worth_less_than_before`. If one must change, that is the owner's decision. Everyday route: about a third of a tank (health + armor); nothing over 45%.
+5. **Measure** a change of numbers before and after; the tests only tell you that a limit holds. Long tests are switched off in the normal run:
+   - `cargo test -p sim --test sim -- --ignored --nocapture --test-threads=1 no_order`: hardest and longest combo of every order of presses, also at walls, steps, core and fire (about 6 minutes).
+   - `cargo test -p sim --test defence -- --ignored --nocapture`: is defending still worth it (15 seconds).
+   - Bots, one fighter against the other, sides by turns, at least 200 matches (`bot_match` in `rounds.rs` shows how).
+
+   For "before", copy the project at the last commit into the scratchpad. Give each copy its own `CARGO_TARGET_DIR`: with a shared one cargo runs the old program for both, and everything looks unchanged.
 
 ## Looks (3D)
 Striker: an entry in `tools/sprites/striker_moves.py`, a list of poses at ticks after the press. `n=(startup, active, recovery)` must equal the `.ron`. Vex: the same in `vex_moves.py`, starting from `READY`; `strikes=` names the limb that hits. Her skills are in `vex_skills.py`, guard and reactions of both in `striker_hurt.py` and `vex_hurt.py`. Her look and the plan for each move: `docs/MOVES.md`.

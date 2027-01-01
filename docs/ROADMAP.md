@@ -18,6 +18,7 @@ The order of work, from [DECISIONS](DECISIONS.md) #53 and #55. What works today 
 | 6 | **Teams and rounds** (#95): a menu, 1v1 to 5v5, first to 3 rounds, watching a teammate once you are out. **Built**, the owner has not played it yet | a 1v1 and a 3v3 can be won and lost, tested in `crates/sim`; the owner has played both | `tdd`, `game-ui-ux` |
 | 7 | **Hazards** (#97): shock panels in the floor of Orbit and an electric wire on its walls, both the owner's choice. **Built**, the owner has not played them yet | each can be seen coming and is tested; the owner has played both | |
 | 8 | **Better Orbit, and stages with their own shape, size and heights** (#99, #100), in steps, and the owner plays each one before the next: 1. Orbit with eight sides (**built**, not played yet); 2. its middle charges and shocks (**built**, #101, not played yet); 3. new looks for it, chosen from three (**built**, #102, not played yet); 4. a stage button in the menu (**built**, #103, not played yet); 5. steps up to 1.2 m, tried on the grey stage Step Yard (**built**, #104, not played yet); 6. the Foundry: round, 30 m, a pit, fire at its edge (**built**, #105, not played yet); 7. Foundry drawn (**built**, #106, not played yet); 8. later Moon temple (54 m, a platform in the middle) and Rooftop (60 x 24 m, one half higher) | you choose the stage in the menu; no stage makes the hardest combos harder; each can be played in grey before it is painted | `omf-new-arena`, `level-design` |
+| 8b | **Zone mode** (#108), in steps: 1. playable and plain: rules, bots, menu, ring, arrow, score, in all four stages (**built**, not played yet); 2. the numbers the owner wants to change, measured again; 3. drawn: the ring in the style of each stage, its sign on the screen as it moves, coming back, spectators | the owner has played a 1v1, a 3v3 and a 5v5 and likes it better than, or as much as, rounds | `omf-new-mode` |
 | 9 | **A tank**, the first fighter who is not a rushdown | see `omf-new-fighter` | `omf-new-fighter` |
 
 ## After that, order open
@@ -26,7 +27,7 @@ The order of work, from [DECISIONS](DECISIONS.md) #53 and #55. What works today 
 - **Gamepad and key binding** (`input-systems`), and the practice tools only the old client has: hitbox view, dummy recording, combo trials.
 - **Balance report:** let bots fight many matches without a picture and list who wins with what. The start of it is there: `cargo test --release -p sim --test rounds -- --ignored --nocapture` lists how long matches take and which side wins (#95).
 - **More fighters** after the tank, a zoner first.
-- **More modes:** holding a zone (plan: [ZONE.md](ZONE.md), waits for the owner's OK), deathmatch (`omf-new-mode`, `ai-behavior-trees-utility-ai`, `evaluating-gameplay-balance`).
+- **More modes:** deathmatch (`omf-new-mode`, `ai-behavior-trees-utility-ai`, `evaluating-gameplay-balance`).
 - **Online.** Choose the technique again before starting: the plan named lightyear, which is made for Bevy clients. The practice keys must become inputs first ([BRIDGE.md](BRIDGE.md)).
 - **A build others can play** (`godot-export`). Before it: a real name, licences checked ([ASSETS.md](ASSETS.md)), old models out.
 

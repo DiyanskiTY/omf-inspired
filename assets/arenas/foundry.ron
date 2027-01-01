@@ -22,6 +22,14 @@ ArenaDef(
     // the upper floor: a good jump goes over it, and a dodge through it.
     fire: Some((from: 7.2, to: 8.8, high: 1.0, arcs: 4, wide: 64.0, at: 45.0,
         first: 300, every: 300, warn: 75, live: 150, damage: 90, stun: 40)),
+    // Zone mode (#108): the pit first, then on the upper floor before the four signs, where it never burns.
+    zones: Some((radius: 3.0, places: [
+        (name: "Pit", at: (0.0, 0.0)),
+        (name: "Hammer", at: (0.0, 11.7)),
+        (name: "Flame", at: (11.7, 0.0)),
+        (name: "Hook", at: (0.0, -11.7)),
+        (name: "Gear", at: (-11.7, 0.0)),
+    ])),
     // The first place looks down into the pit, all others look at it.
     spawns: [
         (position: (0.0, 0.0, -11.0), yaw: 0.0000),

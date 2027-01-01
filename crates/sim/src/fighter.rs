@@ -131,6 +131,9 @@ pub struct Meters {
     /// Ticks their arms are still jammed (`MoveDef::jams`): no skills. Waits
     /// like `slowed`.
     pub jammed: u16,
+    /// Back after a knockout (zone mode): nobody and nothing can hit them for
+    /// so many more ticks.
+    pub safe: u16,
 }
 
 impl Meters {
@@ -147,6 +150,7 @@ impl Meters {
             lit_by: 0,
             slowed: 0,
             jammed: 0,
+            safe: 0,
         }
     }
 
@@ -317,6 +321,17 @@ impl FighterState {
             | FighterState::KnockedOut { .. } => true,
             _ => false,
         }
+    }
+
+    /// Strikes, uses a skill or gets ready for it.
+    pub fn strikes(&self) -> bool {
+        matches!(
+            self,
+            FighterState::Attack { .. }
+                | FighterState::Charging { .. }
+                | FighterState::SkillCharging { .. }
+                | FighterState::Pursuit { .. }
+        )
     }
 
     /// True while the fighter is being comboed (for combo counting).

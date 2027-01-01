@@ -6,7 +6,7 @@ Units: metres, m/s, ticks (60 per second), degrees where the name says so. New n
 
 | file | holds |
 |---|---|
-| `rules/combat.ron` | rules for everyone: combos, juggles, hit stop, burst, missed swings (`whiff_delay`), rounds, archetypes |
+| `rules/combat.ron` | rules for everyone: combos, juggles, hit stop, burst, missed swings (`whiff_delay`), rounds, zone mode, archetypes |
 | `robots/roster.ron` | who can be played, their trials and help text |
 | `robots/<id>.ron` | one fighter: stats and moves |
 | `arenas/<id>.ron` | size, shape, starting places, what hurts in it |
@@ -26,7 +26,7 @@ Needed: `id`, `input`, `startup`, `active`, `recovery`, `damage`, `reaction`, `k
 | `held` | this version fires when the skill key is held | tap |
 | `empowered` | a version of a skill for while the fighter glows (`glow_ticks`): `Glowing` takes the place of the normal one, `Again` comes when the same key that lit the glow is pressed again, also while it is on cooldown. Both put the glow out | `No` |
 | `cooldown` | ticks until its key can be used again. A move that works while the key is on cooldown starts it anew, but never shortens it | 0 |
-| `stamina_cost` | can't start without it | 0 |
+| `stamina_cost` | can't start without it. No move uses it since #109 | 0 |
 
 **Timing.** Tick 1 is the press. It can hit on ticks `startup + 1` to `startup + active`.
 
@@ -117,7 +117,7 @@ Needed: `id`, `input`, `startup`, `active`, `recovery`, `damage`, `reaction`, `k
 | `model`, `animations` | old client only |
 
 ## Rules for everyone (`MatchRules`)
-Each value is explained by a comment in `assets/rules/combat.ron`, and the behaviour in [SPEC.md](SPEC.md). Lists such as `damage_scaling` go hit by hit, and the last value repeats. `bots` says how often bots that fight back use skills and roll away on the floor (chances in percent), and how many ticks they need to see that a panel glows (`panel_notice`). `step_reach` is how many metres higher or lower a strike also reaches to somebody on another floor (#104). `dash_stops` is how far to their side (degrees) a dash still ends at the enemy of the combo. `rounds` is a match: `to_win` (rounds), `countdown_ticks` (you can turn but not act), `fight_ticks` (the longest a round lasts) and `pause_ticks` (from the end of a round to the next).
+Each value is explained by a comment in `assets/rules/combat.ron`, and the behaviour in [SPEC.md](SPEC.md). Lists such as `damage_scaling` go hit by hit, and the last value repeats. `bots` says how often bots that fight back use skills and roll away on the floor (chances in percent), and how many ticks they need to see that a panel glows (`panel_notice`). `step_reach` is how many metres higher or lower a strike also reaches to somebody on another floor (#104). `dash_stops` is how far to their side (degrees) a dash still ends at the enemy of the combo. `rounds` is a match: `to_win` (rounds), `countdown_ticks` (you can turn but not act), `fight_ticks` (the longest a round lasts) and `pause_ticks` (from the end of a round to the next). `zone` is the same for zone mode (#108): `to_win` and `to_win_alone` (points, the second one when no team has more than one fighter), `fight_ticks` · `stay_ticks` (how long the ring stays in a place) and `announce_ticks` (how long before that the next one is shown) · `back_ticks` (knocked out until you are back), `safe_ticks` (then nobody can hit you), `back_from_enemies` and `back_from_zone` (metres, as far as there is room). `break_chance` of `bots` is for this mode only.
 
 The code has the same numbers as defaults, used only where a match starts without the file (some tests). They are meant to be equal, but one is not: `repeat_damage` is 1.0 / 0.8 / 0.65 / 0.5 in the code and 1.0 / 0.7 / 0.5 / 0.35 in the file. The game uses the file.
 
@@ -128,4 +128,5 @@ The code has the same numbers as defaults, used only where a match starts withou
 - `panels` of an arena (optional): `tile` (metres from side to side of a hexagon) and `border` (metres of plain floor along the walls), both as `tools/arenas/orbit.py` paints the floor · `every` (ticks from one wave to the next), `warn` and `live` (ticks they glow and shock; together shorter than `every`) · `near` (metres from a fighter at most) · `damage`, `stun` (ticks).
 - `core` of an arena (optional), the disc in the middle that charges and shocks: `radius` (metres from the middle; for Orbit the inner edge of the ring `orbit.py` paints) · `first` (ticks into the fight until it charges), `every` (ticks from one time to the next) · `warn`, `live` (ticks it charges and shocks; together at most `every`, and `warn` at least as long as a panel glows and shocks, or the file is refused) · `damage`, `stun` (ticks).
 - `fire` of an arena (optional), a ring in the floor that burns one arc at a time (#105): `from` and `to` (metres from the middle to its two edges) · `arcs` (how many there are, spread evenly), `wide` (degrees of each; what is between them never burns), `at` (direction of the middle of the first one, degrees, 0 = +Z, 90 = +X) · `high` (metres above the upper floor that your feet have to be to pass over it) · `first` (ticks into the fight until the first arc glows; which one that is, is left to chance), `every` (ticks until the next one, going round) · `warn`, `live` (ticks it glows and burns; together shorter than `every`, or the file is refused) · `damage`, `stun` (ticks). Foundry has it round the edge of its pit, with the stairs between the arcs.
+- `zones` of an arena (optional), where the ring of zone mode can be (#108): `radius` (metres from its middle to its edge) and `places`, each with `name` (what you see on the screen) and `at` (x and z). The first one is where every match starts, so put it in the middle. Refused: fewer than two places, a radius under 1 m, a ring that reaches into a wall, and two that overlap. An arena without it has no zone mode.
 - `TrialDef`: a `name` and `steps`, each with a `label` and the `moves` that count for it.

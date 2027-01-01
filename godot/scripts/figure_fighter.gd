@@ -47,6 +47,7 @@ const SHOCK_GLOWS := 0.75
 const SHOCK_FADES := 0.3
 const ELECTRIC := Color(0.50, 0.86, 1.0)
 const FIERY := Color(1.0, 0.42, 0.10)
+const SAFE_BLINKS := 1.4 ## just back after a knockout, and nobody can hit him yet
 const BURN_GLOWS := 0.5 ## less, or he is lost among the flames
 ## Blade trail: how much of the blade it covers, and ticks to fade.
 const TRAIL_WIDTH := 0.55
@@ -320,7 +321,8 @@ func show_state(f: Dictionary, fraction: float, delta: float) -> void:
 	_figure.position.x = 0.0
 	if f.frozen and _state in SHAKING:
 		_figure.position.x = 0.02 if Engine.get_process_frames() % 4 < 2 else -0.02
-	_skin.set_shader_parameter("flash", 1.7 if _flash > 0 else 1.0)
+	var safe: int = f.get("safe", 0)
+	_skin.set_shader_parameter("flash", 1.7 if _flash > 0 else SAFE_BLINKS if safe % 20 > 10 else 1.0)
 
 	shown_ticks = lerpf(_prev_ticks, _ticks, fraction)
 	var length: float = _info.clips[clip].ticks

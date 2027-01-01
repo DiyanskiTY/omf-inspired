@@ -28,6 +28,14 @@ ArenaDef(
             (side: 270.0, wide: 2.4, long: 1.6),
         ]),
     ],
+    // Zone mode (#108): the pit first, then on the platform, on the terrace and its block, and on the plain floor.
+    zones: Some((radius: 3.5, places: [
+        (name: "Pit", at: (0.0, 0.0)),
+        (name: "One mark", at: (0.0, 14.0)),
+        (name: "Terrace", at: (14.0, 0.0)),
+        (name: "Three marks", at: (0.0, -14.0)),
+        (name: "Platform", at: (-13.5, 0.0)),
+    ])),
     spawns: [
         (position: (0.0, 0.0, -10.5), yaw: 0.0000),
         (position: (0.0, 0.0, -3.5), yaw: 3.1416),

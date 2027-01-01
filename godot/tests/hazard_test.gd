@@ -470,7 +470,7 @@ func _bone_at(slot: int, bone: String, on_it := Vector3.ZERO) -> Vector3:
 
 ## A match always has them; the key does nothing there.
 func _match_checks() -> void:
-	main.start_rounds(5, PackedStringArray(["striker", "vex", "striker", "vex", "striker", "vex", "striker", "vex", "striker", "vex"]))
+	main.start_fight(5, PackedStringArray(["striker", "vex", "striker", "vex", "striker", "vex", "striker", "vex", "striker", "vex"]))
 	want = [Vector2(sin(main.camera.yaw), cos(main.camera.yaw)), main.camera.yaw, 0]
 	await wait(60)
 	check("nothing glows before Fight", main._host.match_state().phase == "countdown" and panels().lit.is_empty())
@@ -480,9 +480,9 @@ func _match_checks() -> void:
 	var out: int = main.fighters.filter(func(f: Dictionary) -> bool: return f.state == "knocked_out").size()
 	check("but there panels always come, one for everybody or a few less in a crowd (%d)" % panels().lit.size(), came and panels().lit.size() in range(6, 11 - out))
 	check("and the core charges too", not core().lit and await until(func() -> bool: return core().lit, 1000) and main._core.visible)
-	main.start_rounds(1, PackedStringArray(["striker", "vex"]))
+	main.start_fight(1, PackedStringArray(["striker", "vex"]))
 	check("a new match starts with a dark core", not core().lit and not main._core.visible and main._core.live == 0.0)
-	main.start_rounds(5, PackedStringArray(["striker", "vex", "striker", "vex", "striker", "vex", "striker", "vex", "striker", "vex"]))
+	main.start_fight(5, PackedStringArray(["striker", "vex", "striker", "vex", "striker", "vex", "striker", "vex", "striker", "vex"]))
 	await until(func() -> bool: return panels().left == 12)
 	await shot("4_match_warning")
 	await wait(16)

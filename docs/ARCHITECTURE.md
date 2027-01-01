@@ -22,13 +22,14 @@
 - `aim_line.gd` — the line on the floor along your aim; it goes up and down with the floor.
 - `floor_panels.gd` — the panels in the floor that glow and shock, where `SimHost.panels` says.
 - `live_core.gd` — the core, the disc in the middle that charges and shocks, as `SimHost.core` tells it.
+- `zone_ring.gd` — the ring of zone mode and the place it goes to next, as `SimHost.zone` tells it. Plain so far.
 - `floor_fire.gd` — the grate that burns one arc at a time, on both floors and the step between them, and its flames, as `SimHost.fire` tells it.
 - `fight_effects.gd` — cuts, stars, shields, sparks, splinters, dust, lightning, marks on the floor and the flying blades. Drawn from the events of `SimHost` and from the fighters before and after a tick; decides nothing.
 - `grey_fighter.gd` — stand-in for robots without a figure yet.
-- `hud.gd` — shared with the 2D version; `to_screen` tells it where an arena point is drawn. In a match it also shows rounds won, clock, how many are left and the large words, all from `SimHost.match_state`.
+- `hud.gd` — shared with the 2D version; `to_screen` tells it where an arena point is drawn. In a match it also shows rounds won, clock, how many are left and the large words, all from `SimHost.match_state`, in zone mode points, the place of the ring and an arrow to it (`SimHost.zone`).
 - `bars.gd` — how the HUD draws a health bar, what stays pale during a combo, and how bars, words and arrows make room for each other (`make_room` pushes apart, `clear_of` moves one thing straight up or down).
 - `move_list.gd` — the move list on P. Built from `SimHost.move_list` each time it opens; it pauses the scene tree, so no tick runs until it closes.
-- `match_menu.gd` — the menu on M: match or practice, how many, in which arena (`SimHost.arenas`, or Random), who fights as what, and how a match ended. It pauses the scene tree like the move list. `page_parts.gd` holds what the two pages share: colours, letters, boxes.
+- `match_menu.gd` — the menu on M: match or practice, how many, in which mode, in which arena (`SimHost.arenas`, or Random), who fights as what, and how a match ended. It pauses the scene tree like the move list. `page_parts.gd` holds what the two pages share: colours, letters, boxes.
 - `main.tscn`, `main.gd`, `view.gd`, `fighter_view.gd`, `sprite_set.gd`, `marks.gd`, `effects.gd`, `art/` — the 2D version, to be removed once the 3D one has caught up.
 
 ## One tick
@@ -39,13 +40,14 @@ Inside a tick, sets run in this order (`SimSet`):
 2. **Act** — outside of a fight (before "Fight", after a round) only the aim of every `ControlInput` is kept, whoever wrote it; snapshot previous positions, advance state timers, choose the enemy each combo is on (`ComboFocus`), start actions from buffered presses (evade > jump > limb attacks).
 3. **Move** — velocities, gravity, landing, arena bounds, body-vs-body push.
 4. **Combat** — active hit spheres (a wide swing brings its own round to each enemy) vs hurt capsules, damage, hitstun/launch, `HitLanded` messages, then what the arena does (`hazards.rs`: the wire before the strikes, core, panels and fire after them, `Shocked` messages). Does not run outside of a fight.
-5. **Rules** — practice refill and revive, in a match the rounds (`rounds.rs`), tick counter.
+5. **Rules** — practice refill and revive, in a match the rounds (`rounds.rs`), in zone mode the ring, its points and coming back (`zone.rs`), tick counter.
 
 ## Data
 - `Body` holds sim position/velocity/facing plus `prev_*` for render interpolation. The renderer never writes it.
 - `FighterState` is the in-match state machine (Free, Attack, Evade, HitStun, Launched, Knockdown, FloorRoll, GetUp, KnockedOut).
 - `ComboFocus` is the enemy a fighter is comboing: the leap after a launch goes to them. Only when it is switched on (`on`, off at the start, #78) do attacks turn to them instead of the aim (#76). It works the same for every control source.
-- `MatchState` is where a match stands: round, phase (Countdown, Fight, Pause, Over), rounds won per `Team`. It is a resource of the sim, moved on by `match_flow`, and does nothing in practice. `back_to_start` puts every fighter back to its `StartPlace`, for a new round and for F3 alike.
+- `MatchState` is where a match stands: round, phase (Countdown, Fight, Pause, Over), rounds won per `Team`. It is a resource of the sim, moved on by `match_flow`, and does nothing in practice. `back_to_start` puts every fighter back to its `StartPlace`, for a new round and for F3 alike. Zone mode uses the same: countdown, one fight, over.
+- `Zone` is where the ring is and will be next, who holds it and what each team has. `Meters.safe` are the ticks for which nobody can hit somebody who just came back.
 - `Panels` are the shock panels that glow or shock now and when the next ones come. New places come from `SimRng`; bots read them like everybody sees them, a little late. `Core` is the same for the disc in the middle, which always lights up at the same times, and `Fire` for the ring that burns one arc after the other.
 - `Robot(Arc<RobotDef>)` is the content; moves are frame data in `assets/robots/*.ron`.
 - `Arena(ArenaDef)` from `assets/arenas/*.ron`. `Ground` is made from it whenever it changes: the walls as a list, each with the way it faces and how far it is from the middle, and the raised and sunken parts with their edges and stairs. `floor_at` says how high it is anywhere, 0 where an arena has no parts.

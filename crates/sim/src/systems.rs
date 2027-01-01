@@ -760,8 +760,11 @@ pub(crate) fn act(
 
     // Bursts throw nearby enemies away.
     for (b_slot, b_team, b_pos) in bursts {
-        for (slot, team, robot, _, _, _, mut body, mut state, _, mut tempo, mut combo) in &mut q {
-            if *slot == b_slot || *team == b_team || state.is_invulnerable(&robot.0) {
+        for (slot, team, robot, _, _, meters, mut body, mut state, _, mut tempo, mut combo) in
+            &mut q
+        {
+            let untouched = state.is_invulnerable(&robot.0) || meters.safe > 0;
+            if *slot == b_slot || *team == b_team || untouched {
                 continue;
             }
             let d = body.position - b_pos;
@@ -1428,6 +1431,8 @@ pub(crate) fn resolve_hits(
         })
         .collect();
     fighters.sort_by_key(|f| f.0);
+    // Back after a knockout: for them there is no attack at all.
+    let safe: Vec<PlayerSlot> = q.iter().filter(|f| f.7.safe > 0).map(|f| *f.1).collect();
     // Dodgers an attack would have hit early in their dodge: (dodger, attacker).
     let mut perfect_dodges: Vec<(Entity, Option<Entity>)> = Vec::new();
 
@@ -1456,6 +1461,7 @@ pub(crate) fn resolve_hits(
             if d_e == a_e
                 || (!rules.friendly_fire && d_team == a_team)
                 || juggle_capped
+                || safe.contains(d_slot)
                 || hit_mask & (1u16 << d_slot.0.min(15)) != 0
             {
                 continue;
@@ -1514,6 +1520,7 @@ pub(crate) fn resolve_hits(
         for (d_slot, d_e, d_team, d_robot, d_body, d_state, _) in &fighters {
             if *d_slot != p.owner
                 && (rules.friendly_fire || *d_team != p.team)
+                && !safe.contains(d_slot)
                 && d_state.is_invulnerable(d_robot)
                 && is_perfect_dodge(d_state, &rules)
                 && touching(d_robot, d_body)
@@ -1526,6 +1533,7 @@ pub(crate) fn resolve_hits(
             .find(|(d_slot, _, d_team, d_robot, d_body, d_state, _)| {
                 *d_slot != p.owner
                     && (rules.friendly_fire || *d_team != p.team)
+                    && !safe.contains(d_slot)
                     && !d_state.is_invulnerable(d_robot)
                     && touching(d_robot, d_body)
             });
@@ -1572,6 +1580,7 @@ pub(crate) fn resolve_hits(
                 || *d_slot == h.by
                 || d_combo.hurled.is_some_and(|o| o.by == h.by)
                 || (!rules.friendly_fire && d_team == by_team)
+                || safe.contains(d_slot)
                 || (h.struck | kicked) & (1u16 << d_slot.0.min(15)) != 0
                 || !sphere_hits_capsule(center, hurl.radius, hurt_capsule(d_body, d_robot))
             {

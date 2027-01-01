@@ -565,7 +565,7 @@ func _camera_follows() -> void:
 
 ## Ten fighters for a while: they use stairs and jump up, and nobody is drawn below the floor.
 func _bots_fight_there() -> void:
-	main.start_rounds(5, PackedStringArray(["striker", "vex", "striker", "vex", "striker", "vex", "striker", "vex", "striker", "vex"]))
+	main.start_fight(5, PackedStringArray(["striker", "vex", "striker", "vex", "striker", "vex", "striker", "vex", "striker", "vex"]))
 	main._host.set_refill(true)
 	var heights := {}
 	var lowest := 9.0

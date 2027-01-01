@@ -134,7 +134,7 @@ func _swing(f: Dictionary) -> void:
 func _color(f: Dictionary) -> Color:
 	if _flash > 0:
 		return STRUCK
-	if f.invulnerable:
+	if f.invulnerable or f.safe > 0:
 		return DOWN if f.state in ["knockdown", "knocked_out"] else SAFE
 	if f.state in ["charging", "skill_charging"] or (f.state == "attack" and f.frame <= f.startup):
 		return WIND_UP

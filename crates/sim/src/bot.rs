@@ -10,7 +10,8 @@ use crate::fighter::*;
 use crate::hazards::{Core, Fire, Floor, Panels};
 use crate::input::{Buttons, ControlInput, PlayerInput};
 use crate::systems::SKILL_BUTTONS;
-use crate::{Arena, BotRules, DT, Ground, MatchRules, SimRng, SimTick};
+use crate::zone::{Zone, ZonesDef};
+use crate::{Arena, BotRules, DT, Ground, MatchMode, MatchRules, SimRng, SimTick};
 
 /// A bot that fights walks up to this distance (m) and starts a string.
 const STRING_RANGE: f32 = 2.0;
@@ -22,6 +23,18 @@ const SKILL_HEIGHT: f32 = 1.5;
 const DODGE_OFF: u16 = 15;
 /// Otherwise they walk, and look this far ahead (m) for a panel beside it.
 const STEP_OFF: f32 = 2.3;
+/// In the ring of zone mode means at least this far (m) from its edge, and
+/// with nothing to do they stand within this part of it.
+const WELL_IN: f32 = 0.4;
+const INNER_PART: f32 = 0.6;
+/// An enemy this far (m) outside of the ring is not worth leaving it for.
+const LEFT_ALONE: f32 = 1.0;
+/// On the way to the ring they fight whoever is closer than this (m), and keep
+/// facing whoever is closer than that; otherwise they look where they go.
+const IN_THE_WAY: f32 = 2.5;
+const KEEPS_FACING: f32 = 6.0;
+/// Ticks a heavy is held longer than it takes to charge it.
+const HOLD_ON: u16 = 4;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BotMode {
@@ -111,6 +124,8 @@ impl RelativeInput {
 #[derive(Component, Clone, Debug, Default)]
 pub struct Bot {
     pub mode: BotMode,
+    /// Only ever fights, whatever else would win the match (Fight mode).
+    pub brawls: bool,
     /// Ticks until the bot decides something new (Fight mode).
     pub cooldown: u16,
     /// Remaining presses in the string it is performing.
@@ -170,9 +185,11 @@ pub fn drive_bots(
     panels: Res<Panels>,
     core: Res<Core>,
     fire: Res<Fire>,
-    tick: Res<SimTick>,
+    (tick, zone): (Res<SimTick>, Res<Zone>),
     mut rng: ResMut<SimRng>,
 ) {
+    let zones = arena.0.zones.as_ref();
+    let zones = zones.filter(|_| rules.mode == MatchMode::Zone);
     let floor = Floor {
         panels: arena.0.panels.map(|def| (&*panels, def)),
         core: arena.0.core.map(|def| (&*core, def)),
@@ -212,7 +229,8 @@ pub fn drive_bots(
         };
         let enemy = seen
             .iter()
-            .filter(|s| s.team != me.team && s.alive)
+            // Whoever has just come back can't be hit, so they leave them alone.
+            .filter(|s| s.team != me.team && s.alive && s.meters.safe == 0)
             .min_by(|a, b| {
                 a.position
                     .distance(me.position)
@@ -247,7 +265,9 @@ pub fn drive_bots(
             }
             BotMode::Fight => {
                 let floor = (&*ground, floor);
-                fight(&mut bot, me, enemy, aim, floor, &rules.bots, &mut rng)
+                let goal = zones.filter(|_| !bot.brawls);
+                let goal = goal.map(|def| Goal::new(def, &zone, me));
+                fight(&mut bot, me, enemy, aim, floor, goal, &rules.bots, &mut rng)
             }
             BotMode::Escape => {
                 // Burst after a few hits; dodge as the landing approaches.
@@ -283,17 +303,110 @@ pub fn drive_bots(
     }
 }
 
+/// The ring a bot wants to be in.
+#[derive(Clone, Copy)]
+struct Goal {
+    at: Vec2,
+    radius: f32,
+}
+
+impl Goal {
+    /// The one that counts, or the next one when it is time to go there.
+    fn new(def: &ZonesDef, zone: &Zone, me: &Seen) -> Self {
+        let way = |place: usize| def.middle(place).distance(me.position.xz());
+        let soon = |place: &usize| zone.left as f32 * DT <= way(*place) / me.robot.walk_speed;
+        let place = zone.next.filter(soon).unwrap_or(zone.at);
+        Self {
+            at: def.middle(place),
+            radius: def.radius,
+        }
+    }
+
+    /// What somebody does about it who has nothing else to do, `None` = nothing
+    /// keeps them from fighting this enemy.
+    fn calls(&self, at: Vec2, enemy: Option<Vec2>) -> Option<Move> {
+        let off = at.distance(self.at);
+        let inside = off < self.radius - WELL_IN;
+        let worth_it = enemy.is_some_and(|e| {
+            let in_the_way = e.distance(at) <= IN_THE_WAY;
+            let comes_in = e.distance(self.at) <= self.radius + LEFT_ALONE;
+            if inside { comes_in } else { in_the_way }
+        });
+        let stays = off <= self.radius * INNER_PART;
+        (!worth_it).then_some(if stays { Move::Stay } else { Move::Go })
+    }
+}
+
+enum Move {
+    Stay,
+    Go,
+}
+
+/// Walks there: up the stairs or, if they are far round, onto the step with a
+/// jump, and round what hurts.
+fn walk(me: &Seen, to: Vec2, aim: f32, ground: &Ground, floor: &Floor, fire: bool) -> PlayerInput {
+    let route = ground.route(me.position, to, me.robot.radius, fire);
+    let way = floor.way_round(me.position.xz(), route.to);
+    let jumps = route.jump && me.grounded && me.state == FighterState::Free;
+    let press = if jumps { Buttons::JUMP } else { Buttons::NONE };
+    PlayerInput::new(way, aim, press)
+}
+
+fn can_step_off(me: &Seen) -> bool {
+    matches!(
+        me.state,
+        FighterState::Free | FighterState::Guard | FighterState::Attack { .. }
+    )
+}
+
+/// On floor that glows: off it, with a dodge if there is no time to walk. Once
+/// it shocks it has got them already.
+fn step_off(bot: &mut Bot, me: &Seen, aim: f32, floor: &Floor) -> Option<PlayerInput> {
+    let at = me.position.xz();
+    let left = floor.hurts_in(at).filter(|_| can_step_off(me))?;
+    let hurry = (1..DODGE_OFF).contains(&left);
+    let far = if hurry {
+        me.robot.dodge.speed * me.robot.dodge.ticks as f32 * DT
+    } else {
+        STEP_OFF
+    };
+    (bot.string_left, bot.hold_ticks, bot.guard_ticks) = (0, 0, 0);
+    let press = if hurry { Buttons::DODGE } else { Buttons::NONE };
+    Some(PlayerInput::new(floor.way_off(at, far), aim, press))
+}
+
+#[allow(clippy::too_many_arguments)]
 fn fight(
     bot: &mut Bot,
     me: &Seen,
     enemy: Option<&Seen>,
     aim: f32,
     (ground, floor): (&Ground, Floor),
+    goal: Option<Goal>,
     rules: &BotRules,
     rng: &mut SimRng,
 ) -> PlayerInput {
+    let at = me.position.xz();
+    let go = |goal: Goal| {
+        let fire = floor.fire_between(at, goal.at);
+        let near = |e: &Seen| e.position.xz().distance(at) < KEEPS_FACING;
+        let way = goal.at - at;
+        let aim = if enemy.is_some_and(near) {
+            aim
+        } else {
+            way.x.atan2(way.y)
+        };
+        walk(me, goal.at, aim, ground, &floor, fire)
+    };
     let Some(e) = enemy else {
-        return PlayerInput::new(Vec2::ZERO, aim, Buttons::NONE);
+        let wait = PlayerInput::new(Vec2::ZERO, aim, Buttons::NONE);
+        let Some(goal) = goal else {
+            return wait;
+        };
+        return step_off(bot, me, aim, &floor).unwrap_or_else(|| match goal.calls(at, None) {
+            Some(Move::Go) => go(goal),
+            _ => wait,
+        });
     };
     let to = e.position - me.position;
     let flat = Vec2::new(to.x, to.z);
@@ -317,28 +430,16 @@ fn fight(
         return PlayerInput::new(way, aim, press);
     }
 
-    // On floor that glows: off it, with a dodge if there is no time to walk.
-    // Once it shocks it has got them already.
-    let at = me.position.xz();
-    if matches!(
-        me.state,
-        FighterState::Free | FighterState::Guard | FighterState::Attack { .. }
-    ) {
-        if let Some(left) = floor.hurts_in(at) {
-            let hurry = (1..DODGE_OFF).contains(&left);
-            let far = if hurry {
-                me.robot.dodge.speed * me.robot.dodge.ticks as f32 * DT
-            } else {
-                STEP_OFF
-            };
-            (bot.string_left, bot.hold_ticks, bot.guard_ticks) = (0, 0, 0);
-            let press = if hurry { Buttons::DODGE } else { Buttons::NONE };
-            return PlayerInput::new(floor.way_off(at, far), aim, press);
-        }
-        // Not after somebody who stands on it: better wait for them outside.
-        if bot.string_left == 0 && dist <= STRING_RANGE && floor.hurts(e.position.xz()) {
-            return PlayerInput::new(Vec2::ZERO, aim, Buttons::NONE);
-        }
+    if let Some(off) = step_off(bot, me, aim, &floor) {
+        return off;
+    }
+    // Not after somebody who stands on it: better wait for them outside.
+    if can_step_off(me)
+        && bot.string_left == 0
+        && dist <= STRING_RANGE
+        && floor.hurts(e.position.xz())
+    {
+        return PlayerInput::new(Vec2::ZERO, aim, Buttons::NONE);
     }
 
     let fire = floor.fire_between(at, e.position.xz());
@@ -412,13 +513,31 @@ fn fight(
         }
     }
 
+    if let Some(goal) = goal
+        && bot.string_left == 0
+        && me.state == FighterState::Free
+    {
+        // Whoever only stands there guarding gets a held heavy.
+        if bot.cooldown == 0
+            && dist <= STRING_RANGE
+            && e.state.is_guarding()
+            && rng.below(100) < rules.break_chance
+        {
+            bot.hold = Buttons::HEAVY;
+            bot.hold_ticks = me.robot.charge_ticks + HOLD_ON;
+            bot.cooldown = bot.hold_ticks + 30;
+            return PlayerInput::new(Vec2::ZERO, aim, Buttons::HEAVY);
+        }
+        // Whoever comes in is fought, but nobody is chased far out of it.
+        match goal.calls(at, Some(e.position.xz())) {
+            Some(Move::Go) => return go(goal),
+            Some(Move::Stay) => return PlayerInput::new(Vec2::ZERO, aim, Buttons::NONE),
+            None => {}
+        }
+    }
+
     if dist > STRING_RANGE && bot.string_left == 0 {
-        // Up the stairs or, if they are far round, onto the step with a jump.
-        let route = ground.route(me.position, e.position.xz(), me.robot.radius, fire);
-        let way = floor.way_round(at, route.to);
-        let jumps = route.jump && me.grounded && me.state == FighterState::Free;
-        let press = if jumps { Buttons::JUMP } else { Buttons::NONE };
-        return PlayerInput::new(way, aim, press);
+        return walk(me, e.position.xz(), aim, ground, &floor, fire);
     }
     if bot.cooldown > 0 {
         return PlayerInput::new(Vec2::ZERO, aim, Buttons::NONE);

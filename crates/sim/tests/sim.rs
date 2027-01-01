@@ -1437,6 +1437,7 @@ fn rules_file_matches_code_defaults() {
     assert_eq!(file.juggle_lift, code.juggle_lift);
     assert_eq!(file.bots, code.bots);
     assert_eq!(file.rounds, code.rounds);
+    assert_eq!(file.zone, code.zone);
     assert_eq!(file.burst_knockdown, code.burst_knockdown);
     assert_eq!(file.whiff_delay, code.whiff_delay);
 }
@@ -3453,7 +3454,7 @@ fn vex_skills_cancel_her_strings_only_on_hit() {
 }
 
 #[test]
-fn vex_dash_follows_the_movement_keys_is_invulnerable_and_costs_sp() {
+fn vex_dash_follows_the_movement_keys_and_is_invulnerable() {
     let r = vex();
     let dash = r.moves[r.move_index("v_phase").unwrap()].clone();
     let mut w = app();
@@ -3467,22 +3468,55 @@ fn vex_dash_follows_the_movement_keys_is_invulnerable_and_costs_sp() {
     let p = body(&w, a).position;
     assert!(p.x < -2.0 && p.z.abs() < 0.5, "dashed right: {p}");
     assert!(!state(&w, a).is_invulnerable(&r));
-    let m = meters(&w, a);
-    assert!(
-        (m.max_stamina - m.stamina - dash.stamina_cost).abs() < 0.5,
-        "{}",
-        m.stamina
-    );
-    // Out of SP: no dash.
-    let mut app2 = app();
-    let b = spawn_robot(&mut app2, 0, 0, Vec3::ZERO, 0.0, r.clone());
-    app2.world_mut().get_mut::<Meters>(b).unwrap().stamina = 10.0;
-    tap(&mut app2, b, 0.0, Buttons::SKILL1);
-    assert!(
-        state(&app2, b).current_move(&r).is_none(),
-        "{:?}",
-        state(&app2, b)
-    );
+}
+
+/// A skill costs its cooldown and nothing else (#109): each one starts without
+/// any stamina and takes none, Vex's Q too.
+#[test]
+fn no_skill_costs_stamina() {
+    for r in [robot(), vex()] {
+        for button in [
+            Buttons::SKILL1,
+            Buttons::SKILL2,
+            Buttons::SKILL3,
+            Buttons::SKILL4,
+        ] {
+            for sp in [0.0, r.max_stamina as f32] {
+                let mut app = app();
+                let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, r.clone());
+                let mut m = app.world_mut().get_mut::<Meters>(a).unwrap();
+                // None comes back meanwhile.
+                (m.stamina, m.stamina_delay) = (sp, 600);
+                tap(&mut app, a, 0.0, button);
+                let mut seen = false;
+                for _ in 0..90 {
+                    seen |= state(&app, a).current_move(&r).is_some();
+                    step(&mut app);
+                }
+                assert!(seen, "{} {button:?} with {sp}", r.name);
+                assert_eq!(meters(&app, a).stamina, sp, "{} {button:?}", r.name);
+            }
+        }
+    }
+}
+
+/// No move asks for stamina today, but a file can: then it can't start without.
+#[test]
+fn a_move_with_a_stamina_cost_needs_that_much() {
+    let mut r = (*vex()).clone();
+    let dash = r.move_index("v_phase").unwrap();
+    r.moves[dash].stamina_cost = 20.0;
+    let r = Arc::new(r);
+    for (sp, starts) in [(19.0, false), (20.0, true)] {
+        let mut app = app();
+        let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, r.clone());
+        let mut m = app.world_mut().get_mut::<Meters>(a).unwrap();
+        (m.stamina, m.stamina_delay) = (sp, 600);
+        tap(&mut app, a, 0.0, Buttons::SKILL1);
+        assert_eq!(state(&app, a).current_move(&r).is_some(), starts, "{sp}");
+        let left = if starts { 0.0 } else { sp };
+        assert_eq!(meters(&app, a).stamina, left);
+    }
 }
 
 #[test]
@@ -3716,7 +3750,7 @@ fn q_again_is_the_stab_once_for_each_dash() {
     let (id, m) = press(&mut app, Buttons::SKILL1);
     assert_eq!(id, "v_phase");
     let (sp, cooldown) = (m.stamina, m.cooldowns[0]);
-    // Still on cooldown, but her hair glows from Q: the stab. It costs no SP,
+    // Still on cooldown, but her hair glows from Q: the stab. It
     // starts the cooldown anew and puts the glow out.
     let (id, m) = press(&mut app, Buttons::SKILL1);
     assert_eq!((id.as_str(), m.glow), ("v_stab", 0));

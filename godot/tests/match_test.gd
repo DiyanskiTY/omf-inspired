@@ -154,6 +154,8 @@ func _menu_checks() -> void:
 	await key(KEY_UP)
 	check("arrow keys go from button to button", root.gui_get_focus_owner() != button("Fight"))
 	await key(KEY_UP)
+	if root.gui_get_focus_owner() == button("Mode: Rounds"): # mode and stage stand side by side
+		await key(KEY_RIGHT)
 	check("above them is the stage, Orbit at first", root.gui_get_focus_owner() == button("Stage: Orbit") and says_in("37 x 37 m. "))
 	for next: Array in [["Stage: Practice Bay", "30 x 30 m. "], ["Stage: Step Yard", "40 x 40 m. "], ["Stage: Random", "Left to chance"], ["Stage: Foundry", "30 x 30 m. "], ["Stage: Orbit", "37 x 37 m. "]]:
 		await key(KEY_ENTER)
@@ -173,7 +175,7 @@ func _menu_checks() -> void:
 	for per_side in range(1, 6):
 		await click(button("%dv%d" % [per_side, per_side]).get_global_rect().get_center())
 		await wait(2)
-		check("%dv%d fits on the screen (%s)" % [per_side, per_side, menu.get_combined_minimum_size()], fits() and buttons().size() == 9 + per_side * 2)
+		check("%dv%d fits on the screen (%s)" % [per_side, per_side, menu.get_combined_minimum_size()], fits() and buttons().size() == 10 + per_side * 2)
 	await shot("2_menu_5v5")
 	check("your choice is still there", button("You: Vex") != null)
 	await click(button("3v3").get_global_rect().get_center())
@@ -323,7 +325,7 @@ func _nothing(_tick: int) -> Array:
 
 
 func _win_and_lose() -> void:
-	main.start_rounds(1, PackedStringArray(["striker", "vex"]))
+	main.start_fight(1, PackedStringArray(["striker", "vex"]))
 	main._host.set_dummy_mode("Stand")
 	main.scripted_input = _attack
 	await in_phase("countdown")
@@ -373,7 +375,7 @@ func _win_and_lose() -> void:
 ## Nobody does anything until the clock runs out. In an arena whose floor lets them.
 func _time_up() -> void:
 	main.arena = "practice_bay"
-	main.start_rounds(1, PackedStringArray(["striker", "vex"]))
+	main.start_fight(1, PackedStringArray(["striker", "vex"]))
 	main._host.set_dummy_mode("Stand")
 	await in_phase("fight")
 	await until(func() -> bool: return state().clock < 540)
@@ -384,7 +386,7 @@ func _time_up() -> void:
 	check("time up with equal bars is a draw, a round for both (%s, %s)" % [words[0], words[1]], words == PackedStringArray(["Draw", "Time up"]) and state().wins == PackedInt32Array([1, 1]) and hud._clock == 0)
 	await shot("7c_time_up")
 	main.arena = "orbit"
-	main.start_rounds(1, PackedStringArray(["striker", "vex"]))
+	main.start_fight(1, PackedStringArray(["striker", "vex"]))
 	main._host.set_dummy_mode("Stand")
 	await in_phase("fight")
 	var quiet := cheering() == 0.0
@@ -396,7 +398,7 @@ func _time_up() -> void:
 func _out_checks() -> void:
 	var out := func() -> bool: return me().state == "knocked_out" and state().phase == "fight" and alive(0).size() == 2
 	for attempt in 8: # until you are the first one of your team to go out, in the first round
-		main.start_rounds(3, PackedStringArray(["vex", "striker", "vex", "striker", "vex", "striker"]))
+		main.start_fight(3, PackedStringArray(["vex", "striker", "vex", "striker", "vex", "striker"]))
 		main.scripted_input = _walk_in
 		if await until(func() -> bool: return out.call() or state().phase == "pause"):
 			if out.call():
@@ -435,7 +437,7 @@ func _out_checks() -> void:
 func _words_checks() -> void:
 	var screen := Rect2(Vector2.ZERO, hud.size)
 	for per_side: int in [1, 5]:
-		main.start_rounds(per_side, PackedStringArray(["striker", "vex", "striker", "vex", "striker", "vex", "striker", "vex", "striker", "vex"]))
+		main.start_fight(per_side, PackedStringArray(["striker", "vex", "striker", "vex", "striker", "vex", "striker", "vex", "striker", "vex"]))
 		main.scripted_input = _nothing
 		var said := {}
 		var bad := 0

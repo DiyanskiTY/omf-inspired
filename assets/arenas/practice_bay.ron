@@ -5,6 +5,14 @@ ArenaDef(
     about: "Small and plain, best for 1v1 and 2v2. Nothing in it hurts.",
     half_extents: (15.0, 15.0),
     line_up: (apart: 22.0, beside: 2.5), // matches in rounds: 4 m from the walls, TODO(tune)
+    // Zone mode (#108): the middle first, then before the marks on the four walls. TODO(tune)
+    zones: Some((radius: 3.5, places: [
+        (name: "Middle", at: (0.0, 0.0)),
+        (name: "One mark", at: (0.0, 10.0)),
+        (name: "Two marks", at: (10.0, 0.0)),
+        (name: "Three marks", at: (0.0, -10.0)),
+        (name: "Four marks", at: (-10.0, 0.0)),
+    ])),
     spawns: [
         (position: (0.0, 0.0, -4.0), yaw: 0.0),
         (position: (0.0, 0.0, 4.0), yaw: 3.14159265),

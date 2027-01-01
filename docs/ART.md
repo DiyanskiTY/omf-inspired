@@ -61,6 +61,10 @@ How the game is drawn and what every new picture, figure and effect has to follo
 | SHOCKED, somebody all pale blue with their arms wide, lightning over them | the wire or the floor has them; they can't act |
 | cracks and dust on the floor | knocked down, or bounced off the floor |
 | a ring on the floor, blue or orange | somebody breaks out; it is as wide as it pushes |
+| a large ring on the floor: dashed and white, two blue lines, or red with teeth pointing outwards | the ring of zone mode: nobody holds it, your team does, the others do. Plain until the owner has played it |
+| a thin dashed ring | where that one goes next |
+| a small ring with a point at the edge of the screen | the way to it, thinner for the next place |
+| SAFE over somebody who blinks | just back in zone mode, nothing can hit them yet |
 | a crescent with light on the floor below it | a flying blade; yours is blue, the enemy's orange. A charged one stands upright |
 
 - Whether a move counts as fist or blade comes from its drawing: `export.py` writes `blunt` next to the streaks.
