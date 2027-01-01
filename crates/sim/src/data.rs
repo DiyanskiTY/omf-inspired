@@ -9,7 +9,8 @@ use bevy::math::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::fighter::Team;
-use crate::hazards::{PanelsDef, WireDef};
+use crate::ground::{Ground, Outline, PartDef};
+use crate::hazards::{CoreDef, FireDef, PanelsDef, WireDef};
 
 /// Which attack button starts or continues a string.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -827,15 +828,27 @@ pub struct LineUp {
 pub struct ArenaDef {
     pub id: String,
     pub name: String,
+    /// One line for whoever chooses an arena; its size is told anyway.
+    #[serde(default)]
+    pub about: String,
     /// Half size of the walkable floor on X and Z, centred on the origin.
     pub half_extents: (f32, f32),
+    /// The shape of the floor within that size.
+    #[serde(default)]
+    pub outline: Outline,
     /// Starting places in practice, by slot.
     pub spawns: Vec<SpawnPoint>,
     /// How teams line up for a match in rounds.
     pub line_up: LineUp,
-    /// What hurts you here: a wire on the walls, panels in the floor.
+    /// What hurts you here: a wire on the walls, panels in the floor, the core
+    /// in the middle, fire out of a ring round it.
     pub wire: Option<WireDef>,
     pub panels: Option<PanelsDef>,
+    pub core: Option<CoreDef>,
+    pub fire: Option<FireDef>,
+    /// What is higher or lower than the rest of the floor (none = all flat).
+    #[serde(default)]
+    pub parts: Vec<PartDef>,
 }
 
 impl ArenaDef {
@@ -844,12 +857,35 @@ impl ArenaDef {
         if def.spawns.is_empty() {
             return Err(format!("arena '{}': no spawn points", def.id));
         }
+        let (hx, hz) = def.half_extents;
+        if matches!(def.outline, Outline::Sides(n) if n < 4 || hx != hz) {
+            return Err(format!(
+                "arena '{}': equal sides need at least four, and the same half extents",
+                def.id
+            ));
+        }
         if let Some(panels) = &def.panels {
             panels
                 .check()
                 .map_err(|e| format!("arena '{}': {e}", def.id))?;
         }
+        if let Some(core) = &def.core {
+            core.check(def.panels.as_ref())
+                .map_err(|e| format!("arena '{}': {e}", def.id))?;
+        }
+        if let Some(fire) = &def.fire {
+            fire.check()
+                .map_err(|e| format!("arena '{}': {e}", def.id))?;
+        }
+        Ground::check(&def).map_err(|e| format!("arena '{}': {e}", def.id))?;
         Ok(def)
+    }
+
+    /// The same place, on the floor there.
+    fn on_the_floor(&self, mut place: SpawnPoint) -> SpawnPoint {
+        let (x, _, z) = place.position;
+        place.position.1 = Ground::new(self).floor_at(Vec2::new(x, z));
+        place
     }
 
     /// Spawn point for the n-th fighter; wraps and offsets when there are
@@ -859,7 +895,7 @@ impl ArenaDef {
         let lap = (index / self.spawns.len()) as f32;
         let mut p = base;
         p.position.0 += lap * 1.5;
-        p
+        self.on_the_floor(p)
     }
 
     /// Where everybody starts a round, one place for each entry of `teams`.
@@ -884,10 +920,10 @@ impl ArenaDef {
             let shift = if size % 2 == 0 { 0.5 } else { 0.0 };
             let along = (from_middle - shift) * self.line_up.beside;
             let at = left * along - ahead * self.line_up.apart / 2.0;
-            SpawnPoint {
+            self.on_the_floor(SpawnPoint {
                 position: (at.x, 0.0, at.y),
                 yaw,
-            }
+            })
         };
         teams.iter().enumerate().map(place).collect()
     }

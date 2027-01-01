@@ -1,12 +1,18 @@
-//! What in an arena hurts whoever comes too close: the wire on the walls and
-//! the panels in the floor (DECISIONS #97). They belong to no team and hit
+//! What in an arena hurts whoever comes too close: the wire on the walls, the
+//! panels in the floor (DECISIONS #97), its core, the disc in the middle (#101),
+//! and the fire out of a ring in it (#105). They belong to no team and hit
 //! everybody alike.
+
+use std::f32::consts::TAU;
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::fighter::*;
-use crate::{Arena, MatchMode, MatchRules, MatchState, SimRng, SimTick, rounds};
+use crate::{Arena, Ground, MatchMode, MatchRules, MatchState, SimRng, SimTick, Wall, rounds};
+
+/// So far (m) bots keep from fire.
+const BESIDE_FIRE: f32 = 0.25;
 
 /// The wire along the walls. Whoever is thrown into it so hard that they
 /// bounce off hangs there for a moment first.
@@ -77,11 +83,23 @@ impl PanelsDef {
         self.hexagon(at).distance(panel) < self.tile * 1.1
     }
 
+    /// How far a panel reaches from its middle, looking this way.
+    fn reach(&self, way: Vec2) -> f32 {
+        // Its outer hexagons lie at 0, 60, ... degrees, their corners between.
+        let furthest = |first: f32, far: f32| {
+            (0..6)
+                .map(|i| Vec2::from_angle((first + i as f32 * 60.0).to_radians()).dot(way) * far)
+                .fold(0.0, f32::max)
+        };
+        furthest(0.0, self.tile) + furthest(30.0, self.tile / 3f32.sqrt())
+    }
+
     /// The panels no further than `near` from here that lie clear of the walls
     /// and of these others.
-    fn around(&self, at: Vec2, half: Vec2, others: &[Vec2]) -> Vec<Vec2> {
-        let out = Vec2::new(1.5 * self.tile, self.row() + self.tile / 3f32.sqrt());
-        let room = half - self.border - out;
+    fn around(&self, at: Vec2, ground: &Ground, others: &[Vec2]) -> Vec<Vec2> {
+        let far = |w: &Wall| (w.out, w.from_middle - self.border - self.reach(w.out));
+        let limits: Vec<(Vec2, f32)> = ground.walls.iter().map(far).collect();
+        let clear = |m: &Vec2| limits.iter().all(|(out, far)| m.dot(*out) <= *far);
         let rows = (self.near / self.row()).ceil() as i32 + 1;
         let across = (self.near / self.tile).ceil() as i32 + 1;
         let (row, n) = (
@@ -91,9 +109,251 @@ impl PanelsDef {
         (row - rows..=row + rows)
             .flat_map(|r| (n - across..=n + across).map(move |i| (i, r)))
             .map(|(i, r)| self.middle(i, r))
-            .filter(|m| m.distance(at) <= self.near && m.abs().cmple(room).all())
+            .filter(|m| m.distance(at) <= self.near && clear(m))
             .filter(|m| others.iter().all(|o| o.distance(*m) > self.tile * 2.5))
             .collect()
+    }
+}
+
+/// The core: the disc in the middle of the arena. Now and then it charges, and
+/// then shocks whoever is on it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CoreDef {
+    /// How far it reaches from the middle (m).
+    pub radius: f32,
+    /// Ticks until it begins to charge: from the start of a fight, and from
+    /// one time to the next.
+    pub first: u16,
+    pub every: u16,
+    /// Ticks it only charges, and ticks it shocks after that.
+    pub warn: u16,
+    pub live: u16,
+    pub damage: i32,
+    pub stun: u16,
+}
+
+impl CoreDef {
+    pub(crate) fn check(&self, panels: Option<&PanelsDef>) -> Result<(), String> {
+        if self.radius <= 0.0 || self.every < self.warn + self.live {
+            return Err("core: it has to rest before it charges again".into());
+        }
+        // Or one that came up just before would shock them a second time.
+        if panels.is_some_and(|p| self.warn < p.warn + p.live) {
+            return Err("core: it has to warn for as long as a panel lasts".into());
+        }
+        Ok(())
+    }
+
+    fn covers(&self, at: Vec2) -> bool {
+        at.length() < self.radius
+    }
+
+    fn times(&self) -> Times {
+        Times {
+            first: self.first,
+            every: self.every,
+            warn: self.warn,
+            live: self.live,
+        }
+    }
+}
+
+/// Fire out of a ring in the floor, round the middle of the arena. One arc of it
+/// burns at a time, then the next one going round.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FireDef {
+    /// The ring is this far from the middle, from its inner to its outer edge (m).
+    pub from: f32,
+    pub to: f32,
+    /// It burns everybody whose feet are lower than this (m, the arena's own
+    /// floor is at 0): a good jump goes over it.
+    pub high: f32,
+    /// How many arcs there are, evenly round, and how wide each is (degrees).
+    /// What lies between them never burns.
+    pub arcs: u8,
+    pub wide: f32,
+    /// Where the middle of the first one is: 0 = +Z, 90 = +X.
+    pub at: f32,
+    /// Ticks until an arc begins to glow: from the start of a fight, and from
+    /// one to the next.
+    pub first: u16,
+    pub every: u16,
+    /// Ticks it only glows, and ticks it burns after that.
+    pub warn: u16,
+    pub live: u16,
+    pub damage: i32,
+    pub stun: u16,
+}
+
+impl FireDef {
+    pub(crate) fn check(&self) -> Result<(), String> {
+        if !(0.0 < self.from && self.from < self.to) {
+            return Err("fire: the ring needs a width, and a middle that is free".into());
+        }
+        if self.arcs == 0 || self.wide <= 0.0 || self.wide * self.arcs as f32 > 360.0 {
+            return Err("fire: its arcs have to fit into the ring".into());
+        }
+        if self.every <= self.warn + self.live {
+            return Err("fire: an arc has to be out before the next one glows".into());
+        }
+        Ok(())
+    }
+
+    /// The way to the middle of this arc: 0 = +Z, a quarter turn = +X.
+    pub fn middle(&self, arc: u8) -> f32 {
+        self.at.to_radians() + TAU * arc as f32 / self.arcs as f32
+    }
+
+    /// Whether this spot is on this arc, or less than `beside` metres inside or
+    /// outside of it.
+    fn covers(&self, arc: u8, at: Vec2, beside: f32) -> bool {
+        let off = angle_diff(at.x.atan2(at.y), self.middle(arc)).abs();
+        (self.from - beside..self.to + beside).contains(&at.length())
+            && off < self.wide.to_radians() / 2.0
+    }
+
+    fn times(&self) -> Times {
+        Times {
+            first: self.first,
+            every: self.every,
+            warn: self.warn,
+            live: self.live,
+        }
+    }
+}
+
+/// When something in the floor goes off: ticks until it begins to warn, from the
+/// start of a fight and from one time to the next, and how long it warns and hurts.
+#[derive(Clone, Copy)]
+struct Times {
+    first: u16,
+    every: u16,
+    warn: u16,
+    live: u16,
+}
+
+/// How far something is that goes off again and again.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Rhythm {
+    /// Whether it has begun to warn since the fight began.
+    begun: bool,
+    /// Ticks since it last did, or since the fight began.
+    clock: u16,
+    /// Whom it has hurt this time: once each. Bitmask of player slots.
+    struck: u16,
+}
+
+impl Rhythm {
+    fn tick(&mut self, times: Times) {
+        self.clock += 1;
+        if self.clock >= if self.begun { times.every } else { times.first } {
+            *self = Self {
+                begun: true,
+                ..default()
+            };
+        }
+    }
+
+    /// Whether it warns or hurts now.
+    fn is_lit(&self, times: Times) -> bool {
+        self.begun && self.clock < times.warn + times.live
+    }
+
+    /// Ticks until it hurts, 0 while it does.
+    fn warning(&self, times: Times) -> u16 {
+        times.warn.saturating_sub(self.clock)
+    }
+
+    /// Ticks until it warns again, 0 while it is lit.
+    fn rests_for(&self, times: Times) -> u16 {
+        let every = if self.begun { times.every } else { times.first };
+        if self.is_lit(times) {
+            0
+        } else {
+            every - self.clock
+        }
+    }
+}
+
+/// How far the core is.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Core {
+    /// Practice: whether it ever charges, as with the panels.
+    pub on: bool,
+    rhythm: Rhythm,
+}
+
+impl Core {
+    /// It rests, and takes its time again until it charges.
+    pub fn start_over(&mut self) {
+        *self = Self {
+            on: self.on,
+            ..default()
+        };
+    }
+
+    /// Whether it charges or shocks now.
+    pub fn is_lit(&self, def: &CoreDef) -> bool {
+        self.rhythm.is_lit(def.times())
+    }
+
+    /// Ticks until it shocks, 0 while it does.
+    pub fn warning(&self, def: &CoreDef) -> u16 {
+        self.rhythm.warning(def.times())
+    }
+
+    /// Ticks until it charges again, 0 while it is lit. It stays at the full
+    /// time as long as no fight runs, or practice has it switched off.
+    pub fn rests_for(&self, def: &CoreDef) -> u16 {
+        self.rhythm.rests_for(def.times())
+    }
+
+    /// Whether somebody who has watched it for `seen` ticks knows that this
+    /// spot is on it.
+    fn seen_at(&self, def: &CoreDef, at: Vec2, seen: u16) -> bool {
+        self.is_lit(def) && self.rhythm.clock >= seen && def.covers(at)
+    }
+}
+
+/// How far the fire in the floor is.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Fire {
+    /// Practice: whether it ever burns, as with the panels.
+    pub on: bool,
+    /// Which arc glows or burns, or is the next to.
+    pub arc: u8,
+    rhythm: Rhythm,
+}
+
+impl Fire {
+    /// It is out, and takes its time again. Where it begins is up to chance.
+    pub fn start_over(&mut self) {
+        *self = Self {
+            on: self.on,
+            ..default()
+        };
+    }
+
+    /// Whether an arc glows or burns now.
+    pub fn is_lit(&self, def: &FireDef) -> bool {
+        self.rhythm.is_lit(def.times())
+    }
+
+    /// Ticks until it burns, 0 while it does.
+    pub fn warning(&self, def: &FireDef) -> u16 {
+        self.rhythm.warning(def.times())
+    }
+
+    /// Ticks until the next arc glows, 0 while one does or burns. It stays at
+    /// the full time as long as no fight runs, or practice has it switched off.
+    pub fn rests_for(&self, def: &FireDef) -> u16 {
+        self.rhythm.rests_for(def.times())
+    }
+
+    /// Whether somebody who has watched it for `seen` ticks knows that this
+    /// spot is on it, or too close to it.
+    fn seen_at(&self, def: &FireDef, at: Vec2, seen: u16) -> bool {
+        self.is_lit(def) && self.rhythm.clock >= seen && def.covers(self.arc, at, BESIDE_FIRE)
     }
 }
 
@@ -127,38 +387,121 @@ impl Panels {
 
     /// Whether somebody who has watched them for `seen` ticks knows that this
     /// spot is on one.
-    pub(crate) fn seen_at(&self, def: &PanelsDef, at: Vec2, seen: u16) -> bool {
+    fn seen_at(&self, def: &PanelsDef, at: Vec2, seen: u16) -> bool {
         self.clock >= seen && self.lit.iter().any(|m| def.covers(*m, at))
     }
+}
 
-    /// Somebody who knows that they stand on one: the way off it, and not onto
-    /// the next one if they go `far` metres.
-    pub(crate) fn way_off(&self, def: &PanelsDef, at: Vec2, far: f32, seen: u16) -> Option<Vec2> {
-        let panel = self.lit.iter().find(|m| def.covers(**m, at))?;
-        let out = (at - *panel).normalize_or(Vec2::Y);
-        let clear = |way: &Vec2| !self.seen_at(def, at + *way * far, 0);
-        (self.clock >= seen).then(|| turned(out).find(clear).unwrap_or(out))
+/// What bots know about the floor: everything that glows, shocks or burns,
+/// `notice` ticks late.
+#[derive(Clone, Copy)]
+pub(crate) struct Floor<'a> {
+    pub panels: Option<(&'a Panels, PanelsDef)>,
+    pub core: Option<(&'a Core, CoreDef)>,
+    pub fire: Option<(&'a Fire, FireDef)>,
+    pub notice: u16,
+}
+
+impl Floor<'_> {
+    fn panel(&self, at: Vec2, seen: u16) -> bool {
+        self.panels
+            .is_some_and(|(panels, def)| panels.seen_at(&def, at, seen))
     }
 
-    /// The same way, or one to the side of it that leads over none of them.
-    /// Zero = better wait.
-    pub(crate) fn way_round(&self, def: &PanelsDef, at: Vec2, way: Vec2, seen: u16) -> Vec2 {
+    fn core(&self, at: Vec2, seen: u16) -> bool {
+        self.core
+            .is_some_and(|(core, def)| core.seen_at(&def, at, seen))
+    }
+
+    fn fire(&self, at: Vec2, seen: u16) -> bool {
+        self.fire
+            .is_some_and(|(fire, def)| fire.seen_at(&def, at, seen))
+    }
+
+    /// Whether they know of fire on the straight way there. Nobody starts a
+    /// string or a dash through it.
+    pub fn fire_between(&self, at: Vec2, to: Vec2) -> bool {
+        let pieces = (at.distance(to) / 0.3).ceil().max(1.0);
+        let on = |i: u32| self.fire(at.lerp(to, i as f32 / pieces), self.notice);
+        self.fire.is_some() && (0..=pieces as u32).any(on)
+    }
+
+    /// Whether they know that this spot hurts, or soon will.
+    pub fn hurts(&self, at: Vec2) -> bool {
+        self.panel(at, self.notice) || self.core(at, self.notice) || self.fire(at, self.notice)
+    }
+
+    /// The same, with the ticks that are left until then.
+    pub fn hurts_in(&self, at: Vec2) -> Option<u16> {
+        let panel = self.panels.filter(|_| self.panel(at, self.notice));
+        let core = self.core.filter(|_| self.core(at, self.notice));
+        let fire = self.fire.filter(|_| self.fire(at, self.notice));
+        let panel = panel.map(|(panels, def)| panels.warning(&def));
+        let core = core.map(|(core, def)| core.warning(&def));
+        let fire = fire.map(|(fire, def)| fire.warning(&def));
+        [panel, core, fire].into_iter().flatten().min()
+    }
+
+    /// The way off what they stand on, and not onto the next panel if they go
+    /// `far` metres. Out of the core that is away from the middle, off a ring of
+    /// fire to its nearer edge.
+    pub fn way_off(&self, at: Vec2, far: f32) -> Vec2 {
+        let panel = |spot: Vec2| self.panel(spot, 0);
+        let out = at.normalize_or(Vec2::Y);
+        let fire = self.fire.filter(|_| self.fire(at, self.notice));
+        let inwards = fire.is_some_and(|(_, def)| at.length() < (def.from + def.to) / 2.0);
+        if fire.is_some() || self.core(at, self.notice) {
+            let off = if inwards { -out } else { out };
+            let clear = |way: &Vec2| !panel(at + *way * far);
+            return turned(off, &TURNS[..3]).find(clear).unwrap_or(off);
+        }
+        let under = self
+            .panels
+            .and_then(|(panels, def)| panels.lit.iter().find(|m| def.covers(**m, at)));
+        let out = (at - under.copied().unwrap_or_default()).normalize_or(Vec2::Y);
+        let clear = |way: &Vec2| !panel(at + *way * far) && !self.core(at + *way * far, 0);
+        turned(out, &TURNS).find(clear).unwrap_or(out)
+    }
+
+    /// The way to somebody at `to`, or one to the side of it that leads over
+    /// nothing that hurts. Zero = better wait, also for whoever is on the core:
+    /// there is no way round to them.
+    pub fn way_round(&self, at: Vec2, to: Vec2) -> Vec2 {
         let clear = |way: &Vec2| {
-            let ahead = [0.2, 0.4, 0.7, 1.0].map(|step| at + *way * step * def.tile);
-            !ahead.iter().any(|spot| self.seen_at(def, *spot, seen))
+            let ahead = [0.31, 0.62, 1.08, 1.55].map(|far| at + *way * far);
+            !ahead.iter().any(|spot| self.hurts(*spot))
         };
-        turned(way).take(5).find(clear).unwrap_or(Vec2::ZERO)
+        let ways = if self.core(to, self.notice) { 1 } else { 5 };
+        let way = (to - at).normalize_or_zero();
+        let turns = match self.shorter_side(at, to) {
+            // Along it until it ends, a little away from it too.
+            Some(side) => [0.0, 45.0, 90.0, 135.0, -45.0].map(|turn| turn * side),
+            None => [0.0, 45.0, -45.0, 90.0, -90.0],
+        };
+        let mut ways = turned(way, &turns[..ways]);
+        ways.find(clear).unwrap_or(Vec2::ZERO)
+    }
+
+    /// To which side the arc that burns ends sooner, 1 or -1 as `turned` counts,
+    /// for somebody who wants to get past it.
+    fn shorter_side(&self, at: Vec2, to: Vec2) -> Option<f32> {
+        let (fire, def) = self.fire.filter(|(fire, def)| fire.is_lit(def))?;
+        let beyond_middle = angle_diff(at.x.atan2(at.y), def.middle(fire.arc)) > 0.0;
+        let inwards = to.length() < (def.from + def.to) / 2.0;
+        Some(if beyond_middle == inwards { 1.0 } else { -1.0 })
     }
 }
 
 /// This way, and then more and more to the side of it.
-fn turned(way: Vec2) -> impl Iterator<Item = Vec2> {
-    [0.0f32, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0]
-        .into_iter()
-        .map(move |turn| Vec2::from_angle(turn.to_radians()).rotate(way))
+const TURNS: [f32; 8] = [0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0];
+
+/// This way turned by each of these degrees.
+fn turned(way: Vec2, turns: &[f32]) -> impl Iterator<Item = Vec2> {
+    let turned = move |turn: &f32| Vec2::from_angle(turn.to_radians()).rotate(way);
+    turns.iter().map(turned)
 }
 
-/// Sent when the arena shocks somebody.
+/// Sent when the arena shocks or burns somebody.
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct Shocked {
     pub tick: u64,
@@ -168,8 +511,11 @@ pub struct Shocked {
     pub damage: i32,
     /// Ticks it holds them: on the wire, or stunned. 0 = it does not.
     pub holds: u16,
-    /// By the wire on a wall, otherwise by a panel.
-    pub wire: bool,
+    /// By the wire on this one of the arena's walls, otherwise by the floor: a
+    /// panel, the core or fire.
+    pub wall: Option<u8>,
+    /// It was fire.
+    pub burns: bool,
     pub knocked_out: bool,
 }
 
@@ -212,6 +558,7 @@ fn hurt(
 pub(crate) fn wire(
     mut q: Query<Victim>,
     arena: Res<Arena>,
+    ground: Res<Ground>,
     rules: Res<MatchRules>,
     tick: Res<SimTick>,
     mut out: MessageWriter<Shocked>,
@@ -237,21 +584,96 @@ pub(crate) fn wire(
             position: body.position,
             damage,
             holds: def.hold,
-            wire: true,
+            wall: Some(ground.nearest_wall(body.position.xz()) as u8),
+            burns: false,
             knocked_out,
         });
     }
 }
 
+/// Lets the core charge, and then shock whoever is on it.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn core(
+    mut q: Query<Victim>,
+    mut core: ResMut<Core>,
+    arena: Res<Arena>,
+    rules: Res<MatchRules>,
+    state: Res<MatchState>,
+    tick: Res<SimTick>,
+    mut out: MessageWriter<Shocked>,
+) {
+    let Some(def) = arena.0.core else {
+        return;
+    };
+    let off = rules.mode == MatchMode::Practice && !core.on;
+    if off || !rounds::fighting(Res::clone(&rules), state) {
+        core.start_over();
+        return;
+    }
+    core.rhythm.tick(def.times());
+    if core.is_lit(&def) && core.warning(&def) == 0 {
+        let on = |body: &Body| body.grounded && def.covers(body.position.xz());
+        let blow = Blow {
+            damage: def.damage,
+            stun: def.stun,
+            burns: false,
+        };
+        let struck = &mut core.rhythm.struck;
+        strike(&mut q, on, struck, blow, &rules, tick.0, &mut out);
+    }
+}
+
+/// Lets one arc of the ring glow and then burn whoever is in it, then the next.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fire(
+    mut q: Query<Victim>,
+    mut fire: ResMut<Fire>,
+    mut rng: ResMut<SimRng>,
+    arena: Res<Arena>,
+    rules: Res<MatchRules>,
+    state: Res<MatchState>,
+    tick: Res<SimTick>,
+    mut out: MessageWriter<Shocked>,
+) {
+    let Some(def) = arena.0.fire else {
+        return;
+    };
+    let off = rules.mode == MatchMode::Practice && !fire.on;
+    if off || !rounds::fighting(Res::clone(&rules), state) {
+        fire.start_over();
+        return;
+    }
+    if fire.rhythm == Rhythm::default() {
+        fire.arc = rng.below(def.arcs.into()) as u8;
+    }
+    let was_lit = fire.is_lit(&def);
+    fire.rhythm.tick(def.times());
+    if was_lit && !fire.is_lit(&def) {
+        fire.arc = (fire.arc + 1) % def.arcs;
+    }
+    if fire.is_lit(&def) && fire.warning(&def) == 0 {
+        let arc = fire.arc;
+        let on =
+            |body: &Body| body.position.y < def.high && def.covers(arc, body.position.xz(), 0.0);
+        let blow = Blow {
+            damage: def.damage,
+            stun: def.stun,
+            burns: true,
+        };
+        let struck = &mut fire.rhythm.struck;
+        strike(&mut q, on, struck, blow, &rules, tick.0, &mut out);
+    }
+}
+
 /// Lights the panels, lets them glow and then shock whoever stands on them.
-/// Only what stops a foot from touching the floor keeps it off: a jump, or
-/// being thrown. A guard does not.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn panels(
     mut q: Query<Victim>,
     mut panels: ResMut<Panels>,
+    core: Res<Core>,
     mut rng: ResMut<SimRng>,
     arena: Res<Arena>,
+    ground: Res<Ground>,
     rules: Res<MatchRules>,
     state: Res<MatchState>,
     tick: Res<SimTick>,
@@ -274,8 +696,15 @@ pub(crate) fn panels(
             .map(|f| (*f.0, f.2.position.xz()))
             .collect();
         there.sort_by_key(|f| f.0);
+        // Never one on the core while that is lit.
+        let lit = arena.0.core.filter(|def| core.is_lit(def));
+        let clear = |m: &Vec2| {
+            let inwards = m.length() - def.reach(-m.normalize_or_zero());
+            lit.is_none_or(|core| inwards > core.radius)
+        };
         for (_, at) in there {
-            let spots = def.around(at, arena.0.half_extents.into(), &panels.lit);
+            let mut spots = def.around(at, &ground, &panels.lit);
+            spots.retain(clear);
             if !spots.is_empty() {
                 let pick = rng.below(spots.len() as u32) as usize;
                 panels.lit.push(spots[pick]);
@@ -288,29 +717,56 @@ pub(crate) fn panels(
     if panels.lit.is_empty() || panels.warning(&def) > 0 {
         return;
     }
-    for (slot, robot, mut body, mut state, mut health, mut meters, mut combo, _) in &mut q {
+    let Panels { lit, struck, .. } = &mut *panels;
+    let here = |at: Vec2| lit.iter().any(|m| def.covers(*m, at));
+    let on = |body: &Body| body.grounded && here(body.position.xz());
+    let blow = Blow {
+        damage: def.damage,
+        stun: def.stun,
+        burns: false,
+    };
+    strike(&mut q, on, struck, blow, &rules, tick.0, &mut out);
+}
+
+/// What the floor does to whoever it gets.
+struct Blow {
+    damage: i32,
+    stun: u16,
+    burns: bool,
+}
+
+/// The floor strikes everybody who is `on` the part of it that hurts, but nobody
+/// in `struck`. Electricity needs a foot on the floor: a jump or being thrown
+/// keeps it off. Nothing else does, a guard neither.
+fn strike(
+    q: &mut Query<Victim>,
+    on: impl Fn(&Body) -> bool,
+    struck: &mut u16,
+    blow: Blow,
+    rules: &MatchRules,
+    tick: u64,
+    out: &mut MessageWriter<Shocked>,
+) {
+    for (slot, robot, mut body, mut state, mut health, mut meters, mut combo, _) in q {
         let bit = 1u16 << slot.0.min(15);
         let lying = matches!(*state, FighterState::Knockdown { .. });
-        let at = body.position.xz();
-        if panels.struck & bit != 0
-            || !body.grounded
-            || state.is_invulnerable(&robot.0) && !lying
-            || !panels.lit.iter().any(|m| def.covers(*m, at))
-        {
+        // Whoever lies there or flies through only takes the damage.
+        let goes_on = lying || matches!(*state, FighterState::Launched { .. });
+        if *struck & bit != 0 || state.is_invulnerable(&robot.0) && !lying || !on(&body) {
             continue;
         }
-        panels.struck |= bit;
+        *struck |= bit;
         let (health, combo) = (&mut *health, &mut *combo);
-        let damage = hurt(&rules, def.damage, &state, health, &mut meters, combo);
+        let damage = hurt(rules, blow.damage, &state, health, &mut meters, combo);
         let knocked_out = health.current == 0;
         let mut holds = 0;
         if knocked_out {
             *state = FighterState::KnockedOut { ticks: 0 };
             body.velocity = Vec3::Y * 4.0;
             body.grounded = false;
-        } else if !lying && !state.has_armor(&robot.0) {
+        } else if !goes_on && !state.has_armor(&robot.0) {
             let worn = 1.0 - rules.hitstun_decay * (combo.wear - 1) as f32;
-            let stun = def.stun as f32 * worn.max(rules.min_hitstun_scale);
+            let stun = blow.stun as f32 * worn.max(rules.min_hitstun_scale);
             let stun = stun.round().max(1.0) as u16;
             holds = stun;
             // Whoever can't act for longer than that anyway stays as they are.
@@ -321,12 +777,13 @@ pub(crate) fn panels(
             body.velocity = Vec3::ZERO;
         }
         out.write(Shocked {
-            tick: tick.0,
+            tick,
             slot: *slot,
             position: body.position,
             damage,
             holds,
-            wire: false,
+            wall: None,
+            burns: blow.burns,
             knocked_out,
         });
     }

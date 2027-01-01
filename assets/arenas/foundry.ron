@@ -1,0 +1,38 @@
+// "Foundry" (our own design), the home of the robots: round, with a pit in the middle and fire at its edge (#105).
+// Another size: change half_extents, parts and fire together. All TODO(tune).
+ArenaDef(
+    id: "foundry",
+    name: "Foundry",
+    about: "Small and round, with a pit. Fire shoots up at its edge, one quarter at a time.",
+    half_extents: (15.0, 15.0),
+    outline: Sides(24), // as good as round, each 15 m from the middle
+    line_up: (apart: 21.5, beside: 2.5), // matches in rounds: 4.2 m from the walls, both teams on the upper floor
+    // The pit, 16 m across, which both teams run into. Four stairs: 0 = +Z, 90 = +X.
+    parts: [
+        (at: (0.0, 0.0), half_extents: (8.0, 8.0), outline: Sides(24), height: -0.9, stairs: [
+            (side: 0.0, wide: 3.0, long: 2.4),
+            (side: 90.0, wide: 3.0, long: 2.4),
+            (side: 180.0, wide: 3.0, long: 2.4),
+            (side: 270.0, wide: 3.0, long: 2.4),
+        ]),
+    ],
+    // Out of the grate along the edge of the pit, 0.8 m on both sides of it, in the four arcs between the stairs: these
+    // never burn. `first` ticks after "Fight" one of them begins to glow, then every `every` ticks the next one going
+    // round. After `warn` ticks it burns for `live` ticks, once each, whoever has their feet less than `high` m above
+    // the upper floor: a good jump goes over it, and a dodge through it.
+    fire: Some((from: 7.2, to: 8.8, high: 1.0, arcs: 4, wide: 64.0, at: 45.0,
+        first: 300, every: 300, warn: 75, live: 150, damage: 90, stun: 40)),
+    // The first place looks down into the pit, all others look at it.
+    spawns: [
+        (position: (0.0, 0.0, -11.0), yaw: 0.0000),
+        (position: (0.0, 0.0, -4.0), yaw: 3.1416),
+        (position: (-4.0, 0.0, 0.0), yaw: 2.7928),
+        (position: (4.0, 0.0, 0.0), yaw: -2.7928),
+        (position: (0.0, 0.0, 4.0), yaw: 3.1416),
+        (position: (-10.5, 0.0, -2.0), yaw: 2.2794),
+        (position: (10.5, 0.0, -2.0), yaw: -2.2794),
+        (position: (-7.5, 0.0, 8.0), yaw: 2.7656),
+        (position: (7.5, 0.0, 8.0), yaw: -2.7656),
+        (position: (0.0, 0.0, 11.0), yaw: 3.1416),
+    ],
+)

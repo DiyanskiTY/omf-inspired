@@ -14,6 +14,7 @@ uniform float charge = 0.0;
 uniform float charge_left = 0.0;
 uniform vec3 light : source_color;
 uniform float shock = 0.0; // see figure.gdshader
+uniform vec3 shocked_by = vec3(0.50, 0.86, 1.0);
 uniform vec2 surface[16]; // shine, glow
 
 varying flat float code;
@@ -33,5 +34,5 @@ void vertex() {
 void fragment() {
 	int material = int(code + 0.5) / 8;
 	ALBEDO = mix(texelFetch(tones, ivec2(0, material), 0).rgb * 0.4, light, max(lit, burn * step(0.25, surface[material].x)));
-	ALBEDO = mix(ALBEDO, vec3(0.01, 0.04, 0.12), shock); // dark, or he is lost on a panel that shocks
+	ALBEDO = mix(ALBEDO, shocked_by * shocked_by * 0.1, shock); // dark, or he is lost on a panel that shocks, or in the fire
 }

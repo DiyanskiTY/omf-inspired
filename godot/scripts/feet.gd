@@ -1,6 +1,6 @@
 extends RefCounted
 ## Keeps the feet on the floor. A foot that stands stays on its spot while the body moves on; then it steps after the body.
-## Works for whatever a fighter does on the ground and in every direction, so nobody glides in a fixed pose. Looks only.
+## On stairs each of them stands on its own step. Works for whatever a fighter does on the ground and in every direction, so nobody glides in a fixed pose. Looks only.
 
 const THIGH := 0.43 # metres, tools/sprites/rig.py
 const SHIN := 0.42
@@ -33,6 +33,10 @@ const FLIES := 0.05
 const FLIES_IN_A_DASH := 0.13 # from one and a half times that speed on
 ## Slower than this he stands, metres per second.
 const STILL := 0.3
+## A floor this much higher or lower than the one below the middle of him is no step of stairs, and his foot stays level,
+## metres. How quickly a foot goes up or down to its step, and how far the hips sink more for the lower one.
+const REACHES := 0.4
+const CLIMBS := 30.0
 ## After a longer break than this between two pictures the feet are simply where they are drawn, seconds.
 const BREAK := 0.2
 
@@ -48,6 +52,8 @@ class Foot:
 	var from := Vector3.ZERO
 	var from_twist := 0.0
 	var high := 0.0
+	var step := 0.0 # how high the floor is below it, from the floor below the middle of him
+	var floor_there := 0.0 # and in the arena
 	var lands := false # drawn on the floor
 	var flies := false # but too fast to stand on it
 	var ends: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO] # toe and heel, from the ankle as drawn
@@ -55,6 +61,9 @@ class Foot:
 	var went := Vector3.ZERO # how far the drawing would carry it off its spot now
 	var turned := 0.0
 
+
+## Says how high the floor is drawn (arena_base.gd); none = flat, at 0.
+var ground: Node3D
 
 var _skeleton: Skeleton3D
 var _pelvis := 0
@@ -85,8 +94,9 @@ func reset() -> void:
 	_known = false
 
 
-## Every drawn frame, last of all. `stands`: he is on the ground and in a pose drawn standing.
-func hold(delta: float, stands: bool) -> void:
+## Every drawn frame, last of all. `stands`: he is on the ground and in a pose drawn standing. `on_feet`: on the ground,
+## and only with his feet.
+func hold(delta: float, stands: bool, on_feet := true) -> void:
 	var world := _skeleton.global_transform
 	_known = _known and delta < BREAK
 	if not _known:
@@ -109,12 +119,14 @@ func hold(delta: float, stands: bool) -> void:
 	for foot in _feet:
 		for i in 2:
 			foot.stood[i] = foot.home + foot.off + foot.ends[i].rotated(Vector3.UP, foot.twist)
+	for foot in _feet:
+		_find_step(foot, world.origin, delta, on_feet)
 	_known = true
 	var goals: Array[Vector3] = []
 	var held := false
 	for foot in _feet:
-		goals.append(world * _skeleton.get_bone_global_pose(foot.bones[2]).origin + foot.off + Vector3.UP * foot.high)
-		held = held or foot.off.length() > 0.0005 or absf(foot.twist) > 0.002 or foot.high > 0.0005
+		goals.append(world * _skeleton.get_bone_global_pose(foot.bones[2]).origin + foot.off + Vector3.UP * (foot.high + foot.step))
+		held = held or foot.off.length() > 0.0005 or absf(foot.twist) > 0.002 or foot.high > 0.0005 or absf(foot.step) > 0.0005
 	if not held:
 		return
 	_move_hips(world, Vector3.DOWN * _too_short(world, goals))
@@ -189,7 +201,27 @@ func _look(foot: Foot, world: Transform3D, delta: float, stands: bool) -> void:
 		foot.off = Vector3.ZERO
 		foot.twist = 0.0
 		foot.swing = -1.0
-	foot.lands = stands and minf(toe.y, heel.y) < IN_THE_AIR
+	foot.lands = stands and minf(toe.y, heel.y) - world.origin.y < IN_THE_AIR
+
+
+## The step of the stairs that this foot is over, the upper one if it is over two. A foot that stands does not move
+## while the body goes up or down.
+func _find_step(foot: Foot, at: Vector3, delta: float, on_feet: bool) -> void:
+	if ground == null:
+		return
+	var there := at.y
+	if on_feet:
+		var floors: Array[float] = []
+		for end in foot.ends:
+			var below: float = ground.floor_at(foot.home + foot.off + end.rotated(Vector3.UP, foot.twist))
+			if absf(below - at.y) <= REACHES:
+				floors.append(below)
+		if floors:
+			there = floors.max()
+	if not _known:
+		foot.floor_there = there
+	foot.floor_there = lerpf(foot.floor_there, there, 1.0 - exp(-CLIMBS * delta))
+	foot.step = clampf(foot.floor_there - at.y, -REACHES, REACHES)
 
 
 ## Holds the feet that can be held and lets go of the others.
@@ -284,7 +316,7 @@ func _too_short(world: Transform3D, goals: Array[Vector3]) -> float:
 		var hip := world * _skeleton.get_bone_global_pose(_feet[i].bones[0]).origin
 		var side := Vector2(hip.x - goals[i].x, hip.z - goals[i].z).length()
 		most = maxf(most, hip.y - goals[i].y - sqrt(maxf(LONGEST * LONGEST - side * side, 0.0)))
-	return minf(most, SINKS)
+	return minf(most, SINKS - minf(_feet[0].step, _feet[1].step) if _feet[0].step < 0.0 or _feet[1].step < 0.0 else SINKS)
 
 
 func _move_hips(world: Transform3D, shift: Vector3) -> void:

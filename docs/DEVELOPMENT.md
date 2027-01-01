@@ -16,7 +16,7 @@ Double-click `godot/play_3d.bat`. It builds the Rust part, prepares the models a
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\check.ps1
 ```
-Runs format, lint, all rule tests, the bridge build and the five Godot tests side by side, about a minute when little changed. `-Only rules` or `-Only godot` for half. The output of each is in `target/check/`. Close the game first.
+Runs format, lint, all rule tests, the bridge build and the six Godot tests side by side, about two minutes when little changed. `-Only rules` or `-Only godot` for half. The output of each is in `target/check/`. Close the game first.
 
 GitHub runs the same checks on every push (`.github/workflows/ci.yml`), without the old Bevy client.
 
@@ -30,12 +30,12 @@ Plays the presses in the real game and saves a sheet of pictures in `target/look
 ```powershell
 & "D:\Downloads\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64_console.exe" --path godot -s res://tests/speed.gd
 ```
-Prints how many pictures a second ten fighters get, the figures alone and in the real game. Takes about 50 seconds; close other games first. It is not part of `check.ps1`, because the numbers depend on the PC. The last ones are in [STATUS.md](STATUS.md).
+Prints how many pictures a second ten fighters get, the figures alone and in the real game. Takes about 50 seconds; with `-- foundry` (or another stage) at the end only the game, in that stage. Close other games first. It is not part of `check.ps1`, because the numbers depend on the PC. The last ones are in [STATUS.md](STATUS.md).
 
 ## Where things are
 | folder | what |
 |---|---|
-| `crates/sim` | the rules, in Rust; `tests/` has theirs: `sim.rs`, `defence.rs`, `rounds.rs`, `hazards.rs` |
+| `crates/sim` | the rules, in Rust; `tests/` has theirs: `sim.rs`, `defence.rs`, `rounds.rs`, `hazards.rs`, `arenas.rs`, `heights.rs` |
 | `assets` | all gameplay numbers ([DATA.md](DATA.md)) |
 | `godot` | the game: `main_3d.tscn` is current, `main.tscn` the 2D version |
 | `godot/rust` | the bridge between them ([BRIDGE.md](BRIDGE.md)) |

@@ -8,6 +8,7 @@
 pub mod bot;
 pub mod data;
 pub mod fighter;
+pub mod ground;
 pub mod hazards;
 pub mod input;
 pub mod rounds;
@@ -22,7 +23,8 @@ pub use data::{
     Swing, TrialDef, TrialStep,
 };
 pub use fighter::*;
-pub use hazards::{Panels, PanelsDef, Shocked, WireDef};
+pub use ground::{Ground, Outline, Part, PartDef, Stairs, StairsDef, Wall};
+pub use hazards::{Core, CoreDef, Fire, FireDef, Panels, PanelsDef, Shocked, WireDef};
 pub use input::{Buttons, ControlInput, PlayerInput};
 pub use rounds::{MatchState, Phase, RoundRules, back_to_start};
 
@@ -136,6 +138,9 @@ pub struct MatchRules {
     pub hitstop_block: u16,
     pub hitstop_counter_bonus: u16,
 
+    /// Ground attacks also reach this much higher or lower (m), as far as the
+    /// floor under the target is higher or lower than their own.
+    pub step_reach: f32,
     /// Ground attacks also reach an airborne target this much higher (m).
     pub air_reach: f32,
 
@@ -227,7 +232,7 @@ pub struct BotRules {
     pub skill_to_skill_chance: u32,
     /// Rolls away when knocked down, instead of waiting to get up.
     pub floor_roll_chance: u32,
-    /// Ticks a panel in the floor glows before it walks off or round it.
+    /// Ticks a panel, the core or fire glows before it walks off or round it.
     pub panel_notice: u16,
 }
 
@@ -279,6 +284,7 @@ impl Default for MatchRules {
             hitstop_multi: 1,
             hitstop_block: 2,
             hitstop_counter_bonus: 2,
+            step_reach: 0.0,
             air_reach: 0.7,
             combo_follow_range: 5.0,
             combo_switch_turn: 30.0,
@@ -473,6 +479,9 @@ impl Plugin for SimPlugin {
             .init_resource::<MatchRules>()
             .init_resource::<MatchState>()
             .init_resource::<Panels>()
+            .init_resource::<Core>()
+            .init_resource::<Fire>()
+            .init_resource::<Ground>()
             .insert_resource(SimRng::new(0x5EED))
             .add_message::<HitLanded>()
             .add_message::<PerfectCancel>()
@@ -493,6 +502,7 @@ impl Plugin for SimPlugin {
             .add_systems(
                 SimSchedule,
                 (
+                    ground::lay.run_if(resource_changed::<Arena>),
                     // First after `Input`: whoever writes inputs is done by now.
                     rounds::hold_still.run_if(not(rounds::fighting)),
                     systems::begin_tick,
@@ -519,6 +529,8 @@ impl Plugin for SimPlugin {
                     systems::move_projectiles,
                     hazards::wire.run_if(rounds::fighting),
                     systems::resolve_hits.run_if(rounds::fighting),
+                    hazards::core,
+                    hazards::fire,
                     hazards::panels,
                 )
                     .chain()

@@ -53,7 +53,12 @@ How the game is drawn and what every new picture, figure and effect has to follo
 | steel splinters | the armour took it; many at once: the armour is gone |
 | yellow hexagons that fill up from the inside | a panel in the floor: when they are full it shocks |
 | the same in dark blue with a white rim and lightning | it shocks now |
-| SHOCKED, somebody all pale blue with their arms wide, lightning over them | the wire or a panel has them; they can't act |
+| both in a disc as large as the ring in the middle, the yellow running from the middle to the rim | the core of the arena: when the yellow reaches the rim, it shocks everybody inside |
+| a grate in the floor with a yellow rim that fills with red from its middle outwards, on both floors and up the step | this arc of the Foundry burns next, and when it is full |
+| flames over that grate, as tall as you have to jump | it burns now |
+| bright metal in one of the four channels, and a ladle pouring behind the wall | the arc it runs to is next |
+| BURNED, somebody orange all over in flames who flinches as from a blow | the fire has hit them |
+| SHOCKED, somebody all pale blue with their arms wide, lightning over them | the wire or the floor has them; they can't act |
 | cracks and dust on the floor | knocked down, or bounced off the floor |
 | a ring on the floor, blue or orange | somebody breaks out; it is as wide as it pushes |
 | a crescent with light on the floor below it | a flying blade; yours is blue, the enemy's orange. A charged one stands upright |
@@ -70,18 +75,29 @@ How the game is drawn and what every new picture, figure and effect has to follo
 ## Arenas
 Orbit (#72) is the first; what goes for it goes for the next ones.
 - From our camera four fifths of the picture is floor, and over the far wall only a strip just below the horizon shows. So the floor gets most of the work, what is outside lies low or is very big, and holding V shows the sky.
-- Flat tones like the fighters, six per material. The floor stays dark: about 39 of 255 on average, nothing on it brighter than 60%. Light blue, red and orange belong to the teams and the attacks; Orbit has dark bronze and a dim violet, its planet is green.
+- Flat tones like the fighters, six per material. The floor stays dark: about 41 of 255 on average, nothing on it brighter than 60%. Light blue, red and orange belong to the teams and the attacks; Orbit has dark stone, worn bronze and a dim violet, its planet is green. The Foundry (#106) has blue-black steel (31 of 255) and worn iron. Its orange is allowed only where it is hot: outside of the walls, far below, dim in the slots round the hub, and bright inside only for what burns you.
+- **Three zones you can tell apart without looking for them** (Orbit since #102): a middle that is one dark piece, a calm floor where the fight is, and the border at the walls: in Orbit a light strip with dashes right below the wire (#107, before a dark belt 4 m wide), in the Foundry a darker belt. Seams between plates are thin and hardly lighter than the plates; strong lines only where they mean something.
+- **You always know where you look:** each of the four directions has a sign, large in the floor and on a disc above its wall, and something else behind it. In Orbit: sun and planet ahead of your start, moon and a covered sun behind it, three stones and a belt of real ones to one side, an eye and the judges' stand to the other. In the Foundry: hammer and drop hammers ahead, hook and crane behind, flame and furnaces to one side, gear and turning gears to the other. What stands on a wall hides with it, so it may be taller than the wall.
+- Moving light may tell something, or it is only noise. In Orbit it runs along the lines in the floor into the middle, faster in the last 5 seconds before that charges, and is gone while it shocks. In the Foundry it is metal: dull and slow in all four channels, bright and fast in the one that leads to the next fire, there exactly when that begins to glow. The spectators light up in a wave after a knockout and at the end of a round, each window at its own pace, at most twice a second.
 - Nothing stands inside, and nothing outside may come between the camera and the fight. The camera gets as far as 16 m behind a wall.
 - What glows is one plain colour, without a halo.
-- What hurts may be yellow and electric blue (#97), and says it by shape as well: hexagons that fill, jagged lines. It stays darker than a hit, only its rim is as bright, and its lightning crawls instead of jumping, so no large area flashes.
-- See-through things on the floor need an order (`render_priority`): stars, glass, then what lies on it, or a panel vanishes over the panes.
+- A grey arena (#103) follows the same rules: dark floor (41 of 255), and each direction has a colour and a number of marks, one to four, on its wall and in the floor.
+- **Heights (#104):** from above and behind you can't see the side of a step that goes down in front of you. So every edge you can't walk up again has a clear light line, 10 cm wide, steps of stairs a faint thin one, and a floor is the lighter the higher it is: in Step Yard 0.62 of the usual at -0.9 m, 1.25 at 0.6 and 1.5 at 1.2 m. In the Foundry the pit has 0.73 of the light of the floor, and is darker steel as well. No line along a wall, nobody falls there. Marks and signs in the floor lie on one floor with all of them, never across an edge.
+- What hurts may be yellow and electric blue (#97), and says it by shape as well: hexagons that fill, jagged lines. It stays darker than a hit, only its rim is as bright, and its lightning crawls instead of jumping, so no large area flashes. The core can fill the whole screen, so it is calmer than a panel.
+- See-through things on the floor need an order (`render_priority`): stars, glass, the core and the light in the floor, then what else lies on it, or a panel vanishes over the panes.
 
 ```
-tools/arenas/orbit.py          paints the floor, its lights and the wall into godot/arenas
-godot/arenas/*.gdshader        sky, planet, glass
-godot/scripts/orbit_arena.gd   builds the rest
+tools/arenas/brush.py          what all painters share: size and shape from the rules, tones, wear, noise
+tools/arenas/orbit.py          paints the floor, its lights and the wall of Orbit into godot/arenas
+tools/arenas/foundry.py        the same for the Foundry, upper floor and pit in one picture
+godot/arenas/*.gdshader        sky, planet, glass, the light in the floor (lanes), the spectators (crowd); a painted floor
+                               of several heights (painted), metal (molten, channel), the fire (grate, flames)
+godot/scripts/orbit_arena.gd   builds the rest of Orbit, foundry_arena.gd that of the Foundry
+godot/scripts/painted_arena.gd what both share: signs on the walls, and somebody who watches and lights up
+godot/scripts/arena_base.gd    floors of several heights with their sides, lines and stairs, made from the rules (`_floors`, `_sides`)
+godot/scripts/grey_arena.gd    any arena that is not painted yet (floor: grid.gdshader)
 ```
-The painter takes half a minute and reads the size from `assets/arenas/orbit.ron`. Another size: change it there, paint, then run the import as for a figure. The 3D test fails when the floor was painted for another size.
+A painter takes up to half a minute and reads size and number of walls from the file in `assets/arenas`, `foundry.py` also pit, stairs and fire. To change them: change them there, paint, then run the import as for a figure. The 3D test fails when the floor was painted for another size or shape, when the light leaves the channels painted for it, or when a sign is missing.
 
 The floor has about 68 pixels a metre, one for each pixel on the screen where your fighter stands. It is packed for the graphics card and smoothed in the distance: with hard pixels the far floor flickered half as much again while you walk.
 

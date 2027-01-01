@@ -79,9 +79,9 @@ func add_event(event: Dictionary) -> void:
 	if event.kind == "note":
 		_note(event.note, event.slot)
 	elif event.kind == "shock":
-		if event.wire: # that says it all
+		if event.wall >= 0: # the wire: that says it all
 			_notes = _notes.filter(func(n: Dictionary) -> bool: return n.slot != event.slot or n.text != "Wall bounce")
-		_note("Shocked", event.slot)
+		_note("Burned" if event.burns else "Shocked", event.slot)
 	else:
 		if event.counter:
 			_note("Counter", event.defender)

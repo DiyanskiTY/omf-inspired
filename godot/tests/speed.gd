@@ -1,6 +1,6 @@
 extends SceneTree
 ## How many pictures a second with ten fighters on screen. Takes about a minute; close other games first.
-##   godot --path godot -s res://tests/speed.gd
+##   godot --path godot -s res://tests/speed.gd                 -- step_yard   (only the game, in this stage)
 ##
 ## "figures" is the drawing alone, all ten dodging and attacking without a pause, some of them in Overdrive.
 ## "game" is the real one with rules, arena and HUD: you against nine bots that fight back.
@@ -25,10 +25,11 @@ func _run() -> void:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
 	root.position = Vector2i(-6000, -6000)
-	for mix: Array in FIGURES:
+	var stage := "".join(OS.get_cmdline_user_args())
+	for mix: Array in FIGURES if stage.is_empty() else []:
 		await _figures(mix)
 	for mix: Array in GAMES:
-		await _game(mix)
+		await _game(mix, stage)
 	quit()
 
 
@@ -72,8 +73,10 @@ func _next_tick() -> void:
 		e[0].on_tick(f)
 
 
-func _game(mix: Array) -> void:
+func _game(mix: Array, stage: String) -> void:
 	var main: Node = load("res://main_3d.tscn").instantiate()
+	if stage:
+		main.arena = stage
 	var robots := PackedStringArray()
 	for i in 10:
 		robots.append(mix[i % 2])

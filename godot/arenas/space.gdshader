@@ -2,8 +2,8 @@ shader_type spatial;
 render_mode unshaded, cull_front, fog_disabled, shadows_disabled, depth_draw_never;
 // The sky round the arena, on the inside of a huge ball: night, faint clouds in flat steps, stars one pixel block each.
 
-uniform vec3 night : source_color = vec3(0.028, 0.026, 0.055);
-uniform vec3 cloud : source_color = vec3(0.110, 0.078, 0.200);
+uniform vec3 night : source_color = vec3(0.034, 0.022, 0.040);
+uniform vec3 cloud : source_color = vec3(0.170, 0.075, 0.120);
 
 varying vec3 way;
 

@@ -16,6 +16,7 @@ extends SceneTree
 ##   --foe            pictures of the enemy you hit, as you see him
 ##   --hurt           the same from behind him: what it looks like when it happens to you
 ##   --bots=Guard     what the enemy does (default Stand); breaking out is "--bots=Escape (burst / tech)"
+##   --arena=orbit    where: a file in assets/arenas (default orbit)
 ##   --go=w           holds a direction as well: w a s d (dashes, running)
 ##   --every=2        ticks between two pictures (default 3)
 ##   --out=C:/x.png   where to save (default target/look/<presses>.png)
@@ -53,6 +54,7 @@ func _initialize() -> void:
 	main = load("res://main_3d.tscn").instantiate()
 	main.robots = PackedStringArray([options.robot]) + options.get("enemy", "striker" + ",striker".repeat(3 if options.has("row") else 0)).split(",")
 	main.bot_mode = options.get("bots", "Stand")
+	main.arena = options.get("arena", main.arena)
 	main.scripted_input = _input_for
 	main.combo_follow = options.has("follow")
 	root.add_child(main)

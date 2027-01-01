@@ -12,6 +12,8 @@ const HIT_BALL := Color(1.0, 0.45, 0.1, 0.55)
 
 const LEAN := {"launched": -65.0, "knockdown": -90.0, "knocked_out": -90.0, "get_up": -40.0, "guard_broken": -22.0, "hit_stun": -16.0, "pursuit": 35.0, "dodge": 40.0, "floor_roll": 60.0}
 
+## Says how high the floor is drawn (arena_base.gd); none = flat, at 0.
+var ground: Node3D
 var _pose := Node3D.new()
 var _body := MeshInstance3D.new()
 var _arm := MeshInstance3D.new()
@@ -89,7 +91,7 @@ func take_hit(from: Dictionary, me: Dictionary) -> void:
 ## Every drawn frame. `fraction` blends the last two ticks.
 func show_state(f: Dictionary, fraction: float, delta: float) -> void:
 	position = f.prev_position.lerp(f.position, fraction)
-	_ring.position.y = 0.03 - position.y
+	_ring.position.y = (ground.lies_at(position) if ground else 0.0) + 0.03 - position.y
 	var yaw := lerp_angle(_prev_yaw, _yaw, fraction)
 	if f.state in ["launched", "knockdown", "get_up", "knocked_out"]:
 		yaw = _fall_yaw

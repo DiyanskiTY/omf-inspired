@@ -9,6 +9,10 @@ extends Node3D
 const FigureFighter := preload("res://scripts/figure_fighter.gd")
 const GreyFighter := preload("res://scripts/grey_fighter.gd")
 const SurpriseCount := preload("res://scripts/surprise_count.gd")
+const ArenaBase := preload("res://scripts/arena_base.gd")
+const GreyArena := preload("res://scripts/grey_arena.gd")
+## Who draws which arena; whatever is not in here yet is grey.
+const LOOKS := {"orbit": preload("res://scripts/orbit_arena.gd"), "foundry": preload("res://scripts/foundry_arena.gd")}
 
 ## Bits of `sim::Buttons`.
 const LIGHT := 1 << 0
@@ -25,21 +29,24 @@ const MOST_BOTS := 9 ## 5v5 is the largest match
 ## match ended.
 const WATCH_AFTER := 90
 const MENU_AFTER := 150
+## Seconds the spectators cheer after a knockout and after a round.
+const KNOCKOUT_CHEER := 2.0
+const ROUND_CHEER := 3.0
 const ROSTER := ["striker", "vex"] ## bots take turns, so the first one is a Vex
-const HELP := "WASD move   Mouse turn and aim   LMB light   RMB heavy (hold = power)   Space jump   Shift dodge   Ctrl guard   Q E R F skills\nF2 bots: %s   1 to 9 how many (0 none)   L lock your health   B lock the bots' health   K shock panels\nF3 reset   F8 change fighter   P move list   N instant cooldowns   F11 fullscreen   Esc free the mouse   H hide help   M menu\nWheel distance   Up / Down tilt   - / + mouse speed   T combos follow the enemy   hold V see his face"
+const HELP := "WASD move   Mouse turn and aim   LMB light   RMB heavy (hold = power)   Space jump   Shift dodge   Ctrl guard   Q E R F skills\nF2 bots: %s   1 to 9 how many (0 none)   L lock your health   B lock the bots' health   K floor hazards\nF3 reset   F8 change fighter   P move list   N instant cooldowns   F11 fullscreen   Esc free the mouse   H hide help   M menu\nWheel distance   Up / Down tilt   - / + mouse speed   T combos follow the enemy   hold V see his face"
 
 @export_range(0.0, 0.5) var shake_metres := 0.08
 @export var robots: PackedStringArray = ["striker", "vex", "striker", "vex"]
 @export var bot_mode := "Fight back"
-## A file in assets/arenas; $Arena draws it.
+## A file in assets/arenas; the menu changes it.
 @export var arena := "orbit"
 ## Skills are ready again at once, for trying them out.
 @export var instant_cooldowns := false
 ## Hits land as always, but health and armor stay full. Unlocked, what a hit takes stays gone until a knockout.
 @export var my_health_locked := false
 @export var bot_health_locked := false
-## Panels in the floor that glow and then shock. In a match there always are.
-@export var shock_panels := false
+## Panels, core and fire of the floor glow and then hurt. In a match they always do.
+@export var floor_hazards := false
 ## Your attacks turn to the enemy you are comboing (a rule, see ComboFocus in crates/sim). Off: they go where you aim.
 @export var combo_follow := false
 
@@ -66,12 +73,17 @@ var _out_for := 0
 var _over_for := 0
 ## Who hangs on the wire of a wall: slot -> ticks left.
 var _on_wire := {}
+## Draws the arena (`LOOKS`).
+var _arena: ArenaBase
+## Whether this arena has panels, a core or a fire to switch on.
+var _has_hazards := false
 
 @onready var camera: Camera3D = $Camera
 @onready var _effects: Node3D = $Effects
-@onready var _arena: Node3D = $Arena
 @onready var _panels: Node3D = $Panels
-@onready var _aim_line: Node3D = $AimLine
+@onready var _core: MeshInstance3D = $Core
+@onready var _fire: Node3D = $Fire
+@onready var _aim_line: MeshInstance3D = $AimLine
 @onready var _hud: Control = $Hud/Panel
 @onready var _move_list: Control = $Hud/MoveList
 @onready var _menu: Control = $Hud/MatchMenu
@@ -84,13 +96,17 @@ func _ready() -> void:
 		page.visibility_changed.connect(func() -> void: _hud.visible = not (_move_list.visible or _menu.visible))
 	_menu.roster = ROSTER
 	_menu.visibility_changed.connect(_free_mouse_for_menu)
-	_menu.fight_chosen.connect(start_rounds)
+	_menu.fight_chosen.connect(func(per_side: int, picks: PackedStringArray, where: String) -> void:
+		_go_to(where)
+		start_rounds(per_side, picks))
 	_menu.practice_chosen.connect(_start_practice)
 	if not ClassDB.class_exists("SimHost"):
 		_stop("The Rust part is not built yet.\nClose Godot, run  cargo build  in the folder  godot/rust , then open the project again.")
 		return
 	_host = ClassDB.instantiate("SimHost")
 	add_child(_host)
+	_menu.arenas = _host.arenas(_assets())
+	_menu.where = arena
 	start_match()
 	if not scripted_input.is_valid():
 		_process(0.0) # behind the menu everybody stands there already
@@ -102,8 +118,14 @@ func start_match() -> void:
 	_start(robots, PackedInt32Array(), 0)
 
 
+## The next match is in this arena, "" = any of them.
+func _go_to(where: String) -> void:
+	arena = where if where else _menu.arenas.pick_random().id
+
+
 ## `robot`: whom to play, "" = the same as before.
-func _start_practice(robot: String) -> void:
+func _start_practice(robot: String, where: String) -> void:
+	_go_to(where)
 	if robot:
 		robots[LOCAL_SLOT] = robot
 	start_match()
@@ -119,10 +141,13 @@ func start_rounds(per_side: int, picks: PackedStringArray) -> void:
 	_start(line_up, teams, randi())
 
 
+func _assets() -> String:
+	return ProjectSettings.globalize_path("res://").path_join("../assets").simplify_path()
+
+
 ## `teams`: one number for each fighter, none = practice. `chance` decides what the bots leave to it.
 func _start(line_up: PackedStringArray, teams: PackedInt32Array, chance: int) -> void:
-	var assets := ProjectSettings.globalize_path("res://").path_join("../assets").simplify_path()
-	var problem: String = _host.start(assets, line_up, arena, teams, chance)
+	var problem: String = _host.start(_assets(), line_up, arena, teams, chance)
 	if not problem.is_empty():
 		_stop(problem)
 		return
@@ -131,12 +156,13 @@ func _start(line_up: PackedStringArray, teams: PackedInt32Array, chance: int) ->
 	_over_for = 0
 	_host.set_dummy_mode("Fight back" if in_match() else bot_mode)
 	_host.set_instant_cooldowns(instant_cooldowns and not in_match())
-	_host.set_panels(shock_panels)
+	_host.set_panels(floor_hazards)
 	_host.set_refill(false)
 	_host.set_combo_follow(LOCAL_SLOT, combo_follow)
 	_hud.dummy_mode = bot_mode
 	_hud.help = "" if in_match() else HELP
-	_arena.setup(_host.arena_half_extents(), _host.arena_wired())
+	_draw_arena()
+	_has_hazards = not (_host.panels().is_empty() and _host.core().is_empty() and _host.fire().is_empty())
 	fighters = _host.fighters()
 	_lock_health()
 	for v in _views:
@@ -146,12 +172,30 @@ func _start(line_up: PackedStringArray, teams: PackedInt32Array, chance: int) ->
 		var color: Color = View.ME if f.slot == LOCAL_SLOT else View.team_color(f, fighters[LOCAL_SLOT].team)
 		var v: Node3D = FigureFighter.new() if FigureFighter.exists_for(f.robot) else GreyFighter.new()
 		$Fighters.add_child(v)
+		v.ground = _arena if _arena.has_levels() else null
 		if v is FigureFighter:
 			v.setup(f, color, 0 if f.team == fighters[LOCAL_SLOT].team else 1, f.slot == LOCAL_SLOT)
 		else:
 			v.setup(f, color)
 		_views.append(v)
 	_begin()
+
+
+## The arena stays as it is while it is the same one.
+func _draw_arena() -> void:
+	var look: GDScript = LOOKS.get(arena, GreyArena)
+	if _arena == null or _arena.get_script() != look:
+		if _arena:
+			remove_child(_arena)
+			_arena.queue_free()
+		_arena = look.new()
+		_arena.name = "Arena"
+		add_child(_arena)
+		_arena.light($Environment.environment, $Sun)
+	_arena.setup(_host.arena_half_extents(), _host.arena_walls(), _host.arena_wired(), _host.arena_parts(), _host.floor_at)
+	camera.floor_at = _host.floor_at if _arena.has_levels() else Callable()
+	_effects.floor_at = _arena.floor_at if _arena.has_levels() else Callable()
+	_aim_line.floor_at = _effects.floor_at
 
 
 ## Rounds are being fought, not practice.
@@ -194,7 +238,8 @@ func _begin() -> void:
 		_views[i].start_over(fighters[i])
 	_effects.clear()
 	_on_wire.clear()
-	_panels.on_tick(_host.panels())
+	_show_floor()
+	_arena.calm_down()
 	_hud.start_over()
 	surprises = SurpriseCount.new()
 	_show(LOCAL_SLOT)
@@ -229,6 +274,8 @@ func _follow_match() -> void:
 	_hud.match_state = _match
 	if before.round > 0 and _match.round != before.round:
 		_begin()
+	elif before.phase == "fight" and _match.phase != "fight": # the round is decided
+		_arena.cheer(fighters[watched].position, ROUND_CHEER)
 	if _match.phase == "fight" and _is_out():
 		_out_for = _out_for + 1 if fighters[watched].state == "knocked_out" else 0
 		if _out_for >= WATCH_AFTER:
@@ -250,6 +297,8 @@ func _physics_process(_delta: float) -> void:
 	var hits: Array[Dictionary] = []
 	for event: Dictionary in _host.take_events():
 		_hud.add_event(event)
+		if event.get("knocked_out", false):
+			_arena.cheer(event.position, KNOCKOUT_CHEER)
 		if event.kind == "hit":
 			hits.append(event)
 			_show_hit(event)
@@ -259,16 +308,24 @@ func _physics_process(_delta: float) -> void:
 			_effects.add_note(event, _effects.BLOCK if fighters[event.slot].team == fighters[LOCAL_SLOT].team else _effects.ENEMY_WAVE)
 			if event.note == "Break out":
 				_throw_from(event)
-	_panels.on_tick(_host.panels())
-	_effects.over_panels(_panels.live)
+	_show_floor()
+	_effects.over_floor(_panels.live, _core.live, _fire.live)
 	for slot: int in _on_wire.keys():
-		_arena.blaze(fighters[slot].position)
-		_on_wire[slot] -= 1
-		if _on_wire[slot] <= 0:
+		_arena.blaze(_on_wire[slot].wall, fighters[slot].position)
+		_on_wire[slot].left -= 1
+		if _on_wire[slot].left <= 0:
 			_on_wire.erase(slot)
 	_effects.on_tick(fighters)
 	surprises.tick(LOCAL_SLOT, fighters, hits, func(f: Dictionary) -> bool: return camera.from_front or camera.is_position_in_frustum(f.position + Vector3.UP))
 	_follow_match()
+
+
+## What glows or hurts in it now.
+func _show_floor() -> void:
+	_panels.on_tick(_host.panels())
+	_core.on_tick(_host.core())
+	_fire.on_tick(_host.fire(), _effects.floor_at)
+	_arena.on_tick(_host.core(), _host.fire())
 
 
 func _show_hit(event: Dictionary) -> void:
@@ -290,13 +347,13 @@ func _show_hit(event: Dictionary) -> void:
 	_feel_hit(event, fighters[event.attacker], way)
 
 
-## The arena has shocked somebody: a panel, or the wire on the wall closest to them.
+## The arena has shocked or burned somebody: its floor, or the wire on one of the walls.
 func _show_shock(event: Dictionary) -> void:
-	var to_wire: Vector3 = _arena.OUT[_arena.nearest_wall(event.position)] if event.wire else Vector3.ZERO
+	var to_wire: Vector3 = _arena.out[event.wall] if event.wall >= 0 else Vector3.ZERO
 	_effects.add_shock(event, to_wire)
 	_views[event.slot].take_shock(event, fighters[event.slot], to_wire)
-	if event.wire:
-		_on_wire[event.slot] = event.holds
+	if event.wall >= 0:
+		_on_wire[event.slot] = {"wall": event.wall, "left": event.holds}
 	if event.slot == watched:
 		_shake = 1.0
 
@@ -326,15 +383,14 @@ func _process(delta: float) -> void:
 	_move_camera(delta)
 	_effects.show_projectiles(_host.projectiles(), fraction, fighters[LOCAL_SLOT].team)
 	_effects.show_pieces(delta, camera)
-	_aim_line.position = Vector3(_views[watched].position.x, 0.02, _views[watched].position.z)
-	_aim_line.rotation.y = camera.yaw if watched == LOCAL_SLOT else fighters[watched].facing
+	_aim_line.lay(_views[watched].position, camera.yaw if watched == LOCAL_SLOT else fighters[watched].facing)
 	_hud.fraction = fraction
 	_hud.fighters = fighters
 	_aim_line.visible = not in_match() or fighters[watched].state != "knocked_out"
 	_hud.out_line = "" if not _is_out() or _match.phase != "fight" else "You are out" if watched == LOCAL_SLOT else "You are out. Watching %s   Click: next" % fighters[watched].name
-	_hud.status = "" if in_match() else "Bots %d   Your health %s   Theirs %s   Skills %s   Shock panels %s   Follow %s\nCamera %.1f m, %d deg   Mouse %d%%   Caught by %d attacks, %d from off screen" % [
+	_hud.status = "" if in_match() else "Bots %d   Your health %s   Theirs %s   Skills %s   Floor hazards %s   Follow %s\nCamera %.1f m, %d deg   Mouse %d%%   Caught by %d attacks, %d from off screen" % [
 		fighters.size() - 1, "locked" if my_health_locked else "unlocked", "locked" if bot_health_locked else "unlocked",
-		"instant" if instant_cooldowns else "normal", "on" if shock_panels else "off", "on" if combo_follow else "off",
+		"instant" if instant_cooldowns else "normal", "none" if not _has_hazards else "on" if floor_hazards else "off", "on" if combo_follow else "off",
 		camera.distance + camera.pulled_back, camera.tilt_degrees, roundi(camera.mouse_speed / 0.004 * 100.0), surprises.caught, surprises.unseen]
 
 
@@ -426,8 +482,10 @@ func _practice_key(key: Key) -> void:
 			instant_cooldowns = not instant_cooldowns
 			_host.set_instant_cooldowns(instant_cooldowns)
 		KEY_K:
-			shock_panels = not shock_panels
-			_host.set_panels(shock_panels)
+			if not _has_hazards:
+				return
+			floor_hazards = not floor_hazards
+			_host.set_panels(floor_hazards)
 		KEY_L:
 			my_health_locked = not my_health_locked
 			_lock_health()

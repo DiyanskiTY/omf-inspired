@@ -7,10 +7,10 @@ use bevy::prelude::*;
 
 use crate::data::{MoveDef, RobotDef};
 use crate::fighter::*;
-use crate::hazards::{Panels, PanelsDef};
+use crate::hazards::{Core, Fire, Floor, Panels};
 use crate::input::{Buttons, ControlInput, PlayerInput};
 use crate::systems::SKILL_BUTTONS;
-use crate::{Arena, BotRules, DT, MatchRules, SimRng, SimTick};
+use crate::{Arena, BotRules, DT, Ground, MatchRules, SimRng, SimTick};
 
 /// A bot that fights walks up to this distance (m) and starts a string.
 const STRING_RANGE: f32 = 2.0;
@@ -18,8 +18,10 @@ const STRING_RANGE: f32 = 2.0;
 const SURE_REACH: f32 = 0.9;
 /// Skills are kept for enemies less than this far (m) above or below.
 const SKILL_HEIGHT: f32 = 1.5;
-/// A panel that shocks in fewer ticks than this is left with a dodge.
+/// Floor that hurts in fewer ticks than this is left with a dodge.
 const DODGE_OFF: u16 = 15;
+/// Otherwise they walk, and look this far ahead (m) for a panel beside it.
+const STEP_OFF: f32 = 2.3;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BotMode {
@@ -158,16 +160,25 @@ type SeenData<'a> = (
     &'a Meters,
 );
 
-pub(crate) fn drive_bots(
+#[allow(clippy::too_many_arguments)]
+pub fn drive_bots(
     fighters: Query<SeenData>,
     mut bots: Query<(&PlayerSlot, &mut Bot, &mut ControlInput)>,
     rules: Res<MatchRules>,
     arena: Res<Arena>,
+    ground: Res<Ground>,
     panels: Res<Panels>,
+    core: Res<Core>,
+    fire: Res<Fire>,
     tick: Res<SimTick>,
     mut rng: ResMut<SimRng>,
 ) {
-    let floor = arena.0.panels.map(|def| (&*panels, def));
+    let floor = Floor {
+        panels: arena.0.panels.map(|def| (&*panels, def)),
+        core: arena.0.core.map(|def| (&*core, def)),
+        fire: arena.0.fire.map(|def| (&*fire, def)),
+        notice: rules.bots.panel_notice,
+    };
     let mut seen: Vec<Seen> = fighters
         .iter()
         .map(
@@ -234,12 +245,15 @@ pub(crate) fn drive_bots(
                     _ => PlayerInput::new(Vec2::ZERO, aim, Buttons::NONE),
                 }
             }
-            BotMode::Fight => fight(&mut bot, me, enemy, aim, floor, &rules.bots, &mut rng),
+            BotMode::Fight => {
+                let floor = (&*ground, floor);
+                fight(&mut bot, me, enemy, aim, floor, &rules.bots, &mut rng)
+            }
             BotMode::Escape => {
                 // Burst after a few hits; dodge as the landing approaches.
                 let landing = matches!(me.state, FighterState::Launched { .. })
                     && me.velocity.y < 0.0
-                    && me.position.y < 0.6;
+                    && me.position.y - ground.floor_at(me.position.xz()) < 0.6;
                 let buttons = if me.state.is_reeling() && me.combo_hits >= 3 && !landing {
                     Buttons::GUARD
                 } else if landing || matches!(me.state, FighterState::Knockdown { .. }) {
@@ -274,7 +288,7 @@ fn fight(
     me: &Seen,
     enemy: Option<&Seen>,
     aim: f32,
-    floor: Option<(&Panels, PanelsDef)>,
+    (ground, floor): (&Ground, Floor),
     rules: &BotRules,
     rng: &mut SimRng,
 ) -> PlayerInput {
@@ -303,33 +317,31 @@ fn fight(
         return PlayerInput::new(way, aim, press);
     }
 
-    // On a panel that glows: off it, with a dodge if there is no time to walk.
-    if let Some((panels, def)) = &floor
-        && matches!(
-            me.state,
-            FighterState::Free | FighterState::Guard | FighterState::Attack { .. }
-        )
-    {
-        let hurry = panels.warning(def) < DODGE_OFF;
-        let far = if hurry {
-            me.robot.dodge.speed * me.robot.dodge.ticks as f32 * DT
-        } else {
-            1.5 * def.tile
-        };
-        let at = me.position.xz();
-        if let Some(way) = panels.way_off(def, at, far, rules.panel_notice) {
+    // On floor that glows: off it, with a dodge if there is no time to walk.
+    // Once it shocks it has got them already.
+    let at = me.position.xz();
+    if matches!(
+        me.state,
+        FighterState::Free | FighterState::Guard | FighterState::Attack { .. }
+    ) {
+        if let Some(left) = floor.hurts_in(at) {
+            let hurry = (1..DODGE_OFF).contains(&left);
+            let far = if hurry {
+                me.robot.dodge.speed * me.robot.dodge.ticks as f32 * DT
+            } else {
+                STEP_OFF
+            };
             (bot.string_left, bot.hold_ticks, bot.guard_ticks) = (0, 0, 0);
             let press = if hurry { Buttons::DODGE } else { Buttons::NONE };
-            return PlayerInput::new(way, aim, press);
+            return PlayerInput::new(floor.way_off(at, far), aim, press);
         }
-        // Not after somebody who stands on one: better wait for them outside.
-        if bot.string_left == 0
-            && dist <= STRING_RANGE
-            && panels.seen_at(def, e.position.xz(), rules.panel_notice)
-        {
+        // Not after somebody who stands on it: better wait for them outside.
+        if bot.string_left == 0 && dist <= STRING_RANGE && floor.hurts(e.position.xz()) {
             return PlayerInput::new(Vec2::ZERO, aim, Buttons::NONE);
         }
     }
+
+    let fire = floor.fire_between(at, e.position.xz());
 
     if bot.hold_ticks > 0 {
         bot.hold_ticks -= 1;
@@ -374,7 +386,7 @@ fn fight(
         && (mv.cancel_into_skills && connected || mv.flow_skills && mv.in_recovery(frame + 1))
     {
         bot.skill_to_skill = false;
-        if let Some(skill) = pick_skill(me, e, dist, None, rng) {
+        if let Some(skill) = pick_skill(ground, me, e, fire, None, rng) {
             return use_skill(bot, me, skill, flat, aim, rules, rng);
         }
     }
@@ -394,18 +406,19 @@ fn fight(
         };
         if rng.below(100) < chance {
             let hold = rng.below(100) < rules.hold_chance;
-            if let Some(skill) = pick_skill(me, e, dist, Some(hold), rng) {
+            if let Some(skill) = pick_skill(ground, me, e, fire, Some(hold), rng) {
                 return use_skill(bot, me, skill, flat, aim, rules, rng);
             }
         }
     }
 
     if dist > STRING_RANGE && bot.string_left == 0 {
-        let mut way = flat.normalize_or_zero();
-        if let Some((panels, def)) = &floor {
-            way = panels.way_round(def, me.position.xz(), way, rules.panel_notice);
-        }
-        return PlayerInput::new(way, aim, Buttons::NONE);
+        // Up the stairs or, if they are far round, onto the step with a jump.
+        let route = ground.route(me.position, e.position.xz(), me.robot.radius, fire);
+        let way = floor.way_round(at, route.to);
+        let jumps = route.jump && me.grounded && me.state == FighterState::Free;
+        let press = if jumps { Buttons::JUMP } else { Buttons::NONE };
+        return PlayerInput::new(way, aim, press);
     }
     if bot.cooldown > 0 {
         return PlayerInput::new(Vec2::ZERO, aim, Buttons::NONE);
@@ -433,7 +446,7 @@ fn fight(
     if bot.string_left == 0
         && bot.finish_skill
         && hit
-        && let Some(skill) = pick_skill(me, e, dist, None, rng)
+        && let Some(skill) = pick_skill(ground, me, e, fire, None, rng)
     {
         return use_skill(bot, me, skill, flat, aim, rules, rng);
     }
@@ -458,24 +471,30 @@ type Skill = (usize, bool);
 /// likely as the others. `opening`: it is not part of a combo, so there is
 /// time to hold the key (true) where that is a version that reaches, unless
 /// the enemy is just falling, and one that flies is kept for enemies further
-/// away.
+/// away. Dashes and flying blades would end at a step in between, and with
+/// `fire` in between only a blade goes there.
 fn pick_skill(
+    ground: &Ground,
     me: &Seen,
     enemy: &Seen,
-    dist: f32,
+    fire: bool,
     opening: Option<bool>,
     rng: &mut SimRng,
 ) -> Option<Skill> {
+    let dist = (enemy.position - me.position).xz().length();
     let off_level = (enemy.position.y - me.position.y).abs() > SKILL_HEIGHT;
     if off_level || enemy.state.is_invulnerable(&enemy.robot) {
         return None;
     }
+    let clear = !ground.step_between(me.position, enemy.position.xz());
     let mut usable: Vec<Skill> = Vec::new();
     for i in 0..SKILL_BUTTONS.len() {
         for held in [true, false] {
             let good = skill_move(me, (i, held)).is_some_and(|m| {
                 let wasted = opening.is_some() && m.projectile.is_some() && dist <= STRING_RANGE;
-                !wasted && reaches(m, dist - enemy.robot.radius)
+                let ends = !clear && (m.no_hit || m.projectile.is_some());
+                let burns = fire && m.projectile.is_none();
+                !wasted && !ends && !burns && reaches(m, dist - enemy.robot.radius)
             });
             if good && (!held || opening == Some(true) && enemy.grounded) {
                 usable.push((i, held));

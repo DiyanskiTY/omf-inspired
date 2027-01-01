@@ -1,0 +1,27 @@
+---
+name: omf-new-arena
+description: >
+  Plans and builds a new arena (stage, battleground) for this arena fighter, or changes the shape,
+  size, hazards or looks of an existing one such as Orbit. Use for a new stage, a stage that is too
+  big or too small, walls, wire, panels or floor art. Covers the brief, data, tests, grey version,
+  drawing and docs in order.
+---
+
+# Add or change an arena
+
+Written with the eight sides of Orbit (#99), heights and stairs from Step Yard (#104), and the Foundry (#105, #106), the first stage that went through all of it. The owner has not played the Foundry yet: put what they say about it in here.
+
+Work in this order and stop for the owner where it says so. Each step can be played before the next one starts. **Paint last:** the floor is the most work and the first thing a new shape throws away.
+
+1. **Brief, then ask.** One page: galaxy, shape, size, for how many fighters, what hurts there, what makes it play differently from the others, look. Own names and designs only. Think in what fighters can do: 6 to 6.6 m/s running, a jump 1.5 m high and 0.7 s long, a dodge of 4.3 m, a launch carries 4 to 9 m. Across it should take 5 to 8 seconds. **Wait for the OK.**
+2. **Data.** `assets/arenas/<id>.ron`, fields in [docs/DATA.md](../../../docs/DATA.md). `half_extents` is the overall size, `outline` the shape inside it, `about` the line for the menu, `parts` the raised and sunken floors with their stairs (`step_yard.ron` shows a platform, a pit, a terrace along a wall and a block on it). With the file there it can be chosen in the menu at once. Ten starting places, `line_up` with the ends 3 to 5 m from the walls.
+3. **Rules, only if the arena needs something new.** Where walls, steps and stairs are is answered in `crates/sim/src/ground.rs` and nowhere else; what hurts lives in `hazards.rs` (`wire`, `panels`, `core`, `fire`; what bots may not step on goes into `Floor` there, which also finds them a way off and round). Give a hazard a warning you can walk out of, at least one way past it, and an answer to: in the air, thrown, lying, dodging, guarding. New fields are optional, so the other arenas stay as they are. Practice Bay stays square and without hazards: the rule tests stand on it.
+4. **Tests.** `crates/sim/tests/arenas.rs` goes through every file in `assets/arenas`: walls stop you, a hard throw bounces, blades end there, rolling away with your back to a wall works, 1v1 to 5v5 fit. `heights.rs` does the same for steps: nobody gets into one, attacks stop at edges, every floor can be reached on foot, bots find their way. New hazards get their own tests in `hazards.rs`, also in the same fights with bots that see them and bots that don't. Break each new rule once on purpose and see a test fail.
+5. **Is it fair, are combos still in their limits?** `cargo test --release -p sim --test rounds -- --ignored --nocapture` (800 matches between bots) and the searches (`cargo test --release -p sim -- --ignored no_order`). A hazard adds a hit to combos: 90 damage was as much as Orbit and the Foundry could take (#97, #101, #105). With `parts` also `cargo test --release -p sim combos_hold_across_a_step -- --nocapture`. No stage may make the hardest combo harder than the numbers in [docs/STATUS.md](../../../docs/STATUS.md).
+6. **Play it grey.** Plain floor, real walls, everything that hurts: `grey_arena.gd` draws every arena that has no look of its own, by its walls and `parts` alone. `look.gd` takes `--arena=<id>`. **Let the owner play before anything is painted.**
+7. **Look, then ask.** Two or three painted pictures from the game's camera, not from above: four fifths of the screen is floor. Rules for looks: [docs/ART.md](../../../docs/ART.md) (dark floor, three zones, a sign for each direction, fighters brightest, nothing between camera and fight, no fast flashing). Make each version in a private copy under `target/` and photograph the same places of all of them, and of what is there now, in the real game. **Wait for the OK.**
+8. **Draw it.** Floor by a painter in `tools/arenas/` that reads the size and shape from the ron, then `godot --headless --path godot --import`. Everything around it is built in the arena's script when the match starts: extend `painted_arena.gd` like `orbit_arena.gd` and `foundry_arena.gd` do, and enter it in `LOOKS` of `main_3d.gd`. What all painters share is in `tools/arenas/brush.py`. Whatever reaches down to the floor outside goes a little below it, and nothing tall stands closer than about 16 m behind a wall: the camera gets that far. Something that moves should tell something (in the Foundry the metal runs to the next fire).
+9. **Check the drawing.** `camera_test.gd` (1500 views of every arena in the menu, a third of them from behind a wall or corner: nothing between camera and fight), `hazard_test.gd`, `heights_test.gd` (it looks at Step Yard and the Foundry), a test of its own like `foundry_test.gd` (painted for the rules, signs, what is drawn is what hurts, in a match and in practice; enter it in `tools/check.ps1`, `ci.yml` and CLAUDE.md), `match_test.gd` (the menu lists one stage more), pictures from the middle, at a wall from both sides, in a corner, 5v5, and `speed.gd` with ten fighters against the numbers in STATUS.md.
+10. **Docs.** SPEC, DATA, ART, GDD, STATUS, and DECISIONS for what the owner decided.
+
+Checking: `omf-verify`. General advice on building levels: `level-design`, of which only "measure the jump", "build it in grey first" and "landmarks instead of walls" fit an arena.

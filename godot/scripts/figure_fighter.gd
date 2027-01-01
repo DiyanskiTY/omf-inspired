@@ -10,6 +10,7 @@ const OutlineShader := preload("res://figures/outline.gdshader")
 const TrailShader := preload("res://figures/trail.gdshader")
 const Ghosts := preload("res://scripts/ghosts.gd")
 const Feet := preload("res://scripts/feet.gd")
+const ArenaBase := preload("res://scripts/arena_base.gd")
 
 ## Slower than this he stands, in metres per second.
 const RUNS_FROM := 0.8
@@ -44,6 +45,9 @@ const SHAKING := ["hit_stun", "launched", "guard_broken", "block_stun"]
 ## A shock: how blue-white the body gets, and seconds until that has gone.
 const SHOCK_GLOWS := 0.75
 const SHOCK_FADES := 0.3
+const ELECTRIC := Color(0.50, 0.86, 1.0)
+const FIERY := Color(1.0, 0.42, 0.10)
+const BURN_GLOWS := 0.5 ## less, or he is lost among the flames
 ## Blade trail: how much of the blade it covers, and ticks to fade.
 const TRAIL_WIDTH := 0.55
 const TRAIL_FADE := 4.5
@@ -81,6 +85,17 @@ const BODY := [["pelvis", 0.13, 0.30, 0.02], ["thigh.R", 0.085, 0.44, -0.22], ["
 ## Which of those stop it, by the bone it hangs on. A scarf is too close to swing clear of anything.
 const STOPPED_BY := {"pelvis": [0, 1, 2, 3, 4], "chest": [], "head": [0, 5]}
 
+## The ring under him is flat; how quickly it and whoever lies there follow the slope of stairs.
+const RING_FLAT := 0.15
+const SLANTS := 14.0
+## Lying down he rests on the floor this far ahead and behind, and to both sides, metres. A floor that is much higher or
+## lower there is another one, beyond an edge.
+const LIES_LONG := 0.8
+const LIES_WIDE := 0.65
+const OTHER_FLOOR := 0.5
+
+## Says how high the floor is drawn; none = flat, at 0.
+var ground: ArenaBase
 ## The clip on show and how far into it, in ticks.
 var clip := ""
 var shown_ticks := 0.0
@@ -98,6 +113,9 @@ var _feet := Feet.new()
 var _springs := SpringBoneSimulator3D.new()
 var _airs := {} # the air around each cloth: node -> how much of his way it goes along
 var _ring := MeshInstance3D.new()
+var _slope := Vector2.ZERO # of the floor below him, metres up for each along x and z
+var _tilt := Vector2.ZERO # lying on it: along his body and across
+var _rests := 0.0 # and how much higher, metres
 
 var _state := ""
 var _frame := 0
@@ -106,6 +124,7 @@ var _flash := 0
 ## What the shock that holds him looks like: "shocked" on his feet, "wired" on a wall, "" for none.
 var _shock := ""
 var _shock_glow := 0.0
+var _burns := false ## it was fire: he flinches as from a blow
 ## Ticks the rules leave him in a counted state, and how many it had at its start.
 var _left := 0
 var _lasts := 0
@@ -191,6 +210,7 @@ func on_tick(f: Dictionary) -> void:
 	_flash = maxi(_flash - 1, 0)
 	if _shock == "shocked" and (f.state != "hit_stun" or began) or _shock == "wired" and not f.frozen:
 		_shock = ""
+	_burns = _burns and _state == "hit_stun" and not began
 	if _state == "floor_roll" and began:
 		_choose_roll(_flat_speed(f))
 	_face(_yaw_for(f), began)
@@ -227,16 +247,21 @@ func take_hit(from: Dictionary, me: Dictionary) -> void:
 		_face(_fall_yaw, true)
 
 
-## The arena has shocked him: a panel under his feet (`to_wire` zero), or the wire on the wall in that direction.
+## The arena has shocked him: a panel under his feet (`to_wire` zero), or the wire on the wall in that direction. Or it
+## has burned him.
 func take_shock(event: Dictionary, me: Dictionary, to_wire: Vector3) -> void:
 	_flash = 3
-	_shock_glow = SHOCK_GLOWS
+	_shock_glow = BURN_GLOWS if event.burns else SHOCK_GLOWS
+	for paint: ShaderMaterial in [_skin, _outline]:
+		paint.set_shader_parameter("shocked_by", FIERY if event.burns else ELECTRIC)
 	if to_wire or event.knocked_out:
 		_fall_yaw = atan2(-to_wire.x, -to_wire.z) if to_wire else float(me.facing)
 		_face(_fall_yaw, true)
 	if event.holds == 0:
 		return
-	_shock = "wired" if to_wire else "shocked"
+	_burns = event.burns
+	_shock = "" if _burns else "wired" if to_wire else "shocked"
+	_blow = ""
 	clip = _clip_for(me)
 	_prev_clip = clip
 	_ticks = 0.0
@@ -254,6 +279,7 @@ func start_over(f: Dictionary) -> void:
 	_flash = 0
 	_shock = ""
 	_shock_glow = 0.0
+	_burns = false
 	_ghosts.clear()
 
 
@@ -287,7 +313,7 @@ func show_state(f: Dictionary, fraction: float, delta: float) -> void:
 		_moved = false
 	for air: Node3D in _airs:
 		air.position = position * _airs[air]
-	_ring.position.y = 0.03 - position.y
+	_stand_on(f, delta)
 	_yaw_shift *= exp(-20.0 * delta)
 	_shown_yaw = lerp_angle(_prev_yaw, _yaw, fraction) + _yaw_shift
 	_figure.rotation.y = _shown_yaw
@@ -305,11 +331,41 @@ func show_state(f: Dictionary, fraction: float, delta: float) -> void:
 	_turn_hips()
 	_flow_from_old_pose(delta)
 	var stands := _state in STANDING or _state == "floor_roll" and shown_ticks > ROLL_STANDS
-	_feet.hold(delta, f.grounded and stands and clip != "run")
+	_feet.ground = ground
+	_feet.hold(delta, f.grounded and stands and clip != "run", f.grounded and not _lies(f))
 	_glow(delta)
 	_draw_trail()
 	_light_the_arm(delta)
 	_show_shock(delta)
+
+
+## The ring lies on the floor below him, slanted on stairs. Low over them, or lying there, so does he.
+func _stand_on(f: Dictionary, delta: float) -> void:
+	var slope: Vector2 = ground.slope_at(position) if ground else Vector2.ZERO
+	_slope = _slope.lerp(slope, 1.0 - exp(-SLANTS * delta))
+	_ring.position.y = (ground.lies_at(position) if ground else 0.0) + 0.03 - position.y
+	_ring.basis = Basis(Quaternion(Vector3.UP, Vector3(-_slope.x, 1.0, -_slope.y).normalized())) * Basis.from_scale(Vector3(1.0, RING_FLAT, 1.0))
+	var tilt := Vector2.ZERO
+	var rests := 0.0
+	if ground and f.grounded and _lies(f):
+		var ahead := Vector3(sin(_shown_yaw), 0, cos(_shown_yaw)) * LIES_LONG
+		var left := Vector3(cos(_shown_yaw), 0, -sin(_shown_yaw)) * LIES_WIDE
+		var up := [ahead, -ahead, left, -left].map(func(by: Vector3) -> float:
+			var there := ground.lies_at(position + by) - position.y
+			return there if absf(there) < OTHER_FLOOR else 0.0)
+		tilt = Vector2(-atan2(up[0] - up[1], LIES_LONG * 2.0), atan2(up[2] - up[3], LIES_WIDE * 2.0))
+		rests = maxf(maxf(ground.lies_at(position) - position.y, 0.0), maxf(up[0] + up[1], up[2] + up[3]) / 2.0)
+	var on := 1.0 - exp(-SLANTS * delta)
+	_tilt = _tilt.lerp(tilt, on)
+	_rests = lerpf(_rests, rests, on)
+	_figure.rotation.x = _tilt.x
+	_figure.rotation.z = _tilt.y
+	_figure.position.y = _rests
+
+
+## On the floor with more than his feet.
+func _lies(f: Dictionary) -> bool:
+	return f.state in FALLING or f.state in ["floor_roll", "dodge"]
 
 
 func _clip_for(f: Dictionary) -> String:
@@ -589,10 +645,10 @@ func _light_the_arm(delta: float) -> void:
 		paint.set_shader_parameter("charge_left", _charge if _both_arms else 0.0)
 
 
-## Blue-white all over while a shock holds him, and it fades when that lets go. Steady, because a body that flickers hurts the eyes.
+## Blue-white all over while a shock holds him, orange while he burns, and it fades when that lets go. Steady, because a body that flickers hurts the eyes.
 func _show_shock(delta: float) -> void:
-	if _shock:
-		_shock_glow = SHOCK_GLOWS
+	if _shock or _burns:
+		_shock_glow = BURN_GLOWS if _burns else SHOCK_GLOWS
 	else:
 		_shock_glow = maxf(_shock_glow - delta / SHOCK_FADES, 0.0)
 	for paint: ShaderMaterial in [_skin, _outline]:
@@ -739,6 +795,5 @@ func _add_ring(color: Color) -> void:
 	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_ring.mesh = torus
 	_ring.material_override = paint
-	_ring.scale.y = 0.15
 	_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_ring)

@@ -44,7 +44,7 @@ Classes set health, armor and damage: **Tank** (1950 / 1300, 0.9x), **Zoner** (1
 | Online, one player per screen | wanted, later; the rules are built for it (same input = same fight) |
 
 ## Arenas
-Bounded and flat, with walls that a launched fighter bounces off. The 3D game is played in **Orbit**, 45 x 45 m (#98), the home of the aliens: glass and dark bronze in a ring of spectators, stars below, a planet beside it (#72). Drawn as drafts, not built: a rooftop at night (humans), a foundry (robots), a moon temple (animal-like creatures). The owner wants arenas with hazards. Orbit has two (#97): an electric wire on the walls that shocks whoever is thrown into it, and panels in the floor that glow and then shock everybody on them. Tall things inside block the camera, so floor and moving hazards fit best.
+Always closed all round, with walls that a launched fighter bounces off. The 3D game is played in **Orbit**, flat, eight sides, 37 m across (#99, #107), the home of the aliens: dark stone and bronze round a ring of glass, a sign for each direction, spectators all round, stars below, a planet beside it (#72, #102). The second one is the **Foundry**, the home of the robots (#105, #106): small, round, 30 m across, with a pit 16 m wide and 0.9 m deep in the middle and four stairs, in a hall where metal is poured. Drawn as drafts, not built: a rooftop at night (humans), a moon temple (animal-like creatures). The owner wants arenas with hazards. Orbit has three: an electric wire on the walls that shocks whoever is thrown into it, panels in the floor that glow and then shock everybody on them (#97), and a core in the middle that does the same on a larger scale (#101). In the Foundry fire comes out of the ring between its two levels, one arc at a time; you get round it by the stairs, over it with a good jump, or through it with a dodge. Tall things inside block the camera, so floor and moving hazards fit best. The menu lets you choose where you fight (#103); besides these two there are two plain grey ones, the small Practice Bay and Step Yard, where steps, stairs, a platform and a pit are tried out (#104). **Next (#100):** the moon temple, large with a platform in the middle, and the rooftop, long with one half higher.
 
 ## Look and sound
 Serious pixel art on real 3D figures, not cartoonish (#48, #53). See [ART.md](ART.md). There is no sound yet.
@@ -57,7 +57,7 @@ Serious pixel art on real 3D figures, not cartoonish (#48, #53). See [ART.md](AR
 ## Open questions
 Suggested answers in brackets. Nothing is built on them before the owner answers.
 
-1. Hazards for the next arenas? (fire vents, a passing train; the electric ones are in Orbit)
+1. Hazards of the later arenas? (Moon temple: light from the guardians' eyes sweeps the floor; Rooftop: a train rushes past one long side)
 2. The next fighter: tank or zoner first, from which galaxy? (a tank, animal-like, to be as different from both as possible)
 3. Grabs or throws? Sprint? (a grab for the tank only, no sprint)
 4. The game's real name. "omf-inspired" is only the folder (#6).

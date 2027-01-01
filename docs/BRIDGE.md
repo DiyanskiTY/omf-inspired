@@ -17,6 +17,7 @@ var events = host.take_events()      # sparks, sounds, notes
 
 | call | does |
 |---|---|
+| `arenas(assets_dir)` | every arena there is a file for, in order of the id: `id`, `name`, `about` (a line for the menu), `size` (metres in x and z). A file that is not right is reported and left out |
 | `start(assets_dir, robots, arena, teams, seed)` | loads the data and starts a match, one robot id per slot, in `assets/arenas/<arena>.ron` (`practice_bay` when left out). `teams`: one number per slot starts a match in rounds; left out it is practice, you against all others. `seed` decides what bots leave to chance (0 when left out), so the same seed and inputs give the same fight. Returns "" or what went wrong |
 | `match_state()` | where the match stands, see below |
 | `set_input(slot, direction, aim_yaw, buttons)` | input for the next tick only |
@@ -30,10 +31,15 @@ var events = host.take_events()      # sparks, sounds, notes
 | `set_bars_locked(slot, on)` | practice: hits land as always, but health and armor of this fighter stay full. Survives `reset()`, not `start()` |
 | `set_refill(on)` | practice: bars come back whenever a fighter is idle. On at the start; the 3D game switches it off. Survives `reset()`, not `start()` |
 | `reset()` | practice: everyone back to the start with full bars, ready skills and nothing in the air. The rules do the same for every new round |
-| `set_panels(on)` | practice: whether panels in the floor shock. Off at the start; survives `reset()`, not `start()`. In a match there always are, if the arena has any |
+| `set_panels(on)` | practice: whether the floor shocks and burns: panels, core and fire. Off at the start; survives `reset()`, not `start()`. In a match it always does, if the arena has any |
 | `panels()` | the ones that glow or shock now: `lit` (their middles, x and z), `left` (ticks until they shock, 0 while they do), `warn`, `live` (ticks they glow and shock), `tile` (from side to side of one of the seven hexagons). Empty `lit` if none |
+| `core()` | the disc in the middle that charges and shocks: `lit` (it does one of the two now), `left` (ticks until it shocks, 0 while it does), `warn`, `live` (ticks it charges and shocks), `next` (ticks until it charges, 0 while it is lit; it stands still at the full time while the floor is switched off or no fight runs), `radius` (metres). Empty if the arena has none |
+| `fire()` | the ring that burns one arc at a time: `lit` (an arc glows or burns now), `arc` (which one; while none is lit, the one that comes next), `left` (ticks until it burns, 0 while it does), `warn`, `live` (ticks it glows and burns), `next` (ticks until the next one glows, 0 while one is lit; stands still at the full time while the floor is switched off or no fight runs) · `from`, `to` (metres from the middle), `high` (metres, feet above this pass over it), `wide` (radians of an arc), `middles` (direction of the middle of each arc, as a yaw). Empty if the arena has none |
 | `arena_wired()` | whether there is a live wire on the walls |
 | `arena_half_extents()` | half the arena's size |
+| `arena_walls()` | every wall, in order round the arena: `out` (which way it faces away from the middle, x and z), `from_middle` and `length` in metres. Draw the walls from this, don't work them out from the size |
+| `arena_parts()` | what is higher or lower than the rest of the floor, the uppermost last: `corners` going round (x, z), `height`, and `stairs`, each with `corners` (left and right of the upper end, then right and left of the lower one), `high` and `low`. Empty where all is flat |
+| `floor_at(at)` | how high the floor is at this spot (x, z). Stairs are an even slope in the rules; the client draws steps of about 17 cm into it |
 | `move_list(robot)` | for the list on P: `name`, `pursuit` (has the leap after a launch) and `moves`, in the order of the data file. Empty for an unknown robot |
 
 **Input.** `direction` is in the arena (x, z), not on the screen: the camera script turns it. `aim_yaw` in radians, forward = (sin, cos). `buttons` adds up: light 1, heavy 2, jump 4, dodge 8, guard 16, Q 32, E 64, R 128, F 256. Send a button as held for as long as it is held.
@@ -47,7 +53,7 @@ var events = host.take_events()      # sparks, sounds, notes
 **State:** free, guard, charging, attack, skill_charging, pursuit, dodge, floor_roll, block_stun, guard_broken, hit_stun, launched, knockdown, get_up, burst, knocked_out.
 
 **Hit event:** `kind` "hit", `attacker`, `defender`, `move`, `damage`, `position`, `blocked`, `heavy`, `counter`, `combo_end`, `guard_broken`, `knocked_out`, `inside` (the last blow of a move that works on the inside: it comes out of their back), `body` (slot of the thrown fighter whose body hit them, -1 = the attacker did). `damage` is what health and armor lost together.
-**Shock event:** `kind` "shock", `slot`, `damage`, `position`, `wire` (true: the wire on the wall, false: a panel), `holds` (ticks they hang in the wire or are stunned, 0 = not at all), `knocked_out`. The damage is already in `combo_damage`.
+**Shock event:** `kind` "shock", `slot`, `damage`, `position`, `wall` (which one of `arena_walls()` had the wire, -1 = the floor: a panel, the core or the fire), `burns` (it was the fire), `holds` (ticks they hang in the wire or are stunned, 0 = not at all), `knocked_out`. The damage is already in `combo_damage`.
 **Note event:** `kind` "note", `slot`, `position`, `note`: Perfect dodge, Break out, Tech, Wall bounce, Floor bounce. Break out also has `reach`, how far it pushes in metres.
 
 **Move in the move list:** `id`, `name`, `about` · `presses` (from the start of its string: light, heavy, power, skill1 to skill4), `skill`, `air`, `held`, `again` (the same key a second time: during overdrive, or while the glow from that key lasts), `glowing` (takes the place of the normal one while the fighter glows) · `damage` (all hits together, with the archetype, before combo scaling), `cooldown` (ticks).

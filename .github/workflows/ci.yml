@@ -73,5 +73,7 @@ jobs:
           run --fixed-fps 60 -s res://tests/camera_test.gd
           run --fixed-fps 60 -s res://tests/match_test.gd
           run --fixed-fps 60 -s res://tests/hazard_test.gd
-          run -s res://tests/figure_test.gd
+          run --fixed-fps 60 -s res://tests/heights_test.gd
+          run --fixed-fps 60 -s res://tests/foundry_test.gd
+          run --fixed-fps 60 -s res://tests/figure_test.gd
           run -s res://tests/practice_test.gd

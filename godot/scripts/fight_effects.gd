@@ -7,7 +7,7 @@ extends Node3D
 ## only colours: a blade leaves a line, a fist a star, a guard a hexagon, armour splinters, and a blow that goes
 ## off inside them comes out of their back.
 
-enum Kind { CUT, RAY, SPARK, BOLT, SHIELD, SPLINTER, DUST, RING, PULSE, CRACK }
+enum Kind { CUT, RAY, SPARK, BOLT, SHIELD, SPLINTER, DUST, RING, PULSE, CRACK, FLAME }
 
 ## Bright, middle, dark.
 const HIT: Array[Color] = [Color("fffbe8"), Color("ffd27a"), Color("a85a1e")]
@@ -15,6 +15,7 @@ const COUNTER: Array[Color] = [Color("ffffff"), Color("ff9a4a"), Color("b02a1c")
 const BLOCK: Array[Color] = [Color("f4fdff"), Color("8fd0e0"), Color("2b5f7a")]
 const STEEL: Array[Color] = [Color("e6ecf0"), Color("86a9c0"), Color("3d5263")]
 const ZAP: Array[Color] = [Color("f6ffff"), Color("73e0ff"), Color("2a6fd0")]
+const FIRE: Array[Color] = [Color("ffc061"), Color("fa6a14"), Color("9c2208")]
 const DUST: Array[Color] = [Color("b3abc0"), Color("8a8299"), Color("5e576c")]
 const CRACKS: Array[Color] = [Color("a99fc4"), Color("6d6388"), Color("463f5a")]
 ## The flying blade of the other side. Yours is as blue as a guard.
@@ -37,6 +38,9 @@ const CORNERS := 6
 const BODY := 0.42
 ## Ticks between two bolts out of a panel that shocks.
 const PANEL_BOLTS := 3
+const CORE_BOLTS := 4 ## each time, out of the core
+## Ticks between two times that embers fly out of the fire in the floor.
+const EMBERS := 2
 ## A wave wider than this was charged: it flies upright, as tall as a fighter.
 const BIG_WAVE := 0.8
 const WAVE_TILT := PI / 3.0
@@ -52,7 +56,11 @@ class Piece:
 	var tones: Array[Color]
 	var age := 0.0
 	var turn := Vector3.UP
+	var floor_there := FLOOR ## how high it lies where it began
 
+
+## How high the floor is somewhere; not set = flat, at 0.
+var floor_at := Callable()
 
 var _pieces: Array[Piece] = []
 var _over := ImmediateMesh.new() ## drawn over the fighters
@@ -63,7 +71,7 @@ var _wave_meshes: Array[ImmediateMesh] = [] ## yours, theirs
 var _light_meshes: Array[ImmediateMesh] = []
 var _before: Array = []
 var _ticks := 0
-var _shocked := {} ## slot -> ticks the lightning still runs over them, and the wire they hang on: [ticks, wire]
+var _shocked := {} ## slot -> ticks lightning or flames still run over them, the wire they hang on, whether they burn: [ticks, wire, burns]
 var _chance := RandomNumberGenerator.new() # looks only; the rules have their own
 
 
@@ -102,7 +110,7 @@ func add_hit(event: Dictionary, way: Vector3, blunt: bool, from: Dictionary, to:
 	elif not _before.is_empty() and _before[event.defender].armor > 0.0:
 		var gone: bool = to.armor <= 0.0
 		_splinters(at, way * 2.5, 14 if gone else 3, 0.15 if gone else 0.09, STEEL)
-	if event.heavy and to.position.y < 0.3:
+	if event.heavy and to.position.y - _floor_below(to.position) < 0.3:
 		_dust(to.position, 6, 2.2)
 	if event.knocked_out:
 		_add(Kind.CUT, at, way * 2.2, 0.09, 0.3, tones)
@@ -125,10 +133,17 @@ func add_note(event: Dictionary, tones: Array[Color]) -> void:
 			_dust(at + Vector3.UP, 8, 2.5)
 
 
-## The arena has shocked somebody: the wire on a wall (`to_wire` = the way to it) or a panel (zero).
+## The arena has shocked or burned somebody: the wire on a wall (`to_wire` = the way to it) or the floor (zero).
 func add_shock(event: Dictionary, to_wire: Vector3) -> void:
-	_shocked[event.slot] = [maxi(event.holds, SHOCKED_FOR), to_wire]
+	_shocked[event.slot] = [maxi(event.holds, SHOCKED_FOR), to_wire, event.burns]
 	var at: Vector3 = event.position + Vector3.UP
+	if event.burns:
+		_sparks(at, Vector3.UP * 3.5, 2.6, 22, FIRE)
+		for i in 9:
+			_flame(event.position + Vector3(0.45, _chance.randf_range(0.0, 0.5), 0).rotated(Vector3.UP, i * TAU / 9.0), 1.2)
+		if event.knocked_out:
+			_splinters(at, Vector3.UP * 2.0, 16, 0.14, STEEL)
+		return
 	_star(at, -to_wire if to_wire else Vector3.BACK, 0.95, 7, ZAP)
 	_sparks(at, -to_wire * 5.0, 4.0, 26, ZAP)
 	if event.knocked_out:
@@ -137,16 +152,44 @@ func add_shock(event: Dictionary, to_wire: Vector3) -> void:
 
 ## Whether lightning runs over them now.
 func is_shocked(slot: int) -> bool:
-	return slot in _shocked
+	return slot in _shocked and not _shocked[slot][2]
 
 
-## Once a tick, over these panels (x, z), which shock now.
-func over_panels(middles: PackedVector2Array) -> void:
+## Whether they stand in flames now.
+func is_burning(slot: int) -> bool:
+	return slot in _shocked and _shocked[slot][2]
+
+
+## Once a tick, over these panels (x, z), which shock now, over the core, if it shocks this far (m) from the middle,
+## and over the arc that burns (`live` in floor_fire.gd).
+func over_floor(panels: PackedVector2Array, core: float, fire: Dictionary) -> void:
+	if fire and _ticks % EMBERS == 0:
+		var spot := Vector3.BACK.rotated(Vector3.UP, fire.middle + _chance.randf_range(-0.5, 0.5) * fire.wide) * _chance.randf_range(fire.from, fire.to)
+		spot.y = _floor_below(spot) + _chance.randf_range(0.2, 1.0)
+		var up := Vector3(_chance.randf_range(-0.8, 0.8), _chance.randf_range(5.0, 8.0), _chance.randf_range(-0.8, 0.8))
+		_add(Kind.SPARK, spot, up, _chance.randf_range(0.02, 0.035), _chance.randf_range(0.35, 0.6), FIRE)
 	if _ticks % PANEL_BOLTS:
 		return
-	for m in middles:
-		var foot := Vector3(m.x, FLOOR, m.y) + Vector3(_chance.randf_range(0.2, 2.0), 0, 0).rotated(Vector3.UP, _chance.randf() * TAU)
+	var feet: Array[Vector3] = []
+	for m in panels:
+		feet.append(Vector3(m.x, FLOOR, m.y) + Vector3(_chance.randf_range(0.2, 2.0), 0, 0).rotated(Vector3.UP, _chance.randf() * TAU))
+	for i in CORE_BOLTS if core > 0.0 else 0:
+		feet.append(Vector3.UP * FLOOR + Vector3(sqrt(_chance.randf()) * core, 0, 0).rotated(Vector3.UP, _chance.randf() * TAU))
+	for foot in feet:
 		_bolt(foot, foot + Vector3(_chance.randf_range(-0.4, 0.4), _chance.randf_range(0.7, 1.5), _chance.randf_range(-0.4, 0.4)), 0.035, 0.09)
+
+
+## Flames that lick up a body.
+func _burns_on(f: Dictionary) -> void:
+	var round_it := Vector3(BODY * _chance.randf_range(0.5, 1.0), 0, 0).rotated(Vector3.UP, _chance.randf() * TAU)
+	_flame(f.position + round_it + Vector3.UP * f.height * _chance.randf_range(0.05, 0.65), 0.75)
+	if _ticks % 4 == 0:
+		_sparks(f.position + Vector3.UP * f.height * 0.7, Vector3.UP * 3.0, 1.6, 2, FIRE)
+
+
+func _flame(at: Vector3, size: float) -> void:
+	_add(Kind.FLAME, at, Vector3(_chance.randf_range(-0.15, 0.15), _chance.randf_range(0.5, 0.8), _chance.randf_range(-0.15, 0.15)) * size,
+		_chance.randf_range(0.10, 0.17) * size, _chance.randf_range(0.18, 0.32), FIRE)
 
 
 ## Lightning over a body, and to the wire they hang on or up from the floor.
@@ -193,7 +236,10 @@ func on_tick(fighters: Array) -> void:
 			if f.get("jammed", 0) > 0:
 				_joint_sparks(f, _ticks + i + LIMPS / 2, Vector2(SHOULDER.x, SHOULDER.y * f.height))
 		if i in _shocked:
-			_run_over(f, _shocked[i][1])
+			if _shocked[i][2]:
+				_burns_on(f)
+			else:
+				_run_over(f, _shocked[i][1])
 			_shocked[i][0] -= 1
 			if _shocked[i][0] <= 0:
 				_shocked.erase(i)
@@ -218,7 +264,7 @@ func _rushes_by(f: Dictionary, ahead: Vector3) -> void:
 		var beside := ahead.cross(Vector3.UP) * _chance.randf_range(-0.45, 0.45) + Vector3.UP * _chance.randf_range(-0.6, 0.6)
 		_add(Kind.CUT, f.position + Vector3.UP * f.height * 0.5 + beside - ahead * 0.9, -ahead * 0.9, 0.04, 0.2, HIT)
 	if _ticks % 2 == 0:
-		_dust(f.position * Vector3(1, 0, 1), 2, 1.2)
+		_dust(Vector3(f.position.x, _floor_below(f.position), f.position.z), 2, 1.2)
 
 
 ## Nothing left over from the last match.
@@ -259,10 +305,15 @@ func _add(kind: Kind, at: Vector3, way: Vector3, wide: float, lives: float, tone
 	p.wide = wide
 	p.lives = lives
 	p.tones = tones
+	p.floor_there = _floor_below(at) + FLOOR
 	_pieces.append(p)
 	if _pieces.size() > MOST:
 		_pieces.pop_front()
 	return p
+
+
+func _floor_below(at: Vector3) -> float:
+	return floor_at.call(at) if floor_at.is_valid() else 0.0
 
 
 func _any_way() -> Vector3:
@@ -315,14 +366,14 @@ func _crack(at: Vector3) -> void:
 	var first := _chance.randf() * TAU
 	for i in 7:
 		var out := Vector3.RIGHT.rotated(Vector3.UP, first + (i + _chance.randf_range(-0.3, 0.3)) * TAU / 7.0)
-		_add(Kind.CRACK, Vector3(at.x, FLOOR, at.z) + out * 0.25, out * _chance.randf_range(0.7, 1.4), 0.06, 0.7, CRACKS).turn.x = _chance.randf_range(-0.5, 0.5)
+		_add(Kind.CRACK, Vector3(at.x, _floor_below(at) + FLOOR, at.z) + out * 0.25, out * _chance.randf_range(0.7, 1.4), 0.06, 0.7, CRACKS).turn.x = _chance.randf_range(-0.5, 0.5)
 
 
 func _fly(p: Piece, delta: float) -> void:
 	p.way.y -= FALLS * delta
 	p.at += p.way * delta
-	if p.at.y < FLOOR and p.way.y < 0.0:
-		p.at.y = FLOOR
+	if p.at.y < p.floor_there and p.way.y < 0.0:
+		p.at.y = p.floor_there
 		p.way *= Vector3(0.5, -0.4, 0.5)
 
 
@@ -349,6 +400,7 @@ func _draw(mesh: ImmediateMesh, pieces: Array[Piece], camera: Camera3D) -> void:
 				var shine := absf(turned.z.dot(camera.global_basis.z))
 				_quad(mesh, p.at - a - b, p.at + a - b, p.at + a * 0.6 + b, p.at - a * 0.6 + b, p.tones[0 if shine > 0.75 else 1 if shine > 0.35 else 2])
 			Kind.DUST: _draw_dust(mesh, p, t, camera.global_basis)
+			Kind.FLAME: _draw_flame(mesh, p, t, camera.global_position)
 			Kind.RING:
 				var out := 1.0 - (1.0 - t) * (1.0 - t)
 				_draw_ring(mesh, p, lerpf(p.way.x, p.way.y, out), p.wide * (1.0 - t * 0.85), p.tones[0 if t < 0.3 else 1 if t < 0.75 else 2])
@@ -399,6 +451,19 @@ func _draw_bolt(mesh: ImmediateMesh, p: Piece, eye: Vector3) -> void:
 			_quad(mesh, spots[i] - a, spots[i] + a, spots[i + 1] + b, spots[i + 1] - b, layer[1])
 
 
+## A tongue of fire that lets go of where it began, climbs and gets thin.
+func _draw_flame(mesh: ImmediateMesh, p: Piece, t: float, eye: Vector3) -> void:
+	var foot := p.at + p.way * lerpf(0.0, 0.9, t)
+	var tip := p.at + p.way * lerpf(0.5, 1.5, minf(t * 2.0, 1.0))
+	var belly := foot.lerp(tip, 0.3)
+	var side := (belly - eye).cross(p.way).normalized() * p.wide * (1.0 - t * t)
+	for layer: Array in [[1.0, 0.0, p.tones[2]], [0.68, 0.14, p.tones[1]], [0.34, 0.28, p.tones[0]]]:
+		var low := foot.lerp(tip, layer[1] * 0.5)
+		var high := tip.lerp(foot, layer[1])
+		_triangle(mesh, belly - side * layer[0], belly + side * layer[0], high, layer[2])
+		_triangle(mesh, belly + side * layer[0], belly - side * layer[0], low, layer[2])
+
+
 ## A hexagon with nothing in it, facing the attacker; its sides shrink until it is gone.
 func _draw_shield(mesh: ImmediateMesh, p: Piece, t: float) -> void:
 	var up := Vector3.UP * p.wide * (1.0 + 0.25 * t)
@@ -424,7 +489,7 @@ func _draw_dust(mesh: ImmediateMesh, p: Piece, t: float, view: Basis) -> void:
 
 
 func _draw_ring(mesh: ImmediateMesh, p: Piece, radius: float, thick: float, tone: Color) -> void:
-	var at := Vector3(p.at.x, FLOOR, p.at.z)
+	var at := Vector3(p.at.x, p.floor_there, p.at.z)
 	for i in 40:
 		var a := Vector3.RIGHT.rotated(Vector3.UP, i * TAU / 40.0)
 		var b := Vector3.RIGHT.rotated(Vector3.UP, (i + 1) * TAU / 40.0)
@@ -475,7 +540,7 @@ func show_projectiles(projectiles: Array, fraction: float, my_team: int) -> void
 			_waves[i].rotate_object_local(Vector3.BACK, WAVE_TILT)
 		_waves[i].scale_object_local(Vector3.ONE * p.radius)
 		_lights[i].mesh = _light_meshes[side]
-		_lights[i].position = Vector3(_waves[i].position.x, FLOOR, _waves[i].position.z)
+		_lights[i].position = Vector3(_waves[i].position.x, _floor_below(_waves[i].position) + FLOOR, _waves[i].position.z)
 		_lights[i].basis = Basis.looking_at(way * Vector3(1, 0, 1), Vector3.UP, true).scaled(Vector3.ONE * p.radius * 0.8)
 
 

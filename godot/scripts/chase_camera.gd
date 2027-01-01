@@ -26,6 +26,10 @@ const FRONT_TURN := deg_to_rad(155.0)
 const FOLLOW_SPEED := 14.0
 ## Jumps move the view only part of the way up.
 const FOLLOW_HEIGHT := 0.6
+## The floor below him moves it all the way, but no faster than this, or running off an edge would jerk it.
+const FOLLOW_FLOOR := 7.0
+## It never gets closer to a floor than this, metres.
+const OVER_FLOOR := 0.5
 ## Slow on purpose: quick zooms make melee range hard to judge.
 const EASE_OUT := 1.5
 const EASE_BACK := 0.6
@@ -37,7 +41,11 @@ var from_front := false
 ## Extra metres from the crowd rule right now.
 var pulled_back := 0.0
 
+## How high the floor is somewhere (x, z); not set = flat, at 0.
+var floor_at := Callable()
+
 var _follow := Vector3.ZERO
+var _level := 0.0
 
 
 func turn(pixels: float) -> void:
@@ -52,6 +60,7 @@ func to_world(stick: Vector2) -> Vector2:
 
 
 func jump_to(fighter: Vector3) -> void:
+	_level = _floor_below(fighter)
 	_follow = _follow_point(fighter)
 	pulled_back = 0.0
 	_place(Vector3.ZERO)
@@ -62,6 +71,7 @@ func follow(fighter: Vector3, enemies: Array[Vector3], delta: float, shake := Ve
 	var goal := crowd_extra if near >= crowd_size else 0.0
 	var speed := EASE_OUT if goal > pulled_back else EASE_BACK
 	pulled_back = lerpf(pulled_back, goal, 1.0 - exp(-speed * delta))
+	_level = lerpf(_level, _floor_below(fighter), 1.0 - exp(-FOLLOW_FLOOR * delta))
 	_follow = _follow.lerp(_follow_point(fighter), 1.0 - exp(-FOLLOW_SPEED * delta))
 	_place(shake)
 
@@ -77,7 +87,11 @@ func to_screen(point: Vector3) -> Vector2:
 
 
 func _follow_point(fighter: Vector3) -> Vector3:
-	return Vector3(fighter.x, fighter.y * FOLLOW_HEIGHT, fighter.z)
+	return Vector3(fighter.x, lerpf(_level, fighter.y, FOLLOW_HEIGHT), fighter.z)
+
+
+func _floor_below(at: Vector3) -> float:
+	return floor_at.call(Vector2(at.x, at.z)) if floor_at.is_valid() else 0.0
 
 
 func _view_yaw() -> float:
@@ -91,4 +105,5 @@ func _place(shake: Vector3) -> void:
 	var look := _follow + shake + (Vector3.UP * 1.1 if from_front else Vector3.UP * look_height + right * side)
 	var away := distance * FRONT_DISTANCE if from_front else distance + pulled_back
 	var eye := look - (ahead * cos(tilt) - Vector3.UP * sin(tilt)) * away
+	eye.y = maxf(eye.y, _floor_below(eye) + OVER_FLOOR)
 	look_at_from_position(eye, look)

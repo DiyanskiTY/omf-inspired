@@ -673,7 +673,7 @@ func _is_shocked(robot: String, v: FigureFighter, f: Dictionary) -> void:
 				f.combo_hits += 1
 			v.on_tick(f)
 			if t == 0:
-				v.take_shock({"knocked_out": false, "holds": lasts}, f, Vector3.ZERO)
+				v.take_shock({"burns": false, "knocked_out": false, "holds": lasts}, f, Vector3.ZERO)
 			v.show_state(f, 1.0, 1.0 / 60.0)
 			var here := "tick %d of %d" % [t + 1, lasts]
 			var now := _bone(v, "pelvis").basis.orthonormalized()
@@ -712,7 +712,7 @@ func _is_shocked(robot: String, v: FigureFighter, f: Dictionary) -> void:
 	f.position = Vector3(0, 0.6, 0)
 	f.prev_position = f.position
 	v.on_tick(f)
-	v.take_shock({"knocked_out": false, "holds": 24}, f, Vector3(1, 0, 0))
+	v.take_shock({"burns": false, "knocked_out": false, "holds": 24}, f, Vector3(1, 0, 0))
 	var clips := {}
 	for t in 24:
 		v.on_tick(f)

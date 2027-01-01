@@ -2,8 +2,9 @@
 
 use bevy::prelude::*;
 
-use crate::data::{AttackInput, FloorRollDef, Reaction};
+use crate::data::{AttackInput, Reaction, RobotDef};
 use crate::fighter::*;
+use crate::ground::with_flat;
 use crate::input::{Buttons, ControlInput, INPUT_BUFFER_TICKS};
 
 pub(crate) const SKILL_BUTTONS: [Buttons; 4] = [
@@ -13,7 +14,7 @@ pub(crate) const SKILL_BUTTONS: [Buttons; 4] = [
     Buttons::SKILL4,
 ];
 use crate::{
-    Arena, CombatNote, DT, HitLanded, MatchMode, MatchRules, NoteKind, PerfectCancel, SimTick,
+    CombatNote, DT, Ground, HitLanded, MatchMode, MatchRules, NoteKind, PerfectCancel, SimTick,
 };
 
 pub(crate) fn begin_tick(mut q: Query<&mut Body>) {
@@ -166,7 +167,7 @@ struct Seen {
 pub(crate) fn act(
     mut q: Query<ActData>,
     rules: Res<MatchRules>,
-    arena: Res<Arena>,
+    ground: Res<Ground>,
     tick: Res<SimTick>,
     mut perfect_out: MessageWriter<PerfectCancel>,
     mut notes: MessageWriter<CombatNote>,
@@ -672,8 +673,7 @@ pub(crate) fn act(
                         })
                         .map(|s| s.position.xz())
                         .collect();
-                    let free = Vec2::from(arena.0.half_extents) - robot.radius;
-                    roll_away(&body, &robot.floor_roll, free, &enemies)
+                    roll_away(&body, robot, &ground, &enemies)
                 };
                 *state = FighterState::FloorRoll {
                     frame: 1,
@@ -872,12 +872,11 @@ type MoveData<'a> = (
 
 pub(crate) fn integrate(
     mut q: Query<MoveData>,
-    arena: Res<Arena>,
+    ground: Res<Ground>,
     rules: Res<MatchRules>,
     tick: Res<SimTick>,
     mut notes: MessageWriter<CombatNote>,
 ) {
-    let (hx, hz) = arena.0.half_extents;
     for (slot, robot, mut input, mut combo, mut meters, tempo, focus, mut body, mut state) in &mut q
     {
         let robot = &robot.0;
@@ -964,7 +963,7 @@ pub(crate) fn integrate(
                     _ if mv.dash && focus.blocks(body.facing, rules.dash_stops) => 0.0,
                     _ => mv.lunge,
                 };
-                if body.grounded {
+                if body.grounded || mv.dash {
                     flat = if lunging {
                         Vec2::new(f.x, f.z) * speed
                     } else {
@@ -1041,13 +1040,16 @@ pub(crate) fn integrate(
             | FighterState::Knockdown { .. }
             | FighterState::GetUp { .. }
             | FighterState::KnockedOut { .. } => {
-                if body.grounded {
+                // Over an edge they come down beside it, as if they had stayed
+                // on their feet, or the next hit would not reach them.
+                if body.grounded || matches!(*state, FighterState::HitStun { .. }) {
                     flat = move_towards(flat, Vec2::ZERO, friction);
                 }
             }
         }
         body.velocity.x = flat.x;
         body.velocity.z = flat.y;
+        let keep = keeps_off_edges(&state, robot, &body);
 
         // Air attacks can slow the fall (never reverse it); see MoveDef::hang.
         let hang = match *state {
@@ -1099,8 +1101,30 @@ pub(crate) fn integrate(
         let v = body.velocity;
         body.position += v * DT;
 
-        if body.position.y <= 0.0 && !body.grounded && body.velocity.y <= 0.0 && !pursuing {
-            body.position.y = 0.0;
+        // Bounce: launched hard into a wall or the side of a step, once per
+        // combo.
+        let bounces = |state: &FighterState, combo: &ComboTaken| {
+            matches!(state, FighterState::Launched { .. })
+                && !combo.wall_bounced
+                && combo.air_hits < rules.max_air_hits
+        };
+        let (fast, back) = (rules.wall_bounce_speed, rules.wall_bounce_keep);
+        let mut off_step = false;
+        // The leap after somebody goes over every step.
+        if !matches!(*state, FighterState::Pursuit { .. }) {
+            off_step = bounces(&state, &combo)
+                && ground.bounce_off_step(&mut body, robot.radius, fast, back);
+            ground.stop_at_steps(&mut body, robot.radius, keep);
+        }
+
+        let floor = ground.floor_at(body.position.xz());
+        if body.position.y <= floor
+            && !body.grounded
+            && body.velocity.y <= 0.0
+            && !pursuing
+            && !off_step
+        {
+            body.position.y = floor;
             body.velocity.y = 0.0;
             body.grounded = true;
             body.air_suspend_used = false;
@@ -1164,61 +1188,43 @@ pub(crate) fn integrate(
                 _ => {}
             }
         }
-        if body.grounded {
-            body.position.y = 0.0;
+        let off_wall = !off_step
+            && bounces(&state, &combo)
+            && ground.bounce(&mut body, robot.radius, fast, back);
+        if off_step || off_wall {
+            body.velocity.y = body.velocity.y.max(rules.wall_bounce_lift);
+            body.grounded = false;
+            combo.wall_bounced = true;
+            combo.hit_wall = off_wall;
+            *state = FighterState::Launched {
+                full: false,
+                floaty: false,
+            };
+            note(NoteKind::WallBounce, body.position);
+            let at = ground.inside(body.position.xz(), robot.radius);
+            body.position = with_flat(body.position, at);
         }
-        // Wall bounce: launched hard into a wall, once per combo.
-        if matches!(*state, FighterState::Launched { .. })
-            && !combo.wall_bounced
-            && combo.air_hits < rules.max_air_hits
-        {
-            let (lx, lz) = (hx - robot.radius, hz - robot.radius);
-            let v = body.velocity;
-            let into_x = body.position.x.abs() > lx
-                && v.x * body.position.x.signum() > rules.wall_bounce_speed;
-            let into_z = body.position.z.abs() > lz
-                && v.z * body.position.z.signum() > rules.wall_bounce_speed;
-            if into_x || into_z {
-                if into_x {
-                    body.velocity.x = -v.x * rules.wall_bounce_keep;
-                }
-                if into_z {
-                    body.velocity.z = -v.z * rules.wall_bounce_keep;
-                }
-                body.velocity.y = body.velocity.y.max(rules.wall_bounce_lift);
-                body.grounded = false;
-                combo.wall_bounced = true;
-                combo.hit_wall = true;
-                *state = FighterState::Launched {
-                    full: false,
-                    floaty: false,
-                };
-                note(NoteKind::WallBounce, body.position);
-                body.position.x = body.position.x.clamp(-lx, lx);
-                body.position.z = body.position.z.clamp(-lz, lz);
-            }
-        }
-        clamp_to_arena(&mut body, robot.radius, hx, hz);
+        ground.stop(&mut body, robot.radius);
+        ground.settle(&mut body);
     }
 }
 
-fn clamp_to_arena(body: &mut Body, radius: f32, hx: f32, hz: f32) {
-    let (lx, lz) = (hx - radius, hz - radius);
-    if body.position.x.abs() > lx {
-        body.position.x = body.position.x.clamp(-lx, lx);
-        body.velocity.x = 0.0;
-    }
-    if body.position.z.abs() > lz {
-        body.position.z = body.position.z.clamp(-lz, lz);
-        body.velocity.z = 0.0;
-    }
+/// Whoever attacks, charges or guards doesn't go over an edge by that. Running,
+/// dodges, dashes and being hit take you down.
+fn keeps_off_edges(state: &FighterState, robot: &RobotDef, body: &Body) -> bool {
+    body.grounded
+        && match state {
+            FighterState::Attack { .. } => state.current_move(robot).is_some_and(|(m, _)| !m.dash),
+            FighterState::Charging { .. } | FighterState::SkillCharging { .. } => true,
+            _ => state.is_guarding(),
+        }
 }
 
 /// Where a floor roll without a direction goes: straight away from the closest
-/// enemy. When a wall would cut that short, along the wall if that ends further
-/// from everybody. `free` is how far from the middle a fighter can stand.
-fn roll_away(body: &Body, roll: &FloorRollDef, free: Vec2, enemies: &[Vec2]) -> Vec2 {
-    let from = body.position.xz();
+/// enemy. When a wall or a step would cut that short, along it if that ends
+/// further from everybody.
+fn roll_away(body: &Body, robot: &RobotDef, ground: &Ground, enemies: &[Vec2]) -> Vec2 {
+    let (from, roll) = (body.position.xz(), &robot.floor_roll);
     let distance = roll.speed * roll.ticks as f32 * DT;
     let away = enemies
         .iter()
@@ -1226,16 +1232,10 @@ fn roll_away(body: &Body, roll: &FloorRollDef, free: Vec2, enemies: &[Vec2]) -> 
         .min_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
         .unwrap_or_default()
         .normalize_or(-body.forward().xz());
-    let cut = (from + away * distance).abs().cmpgt(free);
     let mut ways = vec![away];
-    if cut.x {
-        ways.extend([Vec2::Y, Vec2::NEG_Y]);
-    }
-    if cut.y {
-        ways.extend([Vec2::X, Vec2::NEG_X]);
-    }
+    ways.extend(ground.ways_along(body.position, away * distance, robot.radius));
     let ends = |way: Vec2| {
-        let end = (from + way * distance).clamp(-free, free);
+        let end = ground.end_of(body.position, way * distance, robot.radius);
         let nearest = enemies.iter().map(|e| e.distance(end));
         (nearest.fold(f32::INFINITY, f32::min), end.distance(from))
     };
@@ -1251,7 +1251,7 @@ fn roll_away(body: &Body, roll: &FloorRollDef, free: Vec2, enemies: &[Vec2]) -> 
 /// out is in nobody's way.
 pub(crate) fn separate_bodies(
     mut q: Query<(Entity, &PlayerSlot, &Robot, &FighterState, &mut Body)>,
-    arena: Res<Arena>,
+    ground: Res<Ground>,
 ) {
     let mut list: Vec<(PlayerSlot, Entity, Vec3, f32, f32)> = q
         .iter()
@@ -1279,13 +1279,20 @@ pub(crate) fn separate_bodies(
         }
     }
 
-    let (hx, hz) = arena.0.half_extents;
     for (_, e, pos, radius, _) in list {
-        if let Ok((_, _, _, _, mut body)) = q.get_mut(e)
+        if let Ok((_, _, robot, state, mut body)) = q.get_mut(e)
             && body.position != pos
         {
             body.position = pos;
-            clamp_to_arena(&mut body, radius, hx, hz);
+            let (keep, flies) = (keeps_off_edges(state, &robot.0, &body), body.velocity);
+            ground.stop_at_steps(&mut body, radius, keep);
+            ground.stop(&mut body, radius);
+            ground.settle(&mut body);
+            // Whoever throws them at a wall may bump into them while both are
+            // frozen. They still fly, and the wall throws them back.
+            if matches!(state, FighterState::Launched { .. }) {
+                body.velocity = flies;
+            }
         }
     }
 }
@@ -1362,16 +1369,15 @@ pub(crate) fn spawn_projectiles(
 pub(crate) fn move_projectiles(
     mut commands: Commands,
     mut q: Query<(Entity, &mut Projectile)>,
-    arena: Res<Arena>,
+    ground: Res<Ground>,
 ) {
-    let (hx, hz) = arena.0.half_extents;
     for (e, mut p) in &mut q {
         p.prev_position = p.position;
         let v = p.velocity;
         p.position += v * DT;
         p.ticks_left = p.ticks_left.saturating_sub(1);
-        let out = p.position.x.abs() > hx || p.position.z.abs() > hz || p.position.y < 0.0;
-        if p.ticks_left == 0 || out {
+        let out = !ground.has(p.position.xz(), 0.0);
+        if p.ticks_left == 0 || out || ground.ends(p.prev_position, p.position, p.radius) {
             commands.entity(e).despawn();
         }
     }
@@ -1404,10 +1410,12 @@ type HitData<'a> = (
     &'a mut Tempo,
 );
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn resolve_hits(
     mut commands: Commands,
     mut q: Query<HitData>,
     projectiles: Query<(Entity, &Projectile)>,
+    ground: Res<Ground>,
     rules: Res<MatchRules>,
     tick: Res<SimTick>,
     mut hits_out: MessageWriter<HitLanded>,
@@ -1460,10 +1468,13 @@ pub(crate) fn resolve_hits(
             let capsule = hurt_capsule(d_body, d_robot);
             // Ground attacks reach a bit higher against airborne targets.
             let ground_move = a_state.current_move(a_robot).is_some_and(|(m, _)| !m.air);
-            let touches = sphere_hits_capsule(center, radius, capsule)
-                || (ground_move
-                    && !d_body.grounded
-                    && sphere_hits_capsule(center + Vec3::Y * rules.air_reach, radius, capsule));
+            // Up or down a step, to the floor the target is on or over.
+            let floor = |body: &Body| ground.floor_at(body.position.xz());
+            let step = (floor(d_body) - floor(a_body)).clamp(-rules.step_reach, rules.step_reach);
+            let higher = |by: f32| sphere_hits_capsule(center + Vec3::Y * by, radius, capsule);
+            let touches = higher(0.0)
+                || ground_move && !d_body.grounded && higher(rules.air_reach)
+                || ground_move && step != 0.0 && higher(step);
             if d_state.is_invulnerable(d_robot) {
                 if touches && is_perfect_dodge(d_state, &rules) {
                     perfect_dodges.push((*d_e, Some(*a_e)));
@@ -1856,7 +1867,12 @@ pub(crate) fn resolve_hits(
                 move_index: hit.move_index as u8,
                 struck: 0,
             });
-            let airborne = !body.grounded;
+            // Knocked over an edge while stunned they fall, but it is no juggle.
+            let stunned = matches!(
+                *state,
+                FighterState::HitStun { .. } | FighterState::GuardBroken { .. }
+            );
+            let airborne = !body.grounded && !stunned;
             // Skills don't count toward the air-hit limit, and (optionally)
             // give the juggle a fresh count, so a full string fits after one.
             let skill = mv.input.skill_index().is_some();
@@ -1911,9 +1927,8 @@ pub(crate) fn resolve_hits(
                         // Or it pulls them down into the next hit of the move.
                         let up = if mv.knockback.up < 0.0 {
                             let next = mv.active as f32 / mv.hits as f32 * DT;
-                            mv.knockback
-                                .up
-                                .max((rules.pulled_to - body.position.y) / next)
+                            let height = body.position.y - ground.floor_at(body.position.xz());
+                            mv.knockback.up.max((rules.pulled_to - height) / next)
                         } else {
                             lift
                         };

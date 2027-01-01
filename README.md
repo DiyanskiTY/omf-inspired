@@ -2,7 +2,7 @@
 
 A 3D arena fighter for 1v1 up to 5v5, seen from a raised camera behind your fighter. Aim with the mouse, fight with strings, launchers, guard, dodge and four skills. Inspired by One Must Fall: Battlegrounds and ArcheBlade, with our own fighters, moves, art and code. The name is a placeholder.
 
-**Today:** matches in rounds from 1v1 to 5v5, you and bots against bots, and practice against up to nine of them. One arena, two fighters: Striker and Vex. No sound, no gamepad, no online play yet. What is proved and what is not: [docs/STATUS.md](docs/STATUS.md).
+**Today:** matches in rounds from 1v1 to 5v5, you and bots against bots, and practice against up to nine of them. Two fighters, Striker and Vex, and four stages to choose from: Orbit, the Foundry, small and round with a pit and fire at its edge, and two plain grey ones, the small Practice Bay and Step Yard with a platform, a pit and stairs. No sound, no gamepad, no online play yet. What is proved and what is not: [docs/STATUS.md](docs/STATUS.md).
 
 ## Play (Windows)
 Double-click `godot/play_3d.bat`. You need Rust and Godot 4.8, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). The first start takes several minutes.
@@ -20,7 +20,7 @@ Double-click `godot/play_3d.bat`. You need Rust and Godot 4.8, see [docs/DEVELOP
 | reset, change fighter | F3, F8 |
 | lock your health, the bots' health | L, B |
 | skills without waiting | N |
-| shock panels in the floor | K |
+| shock floor (panels and core) | K |
 
 To try with Striker: L L L L. L R launches. L L Q, then Shift, left button in the air, E, R. Guard or dodge just before a hit lands to turn it around.
 

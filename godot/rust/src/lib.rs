@@ -14,12 +14,13 @@ use bevy::ecs::prelude::{IntoScheduleConfigs, Query, Res, ResMut, Resource};
 use bevy::math::Vec2;
 use bevy::utils::default;
 use godot::prelude::*;
-use sim::bot::{Bot, BotMode};
+use sim::bot::{Bot, BotMode, drive_bots};
 use sim::{
     Arena, ArenaDef, AttackInput, Body, Buttons, CombatNote, ComboFocus, ComboTaken, ControlInput,
-    Empowered, FighterState, Health, HitLanded, MatchMode, MatchRules, MatchState, Meters,
-    NoteKind, Panels, Phase, PlayerInput, PlayerSlot, Projectile, Robot, RobotDef, RosterDef,
-    Shocked, SimRng, SimSchedule, SimSet, Team, Tempo, active_hitbox, fighter_bundle,
+    Core, Empowered, FighterState, Fire, Ground, Health, HitLanded, MatchMode, MatchRules,
+    MatchState, Meters, NoteKind, Panels, Phase, PlayerInput, PlayerSlot, Projectile, Robot,
+    RobotDef, RosterDef, Shocked, SimRng, SimSchedule, SimSet, Team, Tempo, active_hitbox,
+    fighter_bundle,
 };
 
 struct OmfExtension;
@@ -46,6 +47,24 @@ fn apply_host_inputs(
 /// Clear presses once the sim has seen them, keep movement and aim.
 fn forget_inputs(mut inputs: ResMut<HostInputs>) {
     inputs.0.clear();
+}
+
+/// Every arena in this folder, in order of its id.
+fn all_arenas(folder: &Path) -> Result<Vec<ArenaDef>, String> {
+    let mut all = Vec::new();
+    for file in std::fs::read_dir(folder).map_err(|e| e.to_string())? {
+        let path = file.map_err(|e| e.to_string())?.path();
+        if path.extension().is_none_or(|e| e != "ron") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        match ArenaDef::from_ron(&text) {
+            Ok(arena) => all.push(arena),
+            Err(e) => godot_error!("{}: {e}", path.display()),
+        }
+    }
+    all.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(all)
 }
 
 /// Everything read from the `assets/` folder.
@@ -99,7 +118,9 @@ fn build_match(content: &Content, robot_ids: &[String], teams: &[Team]) -> Resul
             SimSchedule,
             (apply_host_inputs, forget_inputs)
                 .chain()
-                .in_set(SimSet::Input),
+                .in_set(SimSet::Input)
+                // Handed over for a bot, it counts instead of what the bot does.
+                .after(drive_bots),
         );
     if !teams.is_empty() {
         app.world_mut().resource_mut::<MatchRules>().mode = MatchMode::Rounds;
@@ -185,12 +206,37 @@ fn vec3(v: bevy::math::Vec3) -> Vector3 {
 #[class(base=Node, init)]
 struct SimHost {
     content: Option<Content>,
+    /// Walls and floors of the arena, known before the first tick.
+    ground: Ground,
     app: Option<App>,
     base: Base<Node>,
 }
 
 #[godot_api]
 impl SimHost {
+    /// Every arena there is, in order of its id: `id`, `name`, `about` (a line
+    /// for whoever chooses one) and `size` (metres in x and z). A file that is
+    /// not right is reported and left out.
+    #[func]
+    fn arenas(&self, assets_dir: GString) -> Array<VarDictionary> {
+        let mut out = Array::new();
+        match all_arenas(&Path::new(&assets_dir.to_string()).join("arenas")) {
+            Ok(arenas) => {
+                for arena in arenas {
+                    let mut d = VarDictionary::new();
+                    d.set("id", arena.id.as_str());
+                    d.set("name", arena.name.as_str());
+                    d.set("about", arena.about.as_str());
+                    let (x, z) = arena.half_extents;
+                    d.set("size", Vector2::new(x * 2.0, z * 2.0));
+                    out.push(&d);
+                }
+            }
+            Err(e) => godot_error!("arenas: {e}"),
+        }
+        out
+    }
+
     /// Load the data files and start a match. `robots` lists the robot id for
     /// each slot; slot 0 is the local fighter. `arena` is a file in
     /// `assets/arenas`. With `teams`, one number for each slot, it is a match in
@@ -217,6 +263,7 @@ impl SimHost {
         });
         match result {
             Ok((content, app)) => {
+                self.ground = Ground::new(&content.arena);
                 self.content = Some(content);
                 self.app = Some(app);
                 GString::new()
@@ -412,6 +459,60 @@ impl SimHost {
         d
     }
 
+    /// The core, the disc in the middle of the arena: `lit` = whether it charges
+    /// or shocks now, `left` = ticks until it shocks, 0 while it does, `warn` and
+    /// `live` = ticks it does the one and the other, `next` = ticks until it
+    /// charges, 0 while it is lit, `radius` = how far it reaches. Empty if this
+    /// arena has none.
+    #[func]
+    fn core(&self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(world) = self.app.as_ref().map(|app| app.world()) else {
+            return d;
+        };
+        if let Some(def) = world.resource::<Arena>().0.core {
+            let core = world.resource::<Core>();
+            d.set("lit", core.is_lit(&def));
+            d.set("left", core.warning(&def) as i64);
+            d.set("warn", def.warn as i64);
+            d.set("live", def.live as i64);
+            d.set("next", core.rests_for(&def) as i64);
+            d.set("radius", def.radius);
+        }
+        d
+    }
+
+    /// The ring in the floor that burns, one arc of it at a time: `lit` = whether
+    /// one glows or burns now, `arc` = which one, or the next one while it rests,
+    /// `left` = ticks until it burns, 0 while it does, `warn` and `live` = ticks it
+    /// does the one and the other, `next` = ticks until an arc glows, 0 while one
+    /// is lit, `from` and `to` = the edges of the ring (m from the middle), `high` =
+    /// feet above this are safe, `wide` = how wide an arc is and `middles` = the way
+    /// to the middle of each (radians, 0 = +z). Empty if this arena has none.
+    #[func]
+    fn fire(&self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(world) = self.app.as_ref().map(|app| app.world()) else {
+            return d;
+        };
+        if let Some(def) = world.resource::<Arena>().0.fire {
+            let fire = world.resource::<Fire>();
+            let middles: PackedFloat32Array = (0..def.arcs).map(|arc| def.middle(arc)).collect();
+            d.set("lit", fire.is_lit(&def));
+            d.set("arc", fire.arc as i64);
+            d.set("left", fire.warning(&def) as i64);
+            d.set("warn", def.warn as i64);
+            d.set("live", def.live as i64);
+            d.set("next", fire.rests_for(&def) as i64);
+            d.set("from", def.from);
+            d.set("to", def.to);
+            d.set("high", def.high);
+            d.set("wide", def.wide.to_radians());
+            d.set("middles", &middles);
+        }
+        d
+    }
+
     /// Whether the walls of this arena have a wire on them that shocks.
     #[func]
     fn arena_wired(&self) -> bool {
@@ -481,7 +582,8 @@ impl SimHost {
             d.set("damage", s.damage as i64);
             d.set("position", vec3(s.position));
             d.set("holds", s.holds as i64);
-            d.set("wire", s.wire);
+            d.set("wall", s.wall.map_or(-1, |wall| wall as i64));
+            d.set("burns", s.burns);
             d.set("knocked_out", s.knocked_out);
             out.push(&d);
         }
@@ -552,12 +654,15 @@ impl SimHost {
         }
     }
 
-    /// Practice: panels in the floor that glow and then shock (off at the
-    /// start of a match). Rounds always have them, if the arena does.
+    /// Practice: panels in the floor, the core and the fire, which glow first and
+    /// then hurt (off at the start of a match). Rounds always have them, if the
+    /// arena does.
     #[func]
     fn set_panels(&mut self, on: bool) {
         if let Some(app) = &mut self.app {
             app.world_mut().resource_mut::<Panels>().on = on;
+            app.world_mut().resource_mut::<Core>().on = on;
+            app.world_mut().resource_mut::<Fire>().on = on;
         }
     }
 
@@ -642,5 +747,54 @@ impl SimHost {
         self.content.as_ref().map_or(Vector2::new(15.0, 15.0), |c| {
             Vector2::new(c.arena.half_extents.0, c.arena.half_extents.1)
         })
+    }
+
+    /// The walls, going round: `out` = the way out through each (x, z),
+    /// `from_middle` = metres from the middle to it, `length` = metres.
+    #[func]
+    fn arena_walls(&self) -> Array<VarDictionary> {
+        let mut out = Array::new();
+        for wall in &self.ground.walls {
+            let mut d = VarDictionary::new();
+            d.set("out", Vector2::new(wall.out.x, wall.out.y));
+            d.set("from_middle", wall.from_middle);
+            d.set("length", wall.length);
+            out.push(&d);
+        }
+        out
+    }
+
+    /// What is higher or lower than the rest of the floor, the uppermost last:
+    /// `corners` going round (x, z), `height` in metres and `stairs`, each with
+    /// `corners` (left and right of the upper end, right and left of the lower
+    /// one), `high` and `low`. Nothing where the floor is flat.
+    #[func]
+    fn arena_parts(&self) -> Array<VarDictionary> {
+        let corners = |points: &[Vec2]| -> PackedVector2Array {
+            points.iter().map(|p| Vector2::new(p.x, p.y)).collect()
+        };
+        let mut out = Array::new();
+        for part in &self.ground.parts {
+            let mut stairs: Array<VarDictionary> = Array::new();
+            for s in &part.stairs {
+                let mut d = VarDictionary::new();
+                d.set("corners", &corners(&s.corners()));
+                d.set("high", s.high);
+                d.set("low", s.low);
+                stairs.push(&d);
+            }
+            let mut d = VarDictionary::new();
+            d.set("corners", &corners(&part.corners()));
+            d.set("height", part.height);
+            d.set("stairs", &stairs);
+            out.push(&d);
+        }
+        out
+    }
+
+    /// How high the floor is here (x, z). Stairs are an even slope.
+    #[func]
+    fn floor_at(&self, at: Vector2) -> f32 {
+        self.ground.floor_at(Vec2::new(at.x, at.y))
     }
 }

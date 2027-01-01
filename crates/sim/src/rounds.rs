@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::bot::Bot;
 use crate::fighter::*;
-use crate::hazards::Panels;
+use crate::hazards::{Core, Fire, Panels};
 use crate::input::{Buttons, ControlInput, PlayerInput};
 use crate::{MatchMode, MatchRules};
 
@@ -259,6 +259,8 @@ pub fn back_to_start(world: &mut World) {
         world.despawn(blade);
     }
     world.resource_mut::<Panels>().start_over();
+    world.resource_mut::<Core>().start_over();
+    world.resource_mut::<Fire>().start_over();
     let fighters: Vec<_> = world
         .query::<(Entity, &StartPlace, &Robot, &Health, &ComboFocus)>()
         .iter(world)

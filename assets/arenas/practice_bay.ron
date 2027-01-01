@@ -2,6 +2,7 @@
 ArenaDef(
     id: "practice_bay",
     name: "Practice Bay",
+    about: "Small and plain, best for 1v1 and 2v2. Nothing in it hurts.",
     half_extents: (15.0, 15.0),
     line_up: (apart: 22.0, beside: 2.5), // matches in rounds: 4 m from the walls, TODO(tune)
     spawns: [
@@ -9,5 +10,12 @@ ArenaDef(
         (position: (0.0, 0.0, 4.0), yaw: 3.14159265),
         (position: (-4.0, 0.0, 0.0), yaw: 1.5707963),
         (position: (4.0, 0.0, 0.0), yaw: -1.5707963),
+        // Up to nine bots, as in Orbit.
+        (position: (-4.0, 0.0, 7.0), yaw: 2.7928),
+        (position: (4.0, 0.0, 7.0), yaw: -2.7928),
+        (position: (-8.0, 0.0, 3.0), yaw: 2.2896),
+        (position: (8.0, 0.0, 3.0), yaw: -2.2896),
+        (position: (-2.0, 0.0, 10.0), yaw: 2.9997),
+        (position: (2.0, 0.0, 10.0), yaw: -2.9997),
     ],
 )

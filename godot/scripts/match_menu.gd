@@ -1,11 +1,12 @@
 extends PanelContainer
-## The menu (M, and at the start): a match with 1 to 5 on each side, or practice. After a match it says how it ended.
+## The menu (M, and at the start): a match with 1 to 5 on each side, or practice, and in which arena. After a match it
+## says how it ended.
 ## The game stands still while it is open. It only says what was chosen; `main_3d.gd` starts it.
 
-## `picks`: who fights in each slot, your team first; "" = left to chance.
-signal fight_chosen(per_side: int, picks: PackedStringArray)
+## `picks`: who fights in each slot, your team first; "" = left to chance. `where`: the arena, "" = left to chance.
+signal fight_chosen(per_side: int, picks: PackedStringArray, where: String)
 ## `robot`: whom you want to play, "" = whoever you played before.
-signal practice_chosen(robot: String)
+signal practice_chosen(robot: String, where: String)
 
 const Parts := preload("res://scripts/page_parts.gd")
 const MOST := 5 ## on each side
@@ -14,6 +15,9 @@ const FONT_SIZE := 16
 
 ## Ids of the fighters there are.
 var roster: PackedStringArray = []
+## The arenas there are, as `SimHost.arenas` lists them, and the id of the one chosen, "" = left to chance.
+var arenas: Array[Dictionary] = []
+var where := ""
 var per_side := 1
 
 ## One for each place, your team first (0 to 4), then the others (5 to 9).
@@ -106,6 +110,18 @@ func _show_choice() -> void:
 		button.toggle_mode = true
 		button.button_group = one_of
 		button.button_pressed = size_ == per_side
+	var place := _row(page)
+	var about := Parts.label(page, "", Parts.SOFT)
+	about.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var ids := PackedStringArray(arenas.map(func(a: Dictionary) -> String: return a.id))
+	var arena := _button(place, "", func() -> void: where = _after(where, ids))
+	arena.custom_minimum_size.x = 260.0
+	var say := func() -> void:
+		arena.text = "Stage: %s" % (arenas[ids.find(where)].name if where else CHANCE)
+		about.text = _about(arenas[ids.find(where)]) if where else "Left to chance, for every match anew."
+	arena.pressed.connect(say)
+	say.call()
+	page.move_child(sides, -1) # the fighters come below
 	_list_fighters(sides)
 	_space(page, 4.0)
 	var row := _row(page)
@@ -134,11 +150,20 @@ func _list_fighters(sides: Control) -> void:
 			var who := "You" if place == 0 else str(i + 1)
 			button.text = _choice(who, place)
 			button.pressed.connect(func() -> void:
-				var all: PackedStringArray = PackedStringArray([""]) + roster
-				_picks[place] = all[(all.find(_picks[place]) + 1) % all.size()]
+				_picks[place] = _after(_picks[place], roster)
 				button.text = _choice(who, place))
 			_follow_mouse(button)
 			column.add_child(button)
+
+
+## The next choice after this one; after the last comes "", left to chance.
+func _after(now: String, all: PackedStringArray) -> String:
+	var choices := PackedStringArray([""]) + all
+	return choices[(choices.find(now) + 1) % choices.size()]
+
+
+func _about(arena: Dictionary) -> String:
+	return "%d x %d m. %s" % [roundi(arena.size.x), roundi(arena.size.y), arena.about]
 
 
 func _choice(who: String, place: int) -> String:
@@ -147,12 +172,12 @@ func _choice(who: String, place: int) -> String:
 
 func _fight() -> void:
 	close()
-	fight_chosen.emit(per_side, _picks.slice(0, per_side) + _picks.slice(MOST, MOST + per_side))
+	fight_chosen.emit(per_side, _picks.slice(0, per_side) + _picks.slice(MOST, MOST + per_side), where)
 
 
 func _practice() -> void:
 	close()
-	practice_chosen.emit(_picks[0])
+	practice_chosen.emit(_picks[0], where)
 
 
 ## Empty, in the middle of the screen.

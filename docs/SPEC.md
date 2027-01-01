@@ -21,7 +21,7 @@ All fighters share the same combat rules and controls; they differ in moves, sta
 | dodge | Shift (+ direction): 4.3 m dash (Vex: roll), invulnerable frames 1-10; knocked down: roll away for free | B |
 | jump | Space | A |
 | skills 1–4 | Q E R F (tap; some have a hold version) | D-pad |
-| menu: match or practice | M, Esc closes it | — |
+| menu: match or practice, and where | M, Esc closes it | — |
 
 ## Resources
 - **Archetypes** (base HP / armor, in `assets/rules/combat.ron`): Tank/grappler 1950 / 1300 · Zoner/ranged 1650 / 850 · Rushdown/melee/assassin 1550 / 900. Striker = Rushdown.
@@ -118,13 +118,13 @@ Routes (tested): A. L L L · B. L L R, R(skill) · C. perfect dodge, L, E, R · 
 - Each move instance hits each defender once; no friendly fire by default.
 - Practice: refill (F4 in the old client, always on in 2D, off in 3D) restores HP and armor whenever a fighter is idle; KO revives after 2 s with full bars.
 - Practice, 3D game (#77): L locks your health and armor, B the bots'; hits land as always, but the bars stay full. 0 to 9 sets the number of bots and starts again.
-- Bots that fight back use their skills: to open, also from further away; to end a string that hits; and after a skill that flows into another one. Vex slips past attacks with Q. Knocked down they roll away half of the time (#81), at a moment you can't know. How often: `bots` in `combat.ron`, TODO(tune). They never jump and never hold heavy.
+- Bots that fight back use their skills: to open, also from further away; to end a string that hits; and after a skill that flows into another one. Vex slips past attacks with Q. Knocked down they roll away half of the time (#81), at a moment you can't know. How often: `bots` in `combat.ron`, TODO(tune). They jump only onto a step (#104) and never hold heavy.
 - Practice: instant cooldowns (N in the 3D game, off at the start) make every skill ready again at once, for everyone in the match. Stamina costs stay. Only for trying skills out: a skill that cancels into skills (Razor Spin) can then follow itself, so combos have no limit.
 
 ## Match (#95)
 - 1v1 to 5v5 in rounds, you and bots against bots. The last team standing wins the round, the first to 3 rounds the match. Values: `rounds` in `combat.ron`, starting rows: `line_up` of the arena, all TODO(tune).
 - A round: 2 seconds in which you can turn but not act ("Round 1"), then "Fight", at most 90 seconds, then 3 seconds until the next one.
-- Every round starts at the ends of the arena: two rows facing each other, 4 m from the walls (37 m apart in Orbit), 2.5 m from one fighter to the next. Health, armor and stamina are full, all four skills are ready, and nothing is left of the round before: no blades in the air, no glow, no slowed legs or jammed arms.
+- Every round starts at the ends of the arena: two rows facing each other, 4 m from the walls (29 m apart in Orbit), 2.5 m from one fighter to the next. Health, armor and stamina are full, all four skills are ready, and nothing is left of the round before: no blades in the air, no glow, no slowed legs or jammed arms.
 - **Out:** no health left means out until the next round. Those who are out don't block the way (in practice too). You see yourself lie there for a second and a half, then you watch a teammate who still fights; a click changes to the next one.
 - **Time up:** the team with more fighters left wins, if that is equal the one with more health and armor left.
 - **Draw:** both teams out on the same tick, or still equal when the time is up. Both get the round, so there are at most five, and 3 : 3 is a drawn match.
@@ -132,15 +132,50 @@ Routes (tested): A. L L L · B. L L R, R(skill) · C. perfect dodge, L, E, R · 
 - No friendly fire. The rules count teams, not "yours and theirs", so more than two teams work too; the menu offers two.
 - The practice keys (0 to 9, L, B, N, K, F2, F3, F8) do nothing in a match, and what they switched on does not count there. Bots always fight back.
 
+## Shape of an arena (#99)
+- An arena is closed all round by straight walls: a square, or an even shape with 4 or more sides (`outline` in its file). Orbit has eight: 37 m across (#107), each wall 15.3 m long, the wire on all of them. Practice Bay is a square.
+- Every wall works the same, whichever way it stands: it stops you, throws you back, ends a flying blade, and the floor roll goes along it. In Orbit's blunt corners somebody thrown in comes off along the other wall instead of getting stuck.
+
+## Choosing a stage (#103)
+- The menu has a button for it, for matches and practice: Orbit at first, Practice Bay, Step Yard (#104), Foundry (#105), or Random, which leaves it to chance each time you press Fight, Practice or Again. A line below says how large it is and what it is like.
+- In practice everything else stays in the stage you are in (F3, F8, 0 to 9). K does nothing where nothing in the floor shocks.
+
+## Steps and stairs (#104)
+A stage can have parts of its floor up to 1.2 m higher or lower than the rest, a platform or a pit for example. The Foundry has a pit (#105). Step Yard, a grey stage for trying them out, has a pit in the middle (0.9 m deep), a platform (1.2 m), and a terrace along one wall (0.6 m) with a block on it (1.2 m). Orbit stays flat.
+- **Up** you go by stairs, just by walking, or with a jump. The side of a step stops you like a wall. Every part has stairs, or its file is refused.
+- **Down** you go over any edge by running, dodging or rolling, and by being hit or thrown. You land lower and go on; falling costs nothing and nobody falls out of the arena.
+- **Your own attacks, skills, guard and charging stop at an edge**, so a string never takes you off a platform, also when somebody pushes you. Two moves are leaps and go over it: Vex's Q and Striker's held Q.
+- **Thrown against the side of a step** you bounce off it as off a wall, once per combo, together with the wall bounce. There is no wire on it.
+- A flying blade ends at a step in its way, and flies on over a pit and over whoever stands in it. Up stairs it flies on over the platform.
+- **Strikes reach a little further up and down** when the floor is not flat (`step_reach`, 0.3 m), so L and R (heavy) hit from one floor to the next, up and down, as far as 1.2 m.
+- The leap after a launch (Shift) goes up a step. With your back to a step the floor roll goes along it, as at a wall.
+- **Combos across an edge:** struck over an edge they are still stunned, and your next hit still lands. But you stay up there, so a combo that needs you to go with them ends sooner. Out of 31 routes, tried on six heights and at twelve distances from the edge, 96% of all hits land.
+- **Bots** walk up stairs if they are not far round and jump otherwise, throw no blades or dashes at a step in between, and break out and roll as anywhere. On a flat floor they never jump.
+- Shock panels and the core need a flat floor for now; a file with both is refused.
+
+## Foundry (#105, #106)
+Small and round: 30 m across, 24 short walls, no wire. In the middle a pit, 16 m wide and 0.9 m deep, with four stairs 3 m wide, one in each direction. Both teams start on the upper floor, 21.5 m apart, and run into it. What hurts is **fire**; values: `fire` in `assets/arenas/foundry.ron`, all TODO(tune).
+- It comes out of a grate along the edge of the pit, 0.8 m wide on both floors, in four arcs between the stairs. **The stairs never burn.**
+- One arc at a time. 5 seconds after "Fight" the first one glows, left to chance which, and every 5 seconds from then on the next one going round. It glows for 75 ticks, then it burns for 150 (2.5 seconds).
+- Whoever is in it takes 90 damage and is stunned for 40 ticks, once each time, both teams alike. Armor takes it first, it counts as a hit of the combo you are in, and it can knock you out, as with the panels. A guard does not help.
+- **Over it with a good jump:** it reaches 1 m above the upper floor. Running from above, press jump 1.0 to 1.7 m before it as Striker, 1.1 to 2.0 m as Vex. Out of the pit no jump goes over it.
+- **Through it with a dodge**, pressed 0.1 to 1.3 m before it (Vex 0.1 to 0.9 m).
+- Knocked into it, thrown or lying there you take the damage and nothing else: it never cuts a launch short. While you get up it does nothing. That makes the edge of the pit a good place to throw somebody.
+- Bots see it as late as a panel, step off it to the nearer side, go round it by the stairs and don't dash or strike through it. They don't jump over it.
+- Practice: K switches it on and off like panels and core (off at the start); in a match it always comes.
+
 ## What hurts in the arena (#97)
-Orbit has both, Practice Bay neither. Values: `wire` and `panels` in `assets/arenas/orbit.ron`, all TODO(tune).
-- **Electric wire** runs along all four walls. Whoever is thrown against it so hard that they bounce off (4 m/s, see Wall bounce) hangs in it for 24 ticks, loses 90 more, and then bounces off as always, so the combo can go on. Walking, dodging, rolling or being pushed into it does nothing.
+Orbit has all three, Practice Bay none, and the Foundry has fire instead (see above). Values: `wire`, `panels` and `core` in `assets/arenas/orbit.ron`, all TODO(tune).
+- **Electric wire** runs along every wall. Whoever is thrown against it so hard that they bounce off (4 m/s, see Wall bounce) hangs in it for 24 ticks, loses 90 more, and then bounces off as always, so the combo can go on. That works from any distance, also when they stand right at it (#107). Walking, dodging, rolling or being pushed into it does nothing.
 - **Shock panels:** every 6 seconds one lights up near every fighter who is still in, a flower of seven hexagons, at most 5 m away, in a random place each time. It glows yellow for 75 ticks, then it shocks for 30. Whoever stands on it takes 120 damage and is stunned for 40 ticks, once each. In a crowd there are a few less, because panels never touch each other.
-- Panels hit everybody, both teams alike. A guard does not help. In the air, in the safe ticks of a dodge or while getting up you are not hit; lying on one you take the damage and nothing else. Super armour takes the damage and goes on.
+- **The core (#101)** is the disc in the middle, up to the painted ring (6.7 m from the middle). 15 seconds after "Fight", and every 20 seconds from then on, it charges: hexagon after hexagon fills yellow from the middle to the rim, for 2 seconds. Then it shocks for 3 seconds: 90 damage and 40 ticks of stun, once each. Coming onto it while it shocks hurts too. Walking out from the very middle takes 1.2 seconds.
+- Panels keep off the core while it is lit, and nobody is shocked by both at once.
+- Panels and core hit everybody, both teams alike. A guard does not help. In the air, in the safe ticks of a dodge or while getting up you are not hit; lying on one you take the damage and nothing else. Super armour takes the damage and goes on.
 - A shock is a hit of the combo you are in: it counts, its damage is scaled like any other hit, armor takes it first, and it can knock you out. It never makes a stun shorter. The wire comes once per combo, like the wall bounce.
-- Between rounds nothing glows, and every round starts its 6 seconds anew.
+- Between rounds nothing glows, and every round starts its times anew, for the panels and the core.
 - Bots see a panel 25 ticks after it lights up (`panel_notice` in `combat.ron`), step off it or dodge, walk round it, and wait beside it for an enemy who stands on one.
-- Practice: K switches the panels on and off (off at the start). The wire is always live.
+- Bots leave the core when it charges, walk round it, and wait outside for an enemy who stands on it.
+- Practice: K switches panels and core, and the fire of the Foundry, on and off (off at the start). The wire is always live.
 
 ## Feel and depth (values in combat.ron)
 - **Hit stop:** both fighters freeze 2 ticks on a light hit, 3 on a heavy (launch / knockdown / heavy button), 1 per non-final hit of a multi-hit skill, 2 when blocked; counter hits +2. The defender shakes.

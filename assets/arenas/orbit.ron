@@ -1,15 +1,21 @@
-// "Orbit" (our own design), the arena of the 3D game. Square, flat, walled.
-// Another size: change half_extents, then paint the floor again (tools/arenas/orbit.py) and import.
+// "Orbit" (our own design), the arena of the 3D game. Eight sides of 15.3 m, flat, walled.
+// Another size or shape: change half_extents or outline, then paint the floor again (tools/arenas/orbit.py) and import.
 ArenaDef(
     id: "orbit",
     name: "Orbit",
-    half_extents: (22.5, 22.5), // TODO(tune)
-    line_up: (apart: 37.0, beside: 2.5), // matches in rounds: 4 m from the walls, TODO(tune)
+    about: "Room for every size of match. Live wire on the walls, and the floor shocks.",
+    half_extents: (18.5, 18.5), // TODO(tune)
+    outline: Sides(8), // each 18.5 m from the middle
+    line_up: (apart: 29.0, beside: 2.5), // matches in rounds: 4 m from the walls, TODO(tune)
     // On the walls: whoever is thrown into it so hard that they bounce off hangs there for `hold` ticks first. TODO(tune)
     wire: Some((damage: 90, hold: 24)),
     // In the floor: seven hexagons each, one near every fighter who is still in. They glow for `warn` ticks, then they
     // shock for `live` ticks. `tile` and `border` are as the floor is painted (tools/arenas/orbit.py). TODO(tune)
     panels: Some((tile: 1.55, border: 1.1, every: 360, warn: 75, live: 30, near: 5.0, damage: 120, stun: 40)),
+    // The core, the disc inside the inner ring (7 m from the middle, its inner edge at 6.7): `first` ticks after "Fight"
+    // it begins to charge, then every `every` ticks. After `warn` ticks it shocks for `live` ticks, once each.
+    // More than 90 damage makes the hardest combos harder. TODO(tune)
+    core: Some((radius: 6.7, first: 900, every: 1200, warn: 120, live: 180, damage: 90, stun: 40)),
     spawns: [
         (position: (0.0, 0.0, -4.0), yaw: 0.0),
         (position: (0.0, 0.0, 4.0), yaw: 3.14159265),

@@ -92,6 +92,7 @@ func _run() -> void:
 	await _device_checks()
 	await _camera_checks()
 	await _arena_checks()
+	await _every_arena()
 	_surprise_rules()
 	await _combo_counter()
 	await _hud_everywhere()
@@ -387,10 +388,38 @@ func _camera_checks() -> void:
 	cam.jump_to(here)
 
 
-## The arena is looks only, so it has to fit what the rules say, stay out of the camera's way and stay dark.
-func _arena_checks() -> void:
+## Every arena is looks only, so it has to fit what the rules say and stay out of the camera's way.
+func _every_arena() -> void:
+	for a: Dictionary in main._menu.arenas:
+		main.arena = a.id
+		main.start_match()
+		await wait(2)
+		_walls_and_views(a.name)
+	# The grey one: dark, and each side has its own colour and number of marks.
+	main.arena = "practice_bay"
+	main.start_match()
+	var grey: Node3D = main.get_node("Arena")
+	check("the grey floor is dark (%.0f of 255)" % (grey.PLATES[1].get_luminance() * 255.0), grey.PLATES.all(func(c: Color) -> bool: return c.get_luminance() < 0.25) and grey.LINE.get_luminance() < 0.4)
+	var marks := {}
+	for i in grey._walls.size():
+		for m: MeshInstance3D in grey._walls[i].get_children():
+			if m.material_override is StandardMaterial3D and m.material_override.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
+				var paint: PackedColorArray = m.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+				marks[grey.out[i].round()] = [paint.size() / 36 - 1, paint[0].to_html(false)] # boxes, one of them the band
+	var numbers := marks.values().map(func(m: Array) -> int: return m[0])
+	numbers.sort()
+	check("and each of its sides has a colour and a number of its own (%s)" % [marks], numbers == [1, 2, 3, 4] and marks.values().map(func(m: Array) -> String: return m[1]).all(func(c: String) -> bool: return marks.values().filter(func(m: Array) -> bool: return m[1] == c).size() == 1))
+	main.arena = "orbit"
+	main.start_match()
+	await wait(2)
+
+
+func _walls_and_views(arena_name: String) -> void:
 	var arena: Node3D = main.get_node("Arena")
 	var half: Vector2 = main._host.arena_half_extents()
+	var walls: Array[Dictionary] = main._host.arena_walls()
+	var beyond := func(at: Vector3) -> float: # metres outside of the closest wall, minus = inside
+		return walls.map(func(w: Dictionary) -> float: return Vector2(at.x, at.z).dot(w.out) - w.from_middle).max()
 	var parts: Array = [] # [mesh in the scene, its triangles]
 	for m: MeshInstance3D in arena.find_children("*", "MeshInstance3D", true, false):
 		var faces := m.mesh.get_faces()
@@ -407,47 +436,88 @@ func _arena_checks() -> void:
 				nearest = found.position
 		return nearest
 
-	# From the middle you see all four walls, and floor up to every corner.
+	# The ground itself may hide something where it goes up and down: this says whether a spot is on it.
+	var floor_at := func(at: Vector3) -> float: return main._host.floor_at(Vector2(at.x, at.z))
+	var on_ground := func(at: Vector3) -> bool:
+		return [Vector3.ZERO, Vector3(0.02, 0, 0), Vector3(-0.02, 0, 0), Vector3(0, 0, 0.02), Vector3(0, 0, -0.02)].any(func(by: Vector3) -> bool:
+			return at.y < floor_at.call(at + by) + 0.1)
+	var flat: bool = main._host.arena_parts().is_empty()
+
+	# From the middle you see every wall, and floor up to every corner but none beyond.
 	var cam: Camera3D = main.camera
 	cam.look_at_from_position(Vector3(0, 1, 0), Vector3(0, 1, 5))
 	arena._process(0.0)
 	var fits := true
-	for way: Vector3 in [Vector3(half.x, 0, 0), Vector3(-half.x, 0, 0), Vector3(0, 0, half.y), Vector3(0, 0, -half.y)]:
-		var at := Vector3.UP * 0.7 + way.normalized().cross(Vector3.UP) * 2.0 # between two posts of the wire
-		var wall: Variant = hit.call(at, way * 1.2 + at)
-		fits = fits and wall != null and wall.distance_to(way + at) < 0.05
-	for x: float in [-0.99, 0.0, 0.99]:
-		for z: float in [-0.99, 0.0, 0.99]:
-			var ground: Variant = hit.call(Vector3(x * half.x, 1, z * half.y), Vector3(x * half.x, -1, z * half.y))
-			fits = fits and ground != null and absf(ground.y) < 0.01
-	check("floor and walls are where the rules have them (%.0f x %.0f m)" % [half.x * 2.0, half.y * 2.0], fits)
+	for i in walls.size():
+		var w: Dictionary = walls[i]
+		var way: Vector3 = Vector3(w.out.x, 0, w.out.y) * w.from_middle
+		var side := way.normalized().cross(Vector3.UP)
+		for along: float in [-0.35, 0.1, 0.35]: # between two posts of the wire
+			var at: Vector3 = Vector3.UP * (0.7 + arena._along_wall(i).x) + side * along * w.length
+			var wall: Variant = hit.call(at + way * (0.0 if flat else 0.93), way * 1.2 + at) # a raised floor may be in between
+			fits = fits and wall != null and wall.distance_to(way + at) < 0.05
+		for along: float in [-0.52, -0.5, 0.0, 0.5, 0.52]: # the outer two are past the corners
+			for far: float in [0.0, 0.5, 0.99, 0.999, 1.003]: # the last one is outside, but still over what the floor lies on
+				var over: Vector3 = (way + side * along * w.length) * far
+				over.y = floor_at.call(over) if beyond.call(over) < 0.0 else 0.0
+				var off: float = 0.01 if arena.slope_at(over) == Vector2.ZERO else arena.STEP / 2.0 + 0.01 # steps instead of their slope
+				var ground: Variant = hit.call(over + Vector3.UP * 0.4, over + Vector3.DOWN * (off + 0.01))
+				fits = fits and (ground != null and absf(ground.y - over.y) < off) == (beyond.call(over) < 0.0)
+	check("%s: floor and %d walls are where the rules have them (%.0f x %.0f m)" % [arena_name, walls.size(), half.x * 2.0, half.y * 2.0], fits)
 
 	# Anywhere, looking anywhere, at every distance and tilt you can choose: nothing between the eye and the fight.
 	var dice := RandomNumberGenerator.new()
 	dice.seed = 1
-	var spot := func(height: float) -> Vector3: return Vector3(dice.randf_range(-half.x, half.x) * 0.97, dice.randf_range(0.05, height), dice.randf_range(-half.y, half.y) * 0.97)
+	var spot := func(height: float) -> Vector3:
+		while true:
+			var at := Vector3(dice.randf_range(-half.x, half.x) * 0.97, dice.randf_range(0.05, height), dice.randf_range(-half.y, half.y) * 0.97)
+			if beyond.call(at) < -0.6:
+				return at + Vector3.UP * floor_at.call(at)
+		return Vector3.ZERO
 	var before := [cam.yaw, cam.distance, cam.tilt_degrees]
 	var blocked := 0
 	var outside := 0
+	var behind := [0, 0, 0] # a step hides your feet, your head, one of the spots
 	for i in 1500:
 		cam.yaw = dice.randf_range(-PI, PI)
 		cam.distance = dice.randf_range(4.0, 14.0) + (cam.crowd_extra if i % 2 else 0.0)
 		cam.tilt_degrees = dice.randf_range(10.0, 60.0)
 		cam.from_front = i % 5 == 0
 		var at: Vector3 = spot.call(0.05)
-		if i % 3 == 0:
-			at.x = signf(at.x) * half.x * 0.97 # right at a wall
+		if i % 3 == 0: # at each wall by turns, every other time in its corner, with the camera behind it: whatever stands outside is in between then
+			var w: Dictionary = walls[(i / 6) % walls.size()]
+			var there: Vector2 = (w.out * w.from_middle + w.out.orthogonal() * w.length * (0.5 if i % 6 else dice.randf_range(-0.5, 0.5))) * 0.95
+			at = Vector3(there.x, 0.05 + main._host.floor_at(there), there.y)
+			cam.yaw = atan2(-at.x, -at.z) + dice.randf_range(-0.8, 0.8)
+			cam.from_front = false
 		cam.jump_to(at)
 		arena._process(0.0)
-		outside += int(absf(cam.position.x) > half.x or absf(cam.position.z) > half.y)
-		for target: Vector3 in [at + Vector3.UP * 0.1, at + Vector3.UP * 2.1, spot.call(4.0), spot.call(4.0)]:
-			blocked += int(hit.call(cam.position, target) != null)
-	check("no arena part ever hides the fight (camera behind a wall in %d of 1500 views, %d lines blocked)" % [outside, blocked], outside > 300 and blocked == 0)
+		outside += int(beyond.call(cam.position) > 0.0)
+		var targets: Array[Vector3] = [at + Vector3.UP * 0.1, at + Vector3.UP * (2.1 if flat else 1.4), spot.call(4.0), spot.call(4.0)]
+		for k in 4:
+			var before_it: Variant = hit.call(cam.position, targets[k])
+			if before_it != null and not flat and on_ground.call(before_it):
+				behind[mini(k, 2)] += 1
+			else:
+				blocked += int(before_it != null)
+	check("%s: no part of it ever hides the fight (camera behind a wall in %d of 1500 views, %d lines blocked)" % [arena_name, outside, blocked], outside > 300 and blocked == 0)
+	if not flat:
+		check("%s: a step hides your feet in %.1f%% of the views, from the shoulders up never (%d), somebody else in %.1f%%" % [arena_name, behind[0] / 15.0, behind[1], behind[2] / 30.0], behind[1] == 0 and behind[0] < 100)
 	cam.yaw = before[0]
 	cam.distance = before[1]
 	cam.tilt_degrees = before[2]
 	cam.from_front = false
 	cam.jump_to(me().position)
+
+
+## Orbit: painted for what the rules say, dark, and with a sign for each direction.
+func _arena_checks() -> void:
+	var arena: Node3D = main.get_node("Arena")
+	var half: Vector2 = main._host.arena_half_extents()
+	var walls: Array[Dictionary] = main._host.arena_walls()
+	check("the game starts in Orbit, which has eight walls", main.arena == "orbit" and walls.size() == 8)
+	var beyond := func(at: Vector3) -> float: # metres outside of the closest wall, minus = inside
+		return walls.map(func(w: Dictionary) -> float: return Vector2(at.x, at.z).dot(w.out) - w.from_middle).max()
 
 	# Fighters and attacks are the brightest things on screen (docs/ART.md).
 	var paint: Image = arena.FLOOR.get_image()
@@ -464,12 +534,56 @@ func _arena_checks() -> void:
 
 	check("the floor is painted for this size (%d pixels wide)" % arena.FLOOR.get_width(), absf(arena.FLOOR.get_width() / (half.x * 2.0) - 68.27) < 0.1)
 
+	var lights: Image = arena.LIGHTS.get_image()
+	lights.decompress()
+	var painted := true
+	for w in walls:
+		for along: float in [-0.45, 0.07, 0.45]: # the violet line 0.6 m from the wall, beside its gaps
+			var at: Vector2 = w.out * (w.from_middle - 0.59) + w.out.orthogonal() * along * w.length
+			var pixel := Vector2i((at / half / 2.0 + Vector2(0.5, 0.5)) * lights.get_width())
+			painted = painted and lights.get_pixelv(pixel).get_luminance() > 0.2
+	check("and for these %d walls" % walls.size(), painted)
+
+	# The light that runs into the middle stays in the channels painted for it.
+	var big: Image = arena.FLOOR.get_image()
+	big.decompress()
+	var bright_at := func(at: Vector3) -> float:
+		return big.get_pixelv(Vector2i((Vector2(at.x, at.z) / half / 2.0 + Vector2(0.5, 0.5)) * big.get_width())).get_luminance()
+	var lanes: Array = arena.find_children("*", "MeshInstance3D", false, false).filter(func(m: MeshInstance3D) -> bool: return m.material_override == arena._lanes)
+	var ends: PackedVector3Array = lanes[0].mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var in_channel := lanes.size() == 1 and ends.size() == walls.size() * 6
+	for k in range(0, ends.size(), 6):
+		var from := (ends[k] + ends[k + 5]) / 2.0
+		var to := (ends[k + 1] + ends[k + 2]) / 2.0
+		var side := (to - from).normalized().cross(Vector3.UP) * 0.27
+		in_channel = in_channel and from.length() > main._host.core().radius and absf(beyond.call(to) + 1.1) < 0.01
+		for f in 20:
+			var at := from.lerp(to, 0.1 + f * 0.04) # behind the ring of glass, before the border
+			if at.length() > 10.2:
+				in_channel = in_channel and bright_at.call(at) < 0.12 and bright_at.call(at + side) > 0.15 and bright_at.call(at - side) > 0.15
+	check("light runs into the middle in the channels that are painted for it", in_channel)
+
+	# Four sides have a sign, each another one, in the floor and above the wall.
+	var signs := {}
+	var plain := 0
+	for i in walls.size():
+		var out := Vector3(walls[i].out.x, 0, walls[i].out.y)
+		var sum_here := 0.0
+		for f in 400:
+			sum_here += bright_at.call(out * 13.6 + Vector3(f % 20 - 9.5, 0, f / 20 - 9.5) * 0.25) / 400.0
+		var crest: Array = arena._walls[i].get_children().filter(func(m: Node) -> bool: return m is MeshInstance3D and m.material_override == arena._crowd)
+		if crest.size() == 1 and sum_here > 0.20:
+			signs[crest[0].mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size()] = out.round()
+		elif crest.is_empty() and sum_here < 0.17:
+			plain += 1
+	check("four sides have a sign of their own, in the floor and on the wall (%s), four have none" % [signs.values()], signs.size() == 4 and plain == walls.size() - 4)
+
 	# Run from the start to the wall behind you.
 	main.camera.yaw = PI
 	_stick = Vector2(0, -1)
 	await wait(360)
 	_stick = Vector2.ZERO
-	check("you can run to a wall 22.5 m from the middle, no further (%.1f)" % -me().position.z, half == Vector2(22.5, 22.5) and absf(-me().position.z - (half.y - me().radius)) < 0.01)
+	check("you can run to a wall 18.5 m from the middle, no further (%.1f)" % -me().position.z, half == Vector2(18.5, 18.5) and absf(-me().position.z - (half.y - me().radius)) < 0.01)
 	var count := arena.find_children("*", "", true, false).size()
 	main.start_match()
 	await wait(2)

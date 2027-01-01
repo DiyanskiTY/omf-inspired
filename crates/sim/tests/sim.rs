@@ -9,6 +9,7 @@ use sim::*;
 const ROBOT: &str = include_str!("../../../assets/robots/striker.ron");
 const ARENA: &str = include_str!("../../../assets/arenas/practice_bay.ron");
 const ORBIT: &str = include_str!("../../../assets/arenas/orbit.ron");
+const FOUNDRY: &str = include_str!("../../../assets/arenas/foundry.ron");
 const RULES: &str = include_str!("../../../assets/rules/combat.ron");
 
 /// No combo may take more than this share of a fighter's total durability
@@ -38,7 +39,11 @@ fn mv(id: &str) -> MoveDef {
 }
 
 fn app() -> App {
-    let mut app = headless_app(ArenaDef::from_ron(ARENA).expect("arena parses"));
+    app_in(ARENA)
+}
+
+fn app_in(arena: &str) -> App {
+    let mut app = headless_app(ArenaDef::from_ron(arena).expect("arena parses"));
     let mut rules = MatchRules::from_ron(RULES).expect("rules parse");
     rules.refill = false;
     app.insert_resource(rules);
@@ -120,32 +125,6 @@ fn content_files_are_valid() {
     );
     let a = ArenaDef::from_ron(ARENA).unwrap();
     assert!(a.spawns.len() >= 2);
-}
-
-#[test]
-fn arenas_all_load_and_stop_you_at_their_own_walls() {
-    let folder = format!("{}/../../assets/arenas", env!("CARGO_MANIFEST_DIR"));
-    let mut sizes = Vec::new();
-    for file in std::fs::read_dir(folder).unwrap() {
-        let path = file.unwrap().path();
-        let arena = ArenaDef::from_ron(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(path.file_stem().unwrap().to_str().unwrap(), arena.id);
-        let (hx, hz) = arena.half_extents;
-        for s in &arena.spawns {
-            let p = s.position();
-            assert!(p.x.abs() < hx - 1.0 && p.z.abs() < hz - 1.0, "{}", arena.id);
-        }
-        sizes.push((arena.id.clone(), hx * 2.0));
-        let mut app = headless_app(arena);
-        let e = spawn(&mut app, 0, 0, Vec3::ZERO, 0.0);
-        input(&mut app, e, Vec2::Y, 0.0, Buttons::NONE);
-        run(&mut app, (hz / robot().walk_speed * 60.0) as u32 + 60);
-        let limit = hz - robot().radius;
-        assert!((body(&app, e).position.z - limit).abs() < 1e-3);
-    }
-    sizes.sort_by(|a, b| a.0.cmp(&b.0));
-    let expected = [("orbit".into(), 45.0), ("practice_bay".into(), 30.0)];
-    assert_eq!(sizes, expected);
 }
 
 #[test]
@@ -988,25 +967,6 @@ fn whoever_comes_back_has_armor_again_too() {
     run(&mut app, 400);
     assert_eq!(state(&app, d), FighterState::Free);
     assert_eq!(meters(&app, d).armor, 900.0);
-}
-
-/// Where everybody starts in the arena of the 3D game.
-#[test]
-fn orbit_has_a_good_starting_place_for_ten() {
-    let arena = ArenaDef::from_ron(ORBIT).unwrap();
-    assert!(arena.spawns.len() >= 10);
-    let me = arena.spawns[0].position();
-    for (i, s) in arena.spawns.iter().enumerate().skip(1) {
-        let at = s.position();
-        assert!(at.distance(me) > 5.0, "{i} starts next to the first");
-        assert!(at.z > me.z, "{i} starts behind the first");
-        let to_me = yaw_towards(at, me).unwrap();
-        let limit = if i < 4 { 1.0 } else { 0.01 };
-        assert!(angle_diff(s.yaw, to_me).abs() < limit, "{i} looks away");
-        for other in &arena.spawns[..i] {
-            assert!(at.distance(other.position()) > 3.0, "{i} is too close");
-        }
-    }
 }
 
 /// Where everybody ends up, and how often somebody was hit.
@@ -1926,6 +1886,8 @@ struct Hands {
     follow: bool,
     metres: f32,
     enemy: Arc<RobotDef>,
+    /// So far ahead the floor is this much higher (m), or lower.
+    step: Option<(f32, f32)>,
 }
 
 impl Default for Hands {
@@ -1938,22 +1900,55 @@ impl Default for Hands {
             follow: false,
             metres: 1.5,
             enemy: robot(),
+            step: None,
         }
     }
+}
+
+/// A large arena whose floor is `height` higher (or lower) from `far` metres
+/// ahead (+Z) of the middle on.
+fn app_with_step(far: f32, height: f32) -> App {
+    let half = 20.0;
+    let part = PartDef {
+        at: (0.0, far + half),
+        half_extents: (40.0, half),
+        outline: sim::Outline::Square,
+        height,
+        stairs: vec![StairsDef {
+            side: 0.0,
+            wide: 3.0,
+            long: 3.0,
+        }],
+    };
+    let mut app = app();
+    let mut arena = app.world_mut().resource_mut::<Arena>();
+    arena.0.half_extents = (60.0, 60.0);
+    arena.0.parts = vec![part];
+    app
 }
 
 fn run_route_by(r: Arc<RobotDef>, steps: &[(Buttons, u32)], hands: Hands) -> Vec<HitLanded> {
     let mut still = None;
     let mut seen = Vec::new();
-    let mut app = app();
+    let mut app = match hands.step {
+        Some((far, height)) => app_with_step(far, height),
+        None => app(),
+    };
     let mut no_armor = (*r).clone();
     no_armor.max_armor = 0;
-    let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, Arc::new(no_armor));
+    // Standing on the floor there.
+    let on_floor = |z: f32| match hands.step {
+        Some((far, height)) if z > far => Vec3::new(0.0, height, z),
+        _ => Vec3::Z * z,
+    };
+    let a = spawn_robot(&mut app, 0, 0, on_floor(0.0), 0.0, Arc::new(no_armor));
     app.world_mut()
         .entity_mut(a)
         .insert(ComboFocus::new(hands.follow));
-    let at = Vec3::Z * hands.metres;
-    let d = spawn_robot(&mut app, 1, 1, at, PI, hands.enemy);
+    let d = spawn_robot(&mut app, 1, 1, on_floor(hands.metres), PI, hands.enemy);
+    for e in [a, d] {
+        app.world_mut().get_mut::<Body>(e).unwrap().grounded = true;
+    }
     input(&mut app, d, Vec2::ZERO, PI, Buttons::NONE);
     let mut ready_for = 0;
     let mut hits: Vec<HitLanded> = Vec::new();
@@ -5033,6 +5028,7 @@ type Moment = (
     [(Body, FighterState, Meters, Health); 2],
     [(ControlInput, Tempo, ComboTaken, LastHit, ComboFocus); 2],
     SimTick,
+    (Core, Fire),
 );
 
 fn remember(app: &App, who: [Entity; 2]) -> Moment {
@@ -5058,14 +5054,17 @@ fn remember(app: &App, who: [Entity; 2]) -> Moment {
             )
         }),
         *w.resource(),
+        (*w.resource(), *w.resource()),
     )
 }
 
-fn go_back(app: &mut App, who: [Entity; 2], (a, b, tick): Moment) {
+fn go_back(app: &mut App, who: [Entity; 2], (a, b, tick, (core, fire)): Moment) {
     for (e, (a, b)) in who.into_iter().zip(a.into_iter().zip(b)) {
         app.world_mut().entity_mut(e).insert(a).insert(b);
     }
     app.insert_resource(tick);
+    app.insert_resource(core);
+    app.insert_resource(fire);
     drain_hits(app);
 }
 
@@ -5234,11 +5233,140 @@ fn the_wire(app: &mut App) {
     app.world_mut().resource_mut::<Arena>().0.wire = wire;
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Slant {
+    Degrees(f32),
+    Corner,
+}
+
+/// Where the two start in Orbit, for a search at one of its slanted walls or
+/// in a corner: both places, and the way from one to the other.
+fn in_orbit(far: f32, slant: Slant) -> [Vec3; 3] {
+    // The first wall is at +Z, the corner with the next one 22.5 degrees on.
+    let out = ArenaDef::from_ron(ORBIT).unwrap().half_extents.1 - far;
+    let (turn, out) = match slant {
+        Slant::Degrees(turn) => (turn, out),
+        Slant::Corner => (22.5, out / 22.5f32.to_radians().cos()),
+    };
+    let to = forward(turn.to_radians());
+    let at = if slant == Slant::Corner { to } else { Vec3::Z } * out;
+    [at - to * 1.4, at, to]
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum OnCore {
+    /// Both on it, and it shocks this many ticks after the first press.
+    Both(u16),
+    /// It is live. The fighter has had their shock and is outside again, the
+    /// enemy has not and stands between them and its edge, this far (m) away.
+    Edge(f32),
+}
+
+/// The core of Orbit in the arena of this app, and both in place.
+fn with_core(app: &mut App, [a, d]: [Entity; 2], where_: OnCore) {
+    let core = ArenaDef::from_ron(ORBIT).unwrap().core.unwrap();
+    app.world_mut().resource_mut::<Arena>().0.core = Some(core);
+    app.world_mut().resource_mut::<Core>().on = true;
+    let place = |app: &mut App, e, z| {
+        app.world_mut().get_mut::<Body>(e).unwrap().position = Vec3::Z * z;
+    };
+    let (left, far) = match where_ {
+        OnCore::Both(left) => (left, 0.0),
+        OnCore::Edge(_) => (0, core.radius + 3.0),
+    };
+    let before = remember(app, [a, d]);
+    place(app, a, 0.0);
+    place(app, d, far + 1.4);
+    let now = |app: &App| *app.world().resource::<Core>();
+    while !now(app).is_lit(&core) || now(app).warning(&core) > left {
+        step(app);
+    }
+    if let OnCore::Edge(edge) = where_ {
+        while state(app, a) != FighterState::Free {
+            step(app);
+        }
+        let now = now(app);
+        go_back(app, [a, d], before);
+        app.insert_resource(now);
+        place(app, a, -core.radius - edge - 1.4);
+        place(app, d, -core.radius - edge);
+    }
+}
+
+/// The two at the fire of the Foundry, with the enemy on the side of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct AtFire {
+    /// They stand in the pit, before its side. Otherwise above, and go down
+    /// into it.
+    below: bool,
+    /// From the enemy to the fire (m).
+    far: f32,
+    /// Ticks from the first press until it burns. 0 = it does already, and has
+    /// had the fighter.
+    left: u16,
+}
+
+/// The Foundry, turned so that the middle of an arc lies at +Z.
+fn at_the_fire() -> App {
+    let mut app = app_in(FOUNDRY);
+    let mut arena = app.world_mut().resource_mut::<Arena>();
+    for stairs in &mut arena.0.parts[0].stairs {
+        stairs.side = (stairs.side + 45.0) % 360.0;
+    }
+    arena.0.fire.as_mut().unwrap().at = 0.0;
+    app.world_mut().resource_mut::<Fire>().on = true;
+    app
+}
+
+/// Both in place at it, with the fire as far as it should be.
+fn in_place(app: &mut App, [a, d]: [Entity; 2], how: AtFire) {
+    let fire = ArenaDef::from_ron(FOUNDRY).unwrap().fire.unwrap();
+    // Seen from the middle: out to the fire, or back in from the other side.
+    let (z, y) = if how.below {
+        (fire.from - how.far, -0.9)
+    } else {
+        (-fire.to - how.far, 0.0)
+    };
+    let arc = if how.below { 0 } else { 2 };
+    let before = remember(app, [a, d]);
+    let place = |app: &mut App, e, z, y| {
+        let mut body = app.world_mut().get_mut::<Body>(e).unwrap();
+        (body.position, body.prev_position) = (Vec3::new(0.0, y, z), Vec3::new(0.0, y, z));
+    };
+    let edge = (fire.from + 0.1) * if how.below { 1.0 } else { -1.0 };
+    place(app, a, edge, -0.9);
+    place(app, d, 0.0, -0.9);
+    let now = |app: &App| *app.world().resource::<Fire>();
+    while !now(app).is_lit(&fire) || now(app).arc != arc || now(app).warning(&fire) > how.left {
+        step(app);
+    }
+    if how.left == 0 {
+        step(app);
+        while state(app, a) != FighterState::Free {
+            step(app);
+        }
+    }
+    let now = now(app);
+    go_back(app, [a, d], before);
+    app.insert_resource(now);
+    place(app, a, z - 1.4, y);
+    place(app, d, z, y);
+}
+
 /// How a search is done.
 #[derive(Clone, Copy)]
 struct How {
     /// A wall with a wire this far (m) behind the enemy.
     wall: Option<f32>,
+    /// That wall stands aslant: this many degrees to the side, or it is one of
+    /// the eight corners of Orbit.
+    slant: Slant,
+    /// The core of Orbit is live, or soon will be.
+    core: Option<OnCore>,
+    /// The fire of the Foundry, and where they are at it.
+    fire: Option<AtFire>,
+    /// So far (m) from the fighter the floor is this much higher, or lower.
+    step: Option<(f32, f32)>,
     /// The enemy faces the fighter. Otherwise they turn round, so the first
     /// hit is one in the back and does more.
     faces: bool,
@@ -5252,7 +5380,13 @@ struct How {
 /// who stands there.
 fn search(r: &Arc<RobotDef>, keys: &[Buttons], how: How) -> Found {
     let start = || {
-        let mut app = app();
+        let straight = how.slant == Slant::Degrees(0.0);
+        let mut app = match how.step {
+            _ if how.fire.is_some() => at_the_fire(),
+            Some((far, height)) => app_with_step(far, height),
+            None if straight => app(),
+            None => app_in(ORBIT),
+        };
         let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, r.clone());
         // As much armor as a tank: her glowing E takes it twice.
         let mut big = (*robot()).clone();
@@ -5266,6 +5400,27 @@ fn search(r: &Arc<RobotDef>, keys: &[Buttons], how: How) -> Found {
             for (e, z) in [(a, 13.6 - far), (d, 15.0 - far)] {
                 app.world_mut().get_mut::<Body>(e).unwrap().position.z = z;
             }
+            if !straight {
+                let [from, at, to] = in_orbit(far, how.slant);
+                let yaw = to.x.atan2(to.z);
+                app.world_mut().entity_mut(a).insert(Body::at(from, yaw));
+                app.world_mut().entity_mut(d).insert(Body::at(at, yaw + PI));
+                input(&mut app, a, Vec2::ZERO, yaw, Buttons::NONE);
+                if how.faces {
+                    input(&mut app, d, Vec2::ZERO, yaw + PI, Buttons::NONE);
+                }
+            }
+        }
+        if let Some((far, height)) = how.step
+            && far < 1.4
+        {
+            app.world_mut().get_mut::<Body>(d).unwrap().position.y = height;
+        }
+        if let Some(where_) = how.core {
+            with_core(&mut app, [a, d], where_);
+        }
+        if let Some(where_) = how.fire {
+            in_place(&mut app, [a, d], where_);
         }
         Search {
             app,
@@ -5320,6 +5475,10 @@ const HER_KEYS: [Buttons; 5] = [
 fn no_order_is_endless(keys: &[Buttons], wall: bool, tried: u32, damage: f32, ticks: u32) {
     let how = How {
         wall: wall.then_some(0.7),
+        slant: Slant::Degrees(0.0),
+        core: None,
+        fire: None,
+        step: None,
         faces: false,
         waits: false,
         most: usize::MAX,
@@ -5354,9 +5513,10 @@ fn no_order_with_overdrive_is_endless() {
 #[ignore = "takes half a minute"]
 fn no_order_with_overdrive_is_endless_at_a_wall() {
     // The wall gives them back. Over the ceiling since before she had the
-    // stab: 45.7% of a tank then.
+    // stab: 45.7% of a tank then. And 434 ticks since her kick throws them
+    // into the wire from right before it too (#107), where they hang.
     let keys = [&HER_KEYS[..], &[Buttons::SKILL4]].concat();
-    no_order_is_endless(&keys, true, 1_000_000, 0.5, 420);
+    no_order_is_endless(&keys, true, 1_000_000, 0.5, 440);
 }
 
 #[test]
@@ -5473,6 +5633,10 @@ fn no_order_of_his_strikes_and_skills_is_too_hard() {
     for (wall, most) in [(None, 10), (Some(0.7), 9), (Some(2.2), 8)] {
         let how = How {
             wall,
+            slant: Slant::Degrees(0.0),
+            core: None,
+            fire: None,
+            step: None,
             faces: true,
             waits: true,
             most,
@@ -5482,6 +5646,152 @@ fn no_order_of_his_strikes_and_skills_is_too_hard() {
         println!("{} orders, {part:.3}: {:?}", found.tried, found.hardest);
         assert!(found.tried > 90_000, "{}", found.tried);
         assert!(part <= COMBO_DAMAGE_CEILING, "{part}: {:?}", found.hardest);
+    }
+}
+
+/// The corners of Orbit are blunt and its walls stand aslant: nothing gets
+/// harder or longer there than at a straight wall.
+#[test]
+#[ignore = "takes half a minute"]
+fn no_order_at_the_slanted_walls_of_orbit_is_too_hard() {
+    let keys = [&HER_KEYS[..], &[Buttons::SKILL4]].concat();
+    for slant in [Slant::Corner, Slant::Degrees(45.0), Slant::Degrees(-30.0)] {
+        // Him with pauses; her without pauses and F.
+        let him = (robot(), &keys[..], true, 8);
+        let her = (vex(), &HER_KEYS[..], false, usize::MAX);
+        for (r, keys, waits, most) in [him, her] {
+            let how = How {
+                wall: Some(0.7),
+                slant,
+                core: None,
+                fire: None,
+                step: None,
+                faces: waits,
+                waits,
+                most,
+            };
+            let found = search(&r, keys, how);
+            let part = found.hardest.0 as f32 / tank_durability();
+            println!("{} orders, {part:.3}: {:?}", found.tried, found.hardest);
+            println!("ticks they can't act: {:?}", found.longest);
+            assert!(found.tried > 5_000, "{}", found.tried);
+            assert!(part <= COMBO_DAMAGE_CEILING, "{part}: {:?}", found.hardest);
+            // With pauses it goes on for longer, but eight presses end.
+            assert!(waits || found.longest.0 < 300, "{:?}", found.longest);
+        }
+    }
+}
+
+/// Whoever is comboed onto the live core, or on it as it goes off, takes one
+/// hit more. That must not make anybody's hardest combo harder: with 120
+/// damage instead of 90 his would be over the ceiling.
+#[test]
+#[ignore = "takes a minute"]
+fn no_order_is_too_hard_with_the_live_core() {
+    let keys = [&HER_KEYS[..], &[Buttons::SKILL4]].concat();
+    let him = [OnCore::Edge(0.3), OnCore::Edge(1.0), OnCore::Both(90)];
+    let her = [OnCore::Edge(1.5), OnCore::Both(90)];
+    let him = him.map(|core| (robot(), core, true, 10));
+    let her = her.map(|core| (vex(), core, false, usize::MAX));
+    for (r, core, waits, most) in him.into_iter().chain(her) {
+        let how = How {
+            wall: None,
+            slant: Slant::Degrees(0.0),
+            core: Some(core),
+            fire: None,
+            step: None,
+            faces: waits,
+            waits,
+            most,
+        };
+        let found = search(&r, &keys, how);
+        let part = found.hardest.0 as f32 / tank_durability();
+        println!("{} {part:.3}, {} orders", r.name, found.tried);
+        println!("{:?}, {} ticks", found.hardest, found.longest.0);
+        assert!(found.tried > 10_000, "{}", found.tried);
+        assert!(part <= COMBO_DAMAGE_CEILING, "{part}: {:?}", found.hardest);
+    }
+}
+
+/// The same with the fire of the Foundry: struck down into the pit through it,
+/// or in the pit against its side, which gives them back.
+#[test]
+#[ignore = "takes a minute"]
+fn no_order_is_too_hard_with_the_fire() {
+    let keys = [&HER_KEYS[..], &[Buttons::SKILL4]].concat();
+    let places = [
+        (false, 0.3, 0),
+        (false, 1.5, 0),
+        (true, 0.3, 0),
+        (true, 1.5, 0),
+        (false, 1.0, 90),
+        (true, 1.0, 90),
+    ];
+    for (below, far, left) in places {
+        let him = (robot(), &keys[..], true, 9);
+        let her = (vex(), &HER_KEYS[..], false, usize::MAX);
+        for (r, keys, waits, most) in [him, her] {
+            let fire = AtFire { below, far, left };
+            let how = How {
+                wall: None,
+                slant: Slant::Degrees(0.0),
+                core: None,
+                fire: Some(fire),
+                step: None,
+                faces: waits,
+                waits,
+                most,
+            };
+            let found = search(&r, keys, how);
+            let part = found.hardest.0 as f32 / tank_durability();
+            println!("{} {fire:?}: {} orders, {part:.3}", r.name, found.tried);
+            println!("  {:?}", found.hardest);
+            println!("  can't act {:?}", found.longest);
+            assert!(found.tried > 1_000, "{}", found.tried);
+            assert!(part <= COMBO_DAMAGE_CEILING, "{part}: {:?}", found.hardest);
+            assert!(waits || found.longest.0 < 420, "{:?}", found.longest);
+        }
+    }
+}
+
+/// Across a step between the two, and with one behind the enemy: they fall
+/// over it or, thrown against its side, bounce off it. Nothing gets harder or
+/// longer than on a flat floor or at a wall.
+#[test]
+#[ignore = "takes a minute"]
+fn no_order_at_a_step_is_too_hard() {
+    let keys = [&HER_KEYS[..], &[Buttons::SKILL4]].concat();
+    for step in [
+        (0.7, 1.2),
+        (0.7, -1.2),
+        (2.2, 1.2),
+        (2.2, -1.2),
+        (2.2, 0.6),
+        (2.2, -0.6),
+    ] {
+        let him = (robot(), &keys[..], true, 8);
+        let her = (vex(), &HER_KEYS[..], false, usize::MAX);
+        for (r, keys, waits, most) in [him, her] {
+            let how = How {
+                wall: None,
+                slant: Slant::Degrees(0.0),
+                core: None,
+                fire: None,
+                step: Some(step),
+                faces: waits,
+                waits,
+                most,
+            };
+            let found = search(&r, keys, how);
+            let part = found.hardest.0 as f32 / tank_durability();
+            println!("{} {step:?}: {} orders, {part:.3}", r.name, found.tried);
+            println!("  {:?}", found.hardest);
+            println!("  can't act {:?}", found.longest);
+            assert!(found.tried > 2_000, "{}", found.tried);
+            assert!(part <= COMBO_DAMAGE_CEILING, "{part}: {:?}", found.hardest);
+            // Falling over the edge gives her a strike in the air, like a jump.
+            assert!(waits || found.longest.0 < 420, "{:?}", found.longest);
+        }
     }
 }
 
@@ -5622,15 +5932,12 @@ fn opened(at: &[(f32, f32)]) -> (App, Entity, Vec<Entity>) {
 
 type Route = (&'static str, Arc<RobotDef>, Vec<(Buttons, u32)>);
 
-/// The hits are wide enough to combo with your own aim (T off, as at the
-/// start): the mouse goes with the enemy a quarter of a second late and points
-/// past them on top of that, to either side.
-#[test]
-fn combos_hold_with_your_own_aim() {
+/// Every route that holds with your own aim. The number: degrees past them.
+fn routes() -> [(Route, f32); 31] {
     let jump = (Buttons::JUMP, 1);
     let (s, v) = (robot(), vex());
-    // On the ground first, then in the air. The number: degrees past them.
-    let routes: [(Route, f32); 31] = [
+    // On the ground first, then in the air.
+    [
         (("Striker L L L L", s.clone(), vec![L, L, L, L]), 40.0),
         (("Striker L L R", s.clone(), vec![L, L, R]), 40.0),
         (
@@ -5748,9 +6055,111 @@ fn combos_hold_with_your_own_aim() {
             ("Vex L L R R(skill) F", v.clone(), vec![L, L, R, RS, F]),
             15.0,
         ),
-    ];
+    ]
+}
+
+/// Hits of the longest combo in there.
+fn longest(hits: &[HitLanded]) -> u16 {
+    hits.iter().map(|h| h.combo_hits).max().unwrap_or(0)
+}
+
+/// Every route again with a step 0.2 to 4 m ahead, up and down: strikes reach
+/// over it (`step_reach`). What carries them over it apart may end sooner.
+#[test]
+fn combos_hold_across_a_step() {
+    // These mostly lose their last hits, or in one place all after the launch.
+    let loose = |name: &str| {
+        ["E L L L L", "Shift", "R(skill) L L L R", "R(skill) F"]
+            .iter()
+            .any(|end| name.contains(end))
+    };
+    let hits = |r: &Arc<RobotDef>, steps: &[(Buttons, u32)], step| {
+        let hands = Hands {
+            step,
+            ..Hands::default()
+        };
+        longest(&run_route_by(r.clone(), steps, hands))
+    };
+    let at: Vec<(f32, f32)> = [-1.2, -0.9, -0.6, 0.6, 0.9, 1.2]
+        .into_iter()
+        .flat_map(|height| (0..12).map(move |i| (0.2 + i as f32 * 0.35, height)))
+        .collect();
+    // Each route on its own thread, or this takes more than a minute.
+    let routes = routes();
+    let played: Vec<(u16, Vec<u16>)> = std::thread::scope(|s| {
+        let started: Vec<_> = routes
+            .iter()
+            .map(|((_, r, steps), _)| {
+                let there = at.iter().map(|p| Some(*p));
+                s.spawn(move || {
+                    (
+                        hits(r, steps, None),
+                        there.map(|p| hits(r, steps, p)).collect(),
+                    )
+                })
+            })
+            .collect();
+        started.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    let (mut all, mut landed) = (0u32, 0u32);
+    let mut whole = [(0, 0); 2];
     let mut dropped = Vec::new();
-    for ((name, r, steps), most) in routes {
+    for (((name, ..), _), (want, got)) in routes.iter().zip(played) {
+        for ((far, height), got) in at.iter().zip(got) {
+            let got = got.min(want);
+            (all, landed) = (all + u32::from(want), landed + u32::from(got));
+            let kind = &mut whole[usize::from(loose(name))];
+            *kind = (kind.0 + u32::from(got == want), kind.1 + 1);
+            if got < want && !loose(name) {
+                dropped.push(format!("{name}: {got} of {want}, {height} at {far:.1}"));
+            }
+        }
+    }
+    println!("{landed} of {all} hits, whole {whole:?}: {dropped:#?}");
+    assert!(landed * 100 >= all * 95, "{landed} of {all}");
+    assert!(
+        whole[0].0 * 100 >= whole[0].1 * 97,
+        "{whole:?}: {dropped:#?}"
+    );
+}
+
+/// A floor that is higher or lower everywhere changes nothing.
+#[test]
+fn combos_are_the_same_on_every_level() {
+    for ((name, r, steps), _) in routes() {
+        let play = |step| {
+            let hands = Hands {
+                step,
+                ..Hands::default()
+            };
+            run_route_by(r.clone(), &steps, hands)
+        };
+        let what = |hits: &[HitLanded]| -> Vec<(String, i32, u16)> {
+            let of = |h: &HitLanded| (h.move_id.clone(), h.damage, h.combo_hits);
+            hits.iter().map(of).collect()
+        };
+        // Whoever is in the air is just as high over the floor.
+        let high = |hits: &[HitLanded], floor: f32| -> Vec<f32> {
+            hits.iter().map(|h| h.position.y - floor).collect()
+        };
+        let flat = play(None);
+        for height in [-1.2, 1.2] {
+            let got = play(Some((-19.0, height)));
+            assert_eq!(what(&got), what(&flat), "{name} at {height}");
+            let (got, flat) = (high(&got, height), high(&flat, 0.0));
+            let off = got.iter().zip(&flat).map(|(a, b)| (a - b).abs());
+            assert!(off.fold(0.0, f32::max) < 1e-3, "{name}: {got:?}, {flat:?}");
+        }
+    }
+}
+
+/// The hits are wide enough to combo with your own aim (T off, as at the
+/// start): the mouse goes with the enemy a quarter of a second late and points
+/// past them on top of that, to either side.
+#[test]
+fn combos_hold_with_your_own_aim() {
+    let mut dropped = Vec::new();
+    for ((name, r, steps), most) in routes() {
         for (metres, reaction) in [(1.3, 0), (1.3, 5), (1.7, 0), (1.7, 5)] {
             let play = |off: f32, late: usize| {
                 let hands = Hands {

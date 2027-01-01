@@ -78,6 +78,9 @@ MatchRules(
     hitstop_counter_bonus: 2,
     // Ground attacks reach an airborne target 0.7 m higher.
     air_reach: 0.7,
+    // They also reach this many metres higher or lower to somebody on a higher
+    // or lower floor (#104). TODO(tune)
+    step_reach: 0.3,
     // With combo follow switched on (T, off at the start) your attacks turn to
     // the enemy you are hitting, wherever you aim, while they are this close (a flying blade: as far as it flies).
     // TODO(tune)

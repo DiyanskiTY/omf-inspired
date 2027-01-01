@@ -1,0 +1,43 @@
+// Test arena "Step Yard" (our own design), for trying out heights: a pit, a
+// platform, and a terrace along a wall with a block on it (#104). All TODO(tune).
+ArenaDef(
+    id: "step_yard",
+    name: "Step Yard",
+    about: "Grey, for trying out heights: pit, platform, terrace. Nothing in it hurts.",
+    half_extents: (20.0, 20.0),
+    line_up: (apart: 32.0, beside: 2.5), // 4 m from the walls
+    // What is higher or lower than the rest. Stairs: on which side of the part
+    // (0 = +Z, 90 = +X, ...), how wide and how long.
+    parts: [
+        // The pit in the middle, which both teams run into.
+        (at: (0.0, 0.0), half_extents: (6.0, 6.0), outline: Sides(24), height: -0.9, stairs: [
+            (side: 90.0, wide: 3.0, long: 2.4),
+            (side: 270.0, wide: 3.0, long: 2.4),
+        ]),
+        // The platform: free on all sides, as high as it goes.
+        (at: (-13.5, 0.0), half_extents: (3.5, 5.0), height: 1.2, stairs: [
+            (side: 90.0, wide: 3.0, long: 3.0),
+            (side: 0.0, wide: 3.0, long: 3.0),
+            (side: 180.0, wide: 3.0, long: 3.0),
+        ]),
+        // The terrace, which goes on beyond the wall, and the block on it.
+        (at: (16.0, 0.0), half_extents: (6.0, 7.0), height: 0.6, stairs: [
+            (side: 270.0, wide: 4.0, long: 1.6),
+        ]),
+        (at: (18.0, 0.0), half_extents: (4.0, 3.0), height: 1.2, stairs: [
+            (side: 270.0, wide: 2.4, long: 1.6),
+        ]),
+    ],
+    spawns: [
+        (position: (0.0, 0.0, -10.5), yaw: 0.0000),
+        (position: (0.0, 0.0, -3.5), yaw: 3.1416),
+        (position: (-13.5, 0.0, 0.0), yaw: 2.2318),
+        (position: (12.0, 0.0, -4.0), yaw: -2.0672),
+        (position: (0.0, 0.0, 3.5), yaw: 3.1416),
+        (position: (17.0, 0.0, 0.0), yaw: -2.1241),
+        (position: (-4.0, 0.0, 9.0), yaw: 2.9393),
+        (position: (4.0, 0.0, 9.0), yaw: -2.9393),
+        (position: (-13.5, 0.0, 10.5), yaw: 2.5703),
+        (position: (13.0, 0.0, 10.5), yaw: -2.5873),
+    ],
+)

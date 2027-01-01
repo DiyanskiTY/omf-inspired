@@ -29,9 +29,11 @@ fn robot(text: &str) -> Arc<RobotDef> {
 /// A match with this many fighters on each side, home first, and everybody at
 /// the place the arena gives them.
 fn a_match(home: usize, away: usize) -> (App, Vec<Entity>) {
-    // Without panels: nobody here ever moves out of their way (hazards.rs).
+    // Nothing in the floor: nobody here ever moves out of its way (hazards.rs).
     let arena = ArenaDef {
         panels: None,
+        core: None,
+        fire: None,
         ..ArenaDef::from_ron(ORBIT).unwrap()
     };
     let teams: Vec<Team> = (0..home + away)
@@ -445,9 +447,9 @@ fn teams_line_up_across_from_each_other_in_every_arena() {
                 assert_eq!(places.len(), teams.len());
                 for (i, (p, team)) in places.iter().zip(&teams).enumerate() {
                     let at = p.position();
-                    let (hx, hz) = arena.half_extents;
-                    assert!(at.x.abs() < hx - 1.0 && at.z.abs() < hz - 1.0);
-                    let behind = hz - at.z.abs();
+                    let ground = Ground::new(&arena);
+                    assert!(ground.has(at.xz(), 2.5), "clear of slanted walls too");
+                    let behind = arena.half_extents.1 - at.z.abs();
                     assert!(
                         (3.0..5.0).contains(&behind),
                         "at the ends: {behind} m to the wall"
@@ -477,14 +479,40 @@ fn teams_line_up_across_from_each_other_in_every_arena() {
     }
 }
 
+/// What happened where in a match between bots.
+#[derive(Debug, Default, PartialEq)]
+struct Seen {
+    hits: usize,
+    on_core: usize,
+    /// On a floor below 0.
+    sunken: usize,
+    near_wall: usize,
+    /// By a wire, a panel, the core and fire.
+    shocks: [usize; 4],
+}
+
+/// Every arena there is, in order of its id.
+fn arenas() -> Vec<ArenaDef> {
+    let folder = format!("{}/../../assets/arenas", env!("CARGO_MANIFEST_DIR"));
+    let read = |path| ArenaDef::from_ron(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut all: Vec<_> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|file| read(file.unwrap().path()))
+        .collect();
+    all.sort_by(|a, b| a.id.cmp(&b.id));
+    all
+}
+
 /// A match between bots, the same fighters on both sides. Returns it when it
-/// is over, with the ticks it took.
-fn bot_match(size: usize, seed: u64) -> (MatchState, u32) {
+/// is over, with the ticks it took and what `Seen` counts.
+fn bot_match(arena: &ArenaDef, size: usize, seed: u64) -> (MatchState, u32, Seen) {
     let robots = [robot(STRIKER), robot(VEX)];
-    let arena = ArenaDef::from_ron(ORBIT).unwrap();
+    let core = arena.core;
+    let on_core = |at: Vec2| core.is_some_and(|c| at.length() < c.radius);
+    let ground = Ground::new(arena);
     let teams: Vec<Team> = (0..size * 2).map(|i| Team((i / size) as u8)).collect();
     let places = arena.line_up(&teams);
-    let mut app = headless_app(arena);
+    let mut app = headless_app(arena.clone());
     app.insert_resource(rules())
         .insert_resource(SimRng::new(seed));
     for (i, at) in places.iter().enumerate() {
@@ -496,28 +524,52 @@ fn bot_match(size: usize, seed: u64) -> (MatchState, u32) {
     }
     let r = rules().rounds;
     let round = r.countdown_ticks as u32 + r.fight_ticks as u32 + r.pause_ticks as u32;
+    let mut seen = Seen::default();
     for tick in 1..=round * 5 {
         step(&mut app);
-        // Nobody reads these here.
-        app.world_mut()
-            .resource_mut::<Messages<HitLanded>>()
-            .clear();
+        let mut hits = app.world_mut().resource_mut::<Messages<HitLanded>>();
+        for h in hits.drain() {
+            let at = h.position.xz();
+            seen.hits += 1;
+            seen.on_core += usize::from(on_core(at));
+            seen.sunken += usize::from(ground.floor_at(at) < 0.0);
+            seen.near_wall += usize::from(!ground.has(at, 6.0));
+        }
         app.world_mut()
             .resource_mut::<Messages<CombatNote>>()
             .clear();
+        let mut shocks = app.world_mut().resource_mut::<Messages<Shocked>>();
+        for s in shocks.drain().collect::<Vec<_>>() {
+            let live = app.world().resource::<Core>();
+            let live = core.is_some_and(|c| live.is_lit(&c) && live.warning(&c) == 0);
+            let by_core = live && on_core(s.position.xz());
+            seen.shocks[if s.burns {
+                3
+            } else if by_core {
+                2
+            } else {
+                usize::from(s.wall.is_none())
+            }] += 1;
+        }
         if state(&app).phase == Phase::Over {
-            return (state(&app).clone(), tick);
+            return (state(&app).clone(), tick, seen);
         }
     }
-    panic!("{size}v{size}, seed {seed}: no end, {:?}", state(&app));
+    panic!(
+        "{} {size}v{size}, seed {seed}: no end, {:?}",
+        arena.id,
+        state(&app)
+    );
 }
 
 fn bots_finish(size: usize) {
-    for seed in 1..=6 {
-        let (end, _) = bot_match(size, seed);
-        assert!(end.round <= 5 && !end.winners().is_empty(), "{end:?}");
-        assert!(end.wins.iter().all(|(_, won)| *won <= 3));
-        assert!(!end.time_up, "bots don't need 90 seconds: {end:?}");
+    for arena in arenas() {
+        for seed in 1..=6 {
+            let (end, ..) = bot_match(&arena, size, seed);
+            assert!(end.round <= 5 && !end.winners().is_empty(), "{end:?}");
+            assert!(end.wins.iter().all(|(_, won)| *won <= 3));
+            assert!(!end.time_up, "bots don't need 90 seconds: {end:?}");
+        }
     }
 }
 
@@ -538,33 +590,48 @@ fn bots_finish_5v5() {
 
 #[test]
 fn the_same_seed_gives_the_same_match() {
-    assert_eq!(bot_match(3, 42), bot_match(3, 42));
-    let others: Vec<u32> = (43..46).map(|seed| bot_match(3, seed).1).collect();
-    assert!(others.iter().any(|t| *t != bot_match(3, 42).1));
+    let orbit = ArenaDef::from_ron(ORBIT).unwrap();
+    let play = |seed| bot_match(&orbit, 3, seed);
+    assert_eq!(play(42), play(42));
+    let others: Vec<u32> = (43..46).map(|seed| play(seed).1).collect();
+    assert!(others.iter().any(|t| *t != play(42).1));
 }
 
-/// How long matches last and whether the side matters. A table, not a check:
+/// How long matches last in every arena and whether the side matters. A table, not a check:
 /// cargo test --release -p sim --test rounds -- --ignored --nocapture
 #[test]
 #[ignore]
 fn table_of_bot_matches() {
     std::thread::scope(|s| {
-        for size in [1, 2, 3, 5] {
+        for (arena, size) in arenas()
+            .into_iter()
+            .flat_map(|a| [1, 2, 3, 5].map(|n| (a.clone(), n)))
+        {
             s.spawn(move || {
-                let all: Vec<_> = (1..=200).map(|seed| bot_match(size, seed)).collect();
+                let all: Vec<_> = (1..=200).map(|seed| bot_match(&arena, size, seed)).collect();
                 let count = |f: &dyn Fn(&MatchState) -> bool| all.iter().filter(|m| f(&m.0)).count();
                 let home = count(&|m| m.winners() == [HOME]);
                 let away = count(&|m| m.winners() == [AWAY]);
                 let rounds: u32 = all.iter().map(|m| m.0.round as u32).sum();
                 let won: u32 = all.iter().map(|m| m.0.wins_of(HOME) as u32).sum();
                 let seconds: u32 = all.iter().map(|m| m.1 / 60).sum();
+                let sum = |f: &dyn Fn(&Seen) -> usize| all.iter().map(|m| f(&m.2)).sum::<usize>();
+                let part = |n| 100 * n / sum(&|s| s.hits);
                 println!(
-                    "{size}v{size}: {} matches, home won {home}, away {away}, drawn {}, home's part of the rounds {:.0}%, {:.1} rounds and {} s a match",
+                    "{} {size}v{size}: {} matches, home won {home}, away {away}, drawn {}, home's part of the rounds {:.0}%, {:.1} rounds and {} s a match, shocked by wire {}, panels {}, core {} times, burned {}, {}% of the hits on the core, {}% on a sunken floor, {}% within 6 m of a wall",
+                    arena.name,
                     all.len(),
                     all.len() - home - away,
                     100.0 * won as f32 / rounds as f32,
                     rounds as f32 / all.len() as f32,
                     seconds / all.len() as u32,
+                    sum(&|s| s.shocks[0]),
+                    sum(&|s| s.shocks[1]),
+                    sum(&|s| s.shocks[2]),
+                    sum(&|s| s.shocks[3]),
+                    part(sum(&|s| s.on_core)),
+                    part(sum(&|s| s.sunken)),
+                    part(sum(&|s| s.near_wall)),
                 );
             });
         }

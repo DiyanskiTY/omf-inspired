@@ -35,7 +35,9 @@ godot|3|godot import|300|$root|$($run -replace '"', '""') --import
 godot|4|godot 3D test|120|$root|$($run -replace '"', '""') --fixed-fps 60 -s res://tests/camera_test.gd
 godot|4|godot match test|120|$root|$($run -replace '"', '""') --fixed-fps 60 -s res://tests/match_test.gd
 godot|4|godot hazard test|120|$root|$($run -replace '"', '""') --fixed-fps 60 -s res://tests/hazard_test.gd
-godot|4|godot figure test|120|$root|$($run -replace '"', '""') -s res://tests/figure_test.gd
+godot|4|godot heights test|120|$root|$($run -replace '"', '""') --fixed-fps 60 -s res://tests/heights_test.gd
+godot|4|godot foundry test|120|$root|$($run -replace '"', '""') --fixed-fps 60 -s res://tests/foundry_test.gd
+godot|4|godot figure test|120|$root|$($run -replace '"', '""') --fixed-fps 60 -s res://tests/figure_test.gd
 godot|4|godot 2D test|120|$root|$($run -replace '"', '""') -s res://tests/practice_test.gd
 "@
 

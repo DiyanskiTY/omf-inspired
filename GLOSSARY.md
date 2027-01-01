@@ -48,6 +48,26 @@ _Avoid_: set, stage
 Knocked out in a match: no part in it until the next round.
 _Avoid_: dead, eliminated
 
+**Arena**:
+Where a fight takes place. On the screen it is called "Stage", because that is what players say.
+_Avoid_: map, level
+
+**Outline**:
+The shape of an arena seen from above: a square, or an even shape with a number of sides.
+_Avoid_: footprint, layout
+
+**Part**:
+A piece of an arena's floor that is higher or lower than the rest, such as a platform or a pit.
+_Avoid_: level, layer, zone
+
+**Step**:
+The side of a part, too high to walk up. From below it stops you like a wall, from above you go over its edge.
+_Avoid_: ledge, cliff
+
+**Stairs**:
+The way up to a part on foot. Even slopes in the rules, drawn as steps.
+_Avoid_: ramp, slope
+
 **Wire**:
 The live one on the walls of an arena. Whoever bounces off a wall that has it hangs there for a moment and takes more damage.
 _Avoid_: fence, rope
@@ -56,9 +76,29 @@ _Avoid_: fence, rope
 Seven hexagons of the floor that glow and then shock whoever stands on them.
 _Avoid_: trap, tile (that is one hexagon)
 
+**Core**:
+The disc in the middle of an arena that charges and then shocks whoever is on it.
+_Avoid_: middle, centre, inner ring
+
+**Fire**:
+The ring in the floor of the Foundry that burns one arc at a time. It glows first, and the stairs never burn.
+_Avoid_: lava, flames (that is only what you see)
+
+**Arc**:
+One of the four pieces of the fire, between two stairs.
+_Avoid_: quarter, segment
+
+**Ladle**:
+What hangs behind the wall of the Foundry and pours when the arc in front of it is next. Looks only.
+_Avoid_: bucket, pot
+
 **Shocked**:
-Hit by the wire or a panel.
+Hit by the wire, a panel or the core.
 _Avoid_: electrocuted, stunned (that comes from strikes too)
+
+**Burned**:
+Hit by the fire.
+_Avoid_: shocked, on fire
 
 **Draw**:
 A round nobody won, so both teams get it, or a match both teams end with the same number of rounds.

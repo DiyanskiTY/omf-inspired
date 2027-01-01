@@ -1,11 +1,13 @@
-extends Node3D
-## "Orbit", the arena of the aliens (DECISIONS #72): a floor of glass and dark bronze in the middle
-## of a ring of spectators, stars below and a banded planet beside it. Looks only: the rules know
-## a flat square and four walls, and nothing here can be touched.
+extends "res://scripts/painted_arena.gd"
+## "Orbit", the arena of the aliens (DECISIONS #72, #102): dark stone and bronze round a ring of glass, in the middle
+## of a ring of spectators, stars below. Looks only: where the walls are and how many comes from the rules (eight,
+## DECISIONS #99), and nothing here can be touched.
 ##
-## Floor and wall are painted by tools/arenas/orbit.py. The rest is built here out of flat-coloured
-## boxes and posts. The camera often stands behind a wall, so each wall hides while you look over
-## it from outside, and everything else stays low or far away (tested in camera_test.gd).
+## You can tell where you look: each of the four directions has a sign, in the floor and on its wall, and something else
+## behind it. Light runs along the lines in the floor into the middle, faster before that charges, and the spectators
+## light up after a knockout.
+##
+## Floor and wall are painted by tools/arenas/orbit.py, the rest is built here.
 
 const FLOOR: Texture2D = preload("res://arenas/orbit_floor.png")
 const LIGHTS: Texture2D = preload("res://arenas/orbit_lights.png")
@@ -13,96 +15,62 @@ const WALL: Texture2D = preload("res://arenas/orbit_wall.png")
 const GLASS := preload("res://arenas/glass.gdshader")
 const SPACE := preload("res://arenas/space.gdshader")
 const PLANET := preload("res://arenas/planet.gdshader")
-const WIRE := preload("res://arenas/wire.gdshader")
+const LANES := preload("res://arenas/lanes.gdshader")
 
-const WALL_HEIGHT := 1.2
-const WALL_PIECE := 5.0 ## metres of wall in the picture
-const OUT: Array[Vector3] = [Vector3.BACK, Vector3.RIGHT, Vector3.FORWARD, Vector3.LEFT]
-## The live wire round the arena: how high it runs (metres), how far inside the wall, how much it hangs through
-## between two posts, and how long one of its pieces is. The strip on the floor below shows it from outside as well.
-const WIRES: Array[float] = [0.5, 0.95, 1.4, 1.85]
-const WIRE_INSIDE := 0.1
-const HANGS := 0.05
-const WIRE_PIECE := 1.0 / 6.0
-const STRIP_INSIDE := 0.3
-const BLAZE_FADES := 0.35 ## seconds
-
-const BRONZE := Color("a59c8e")
-const STONE := Color("6d675e")
-const SHADE := Color("4a463f")
+const BRONZE := Color("b3a58d")
+const STONE := Color("74685a")
+const SHADE := Color("4e453c")
 const VIOLET := Color("9a78d8")
-const ELECTRIC := Color("73e0ff")
+const PALE := Color("e6dcf6")
 const WINDOWS: Array[Color] = [Color("c9b6f2"), Color("8f78d0"), Color("e6d7b8")]
+
+## The lines from the corners to the middle, as tools/arenas/orbit.py paints them: from the ring round the core to the
+## border at the foot of the walls (metres from the middle, metres from the walls).
+const LINES_END := 7.35
+const BORDER := 1.1
+const LANE_WIDE := 0.20
+const LIGHTS_APART := 7.0
+const LIGHTS_CALM := 3.0 ## metres a second
+const LIGHTS_FAST := 12.0
+const HURRY := 300.0 ## ticks before the core charges in which they get faster
+
+enum Sign {SUN, STONES, MOON, EYE} ## at +z, +x, -z and -x, in the floor too
 
 const BEHIND := 23.0 ## metres from the corners to the ring of spectators; the camera comes as far as 16
 const SEAT_ROWS := 5
 
-var _half := Vector2.ZERO
-var _corner := 0.0 ## metres from the middle to a corner
-var _stands := 0.0 ## and to the ring of spectators
-var _walls: Array[Node3D] = [] ## each with all that stands on it, in the order of OUT
-var _wired := false
-var _live: Array[ShaderMaterial] = [] ## the wire of each wall, in the same order
-var _blaze: PackedFloat32Array = [0.0, 0.0, 0.0, 0.0]
-## What is being built: one mesh that takes light, one that glows.
-var _lit: SurfaceTool
-var _glow: SurfaceTool
-
-
-## Builds the arena for these half extents, once. `wired`: there is a wire on the walls that shocks.
-func setup(half: Vector2, wired := false) -> void:
-	if half == _half and wired == _wired:
-		return
-	_half = half
-	_wired = wired
-	_live.clear()
-	_corner = half.length()
-	_stands = _corner + BEHIND
-	_walls.clear()
-	for old in get_children():
-		old.queue_free()
-	_floor()
-	for i in 4:
-		_wall(i)
-	_sky()
-	_begin()
-	_platform()
-	_spectators()
-	_floating_stones()
-	_finish(self)
+var _stands := 0.0 ## metres from the middle to the ring of spectators
+var _lanes: ShaderMaterial
+var _hurry := 0.0 ## 0 = the core rests, 1 = it charges
+var _gone := 0.0 ## metres the lights in the floor have run
 
 
 func _process(delta: float) -> void:
-	for i in _live.size():
-		if _blaze[i] > 0.0:
-			_blaze[i] = maxf(_blaze[i] - delta / BLAZE_FADES, 0.0)
-			_live[i].set_shader_parameter("blaze", Vector2(_live[i].get_shader_parameter("blaze").x, _blaze[i]))
-	var eye := get_viewport().get_camera_3d()
-	if eye:
-		for i in _walls.size():
-			_walls[i].visible = eye.global_position.dot(OUT[i]) < _reach(i) - 2.0 * WIRE_INSIDE # the posts stand a little inside
+	super(delta)
+	_gone = fmod(_gone + lerpf(LIGHTS_CALM, LIGHTS_FAST, _hurry) * delta, LIGHTS_APART)
+	_lanes.set_shader_parameter("gone", _gone)
 
 
-## Somebody hangs on the wire here: it blazes there as long as this is called.
-func blaze(at: Vector3) -> void:
-	if _live.is_empty():
-		return
-	var i := nearest_wall(at)
-	_blaze[i] = 1.0
-	_live[i].set_shader_parameter("blaze", Vector2((_walls[i].basis.inverse() * at).x, 1.0))
+## The lights in the floor tell when it charges, and are used up while it shocks.
+func on_tick(core: Dictionary, _fire: Dictionary) -> void:
+	var charges: bool = core.get("lit", false) and core.left > 0
+	var shocks: bool = core.get("lit", false) and core.left == 0
+	_hurry = 0.0 if shocks or core.is_empty() else 1.0 if charges else clampf(1.0 - core.next / HURRY, 0.0, 1.0)
+	_lanes.set_shader_parameter("near", _hurry)
+	_lanes.set_shader_parameter("power", 0.0 if shocks else 1.0)
 
 
-func nearest_wall(at: Vector3) -> int:
-	var to_wall := range(4).map(func(i: int) -> float: return _reach(i) - at.dot(OUT[i]))
-	return to_wall.find(to_wall.min())
-
-
-## From the middle to this wall.
-func _reach(i: int) -> float:
-	return _half.y if i % 2 == 0 else _half.x
+func light(air: Environment, sun: DirectionalLight3D) -> void:
+	air.background_color = Color(0.034, 0.022, 0.04)
+	air.ambient_light_color = Color(0.525, 0.51, 0.557)
+	air.ambient_light_energy = 0.62
+	sun.light_color = Color(0.957, 0.933, 0.894)
 
 
 func _floor() -> void:
+	_lanes = _shader(LANES)
+	_lanes.render_priority = -1 # over the glass, like the core
+	_lanes.set_shader_parameter("apart", LIGHTS_APART)
 	var paint := StandardMaterial3D.new()
 	paint.albedo_texture = FLOOR
 	paint.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC # nearest flickers far away; up close a pixel of paint is a pixel on screen
@@ -112,81 +80,42 @@ func _floor() -> void:
 	paint.emission_texture = LIGHTS
 	paint.roughness = 1.0
 	paint.metallic_specular = 0.0
-	_plane(0.0, _half * 2.0, paint)
+	_sheet(0.0, paint)
 	var glass := _shader(GLASS)
-	glass.render_priority = -1 # see _sky
-	_plane(-0.04, _half * 1.98, glass)
+	glass.render_priority = -2 # see _sky
+	_sheet(-0.04, glass)
+	_light_lanes()
 
 
-func _wall(i: int) -> void:
-	var wall := Node3D.new()
-	wall.basis = Basis(Vector3.UP, i * PI / 2)
-	wall.position = OUT[i] * _reach(i)
-	add_child(wall)
-	_walls.append(wall)
-	var length := (_half.x if i % 2 == 0 else _half.y) * 2.0
-
+func _wall_paint(pieces: int) -> Material:
 	var paint := StandardMaterial3D.new()
 	paint.albedo_texture = WALL
 	paint.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	paint.uv1_scale.x = length / WALL_PIECE
+	paint.uv1_scale.x = pieces
 	paint.roughness = 1.0
 	paint.metallic_specular = 0.0
-	var quad := QuadMesh.new() # seen from inside only
-	quad.size = Vector2(length, WALL_HEIGHT)
-	_show(quad, paint, Transform3D(Basis(Vector3.UP, PI), Vector3.UP * WALL_HEIGHT / 2.0), wall)
+	return paint
 
-	_begin()
-	_box(Vector3(0, WALL_HEIGHT + 0.09, 0.16), Vector3(length + 0.6, 0.18, 0.44), BRONZE)
+
+func _on_wall(i: int, length: float, pieces: int) -> void:
+	_box(Vector3(0, WALL_HEIGHT + 0.09, 0.16), Vector3(length + _longer(0.3), 0.18, 0.44), BRONZE)
 	_box(Vector3(0, 0.77, 0.0), Vector3(length, 0.13, 0.02), VIOLET, Basis.IDENTITY, _glow)
-	for k in roundi(length / WALL_PIECE) + 1:
-		_rib(Vector3(k * WALL_PIECE - length / 2.0, 0, 0.3))
-	if _wired:
-		_fence(length)
-	_finish(wall)
-	if _wired:
-		_wires(i, length)
+	for k in pieces + 1:
+		_rib(Vector3((float(k) / pieces - 0.5) * length, 0, 0.3))
+	var which := _quarter(i)
+	if which >= 0:
+		_crest(which, _drawn(which), WINDOWS[2] if which == Sign.SUN else WINDOWS[0], BRONZE, SHADE, Color("15110f"))
 
 
-## The posts that hold the wire, one for each rib.
-func _fence(length: float) -> void:
-	for k in roundi(length / WALL_PIECE) + 1:
-		var x := clampf(k * WALL_PIECE - length / 2.0, 0.06 - length / 2.0, length / 2.0 - 0.06)
-		_box(Vector3(x, 1.02, -WIRE_INSIDE), Vector3(0.09, 2.04, 0.09), SHADE)
-		for height in WIRES:
-			_box(Vector3(x, height, -WIRE_INSIDE), Vector3(0.15, 0.10, 0.15), ELECTRIC, Basis.IDENTITY, _glow)
-
-
-## The wires of one wall, and the strip on the floor along it, which stays when the wall hides.
-func _wires(i: int, length: float) -> void:
-	var live := _shader(WIRE)
-	_live.append(live)
-	var strings := SurfaceTool.new()
-	strings.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for n in WIRES.size():
-		_string(strings, n, length, Vector3(0, WIRES[n], -WIRE_INSIDE), Vector3.UP, HANGS)
-	_show(strings.commit(), live, Transform3D.IDENTITY, _walls[i])
-	var strip := SurfaceTool.new()
-	strip.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_string(strip, i, length - 2.0 * STRIP_INSIDE, Vector3(0, 0.02, -STRIP_INSIDE), Vector3.BACK, 0.0)
-	var glow := _shader(WIRE)
-	glow.set_shader_parameter("thick", 0.035)
-	_show(strip.commit(), glow, _walls[i].transform)
-
-
-## One strip for wire.gdshader, `wide` across, from one end of the wall to the other.
-func _string(tool: SurfaceTool, number: int, length: float, at: Vector3, wide: Vector3, hangs: float) -> void:
-	tool.set_normal(wide)
-	tool.set_uv2(Vector2(number, 0))
-	var pieces := roundi(length / WIRE_PIECE)
-	var point := func(k: int, side: float) -> void:
-		var x := length * k / pieces - length / 2.0
-		var between := fposmod(x + length / 2.0, WALL_PIECE) / WALL_PIECE
-		tool.set_uv(Vector2(x, side))
-		tool.add_vertex(at + Vector3(x, -4.0 * hangs * between * (1.0 - between), 0))
-	for k in pieces:
-		for corner: Array in [[0, -1.0], [1, -1.0], [1, 1.0], [0, -1.0], [1, 1.0], [0, 1.0]]:
-			point.call(k + corner[0], corner[1])
+func _surround() -> void:
+	_stands = _corner + BEHIND
+	_sky()
+	_begin()
+	_platform()
+	_spectators()
+	_judges()
+	_belt_of_stones()
+	_finish(self)
 
 
 func _sky() -> void:
@@ -194,7 +123,7 @@ func _sky() -> void:
 	space.radius = 1500.0
 	space.height = 3000.0
 	var stars := _shader(SPACE)
-	stars.render_priority = -2 # behind the glass, which is behind everything that lies on the floor
+	stars.render_priority = -3 # behind the glass, which is behind everything that lies on the floor
 	_show(space, stars, Transform3D.IDENTITY)
 	# So low that the top of the picture, just below the horizon, still shows it.
 	var planet := SphereMesh.new()
@@ -202,16 +131,23 @@ func _sky() -> void:
 	planet.height = 300.0
 	planet.radial_segments = 96
 	planet.rings = 48
-	_show(planet, _shader(PLANET), Transform3D(Basis.IDENTITY, Vector3(168, -128, 330)))
+	_show(planet, _shader(PLANET), Transform3D(Basis.IDENTITY, Vector3(75, -126, 340)))
+	# At the other end a dark moon stands before the sun, so that only a thin rim of it shows.
+	var way := Vector3(26, -31, -330)
+	_begin()
+	_disc(way, 22.0, PALE, Vector3.BACK, 64, _glow)
+	_disc(way + Vector3(0.7, -0.5, 4.0), 20.8, Color("0b0912"), Vector3.BACK, 64, _glow)
+	_finish(self)
 
 
 ## What the floor lies on, and the arms that hold it.
 func _platform() -> void:
-	for i in 4:
-		var turned := Basis(Vector3.UP, i * PI / 2)
-		var length := (_half.x if i % 2 == 0 else _half.y) * 2.0
-		_box(turned * Vector3(0, -0.9, _reach(i) + 0.4), Vector3(length + 1.4, 1.7, 0.7), STONE, turned)
-		_box(turned * Vector3(0, -0.6, _reach(i) + 0.8), Vector3(length + 1.0, 0.12, 0.1), VIOLET, turned, _glow)
+	for i in out.size():
+		var turned := _towards(i)
+		var far: float = _rules[i].from_middle
+		var length: float = _rules[i].length
+		_box(turned * Vector3(0, -0.9, far + 0.4), Vector3(length + _longer(0.75), 1.7, 0.7), STONE, turned)
+		_box(turned * Vector3(0, -0.6, far + 0.8), Vector3(length + _longer(0.85), 0.12, 0.1), VIOLET, turned, _glow)
 	for i in 8:
 		var turned := Basis(Vector3.UP, TAU * (i + 0.5) / 8.0)
 		var knee := turned * Vector3(0, -2.6, _corner * 0.9)
@@ -231,21 +167,93 @@ func _spectators() -> void:
 		var turned := Basis(Vector3.UP, TAU * i / pieces)
 		var at := turned * Vector3(0, -2.0 - tall / 2.0, _stands)
 		_box(at, Vector3(6.15, tall, 5.0), STONE if i % 4 else STONE.lightened(0.2), turned)
-		_box(at + Vector3.UP * (tall / 2.0 + 0.2), Vector3(6.25, 0.5, 6.2), Color("8d8474"), turned)
+		_box(at + Vector3.UP * (tall / 2.0 + 0.2), Vector3(6.25, 0.5, 6.2), BRONZE.darkened(0.18), turned)
 		_box(at + Vector3.DOWN * (tall / 2.0 + 0.2), Vector3(6.0, 0.6, 3.6), SHADE, turned)
 		for row in SEAT_ROWS:
 			for column in 6:
-				if dice.randf() < 0.72:
-					var window := turned * Vector3(column * 0.9 - 2.3, tall / 2.0 - 1.2 - row * 1.2, -2.56)
-					_box(at + window, Vector3(0.5, 0.42, 0.1), WINDOWS[dice.randi() % WINDOWS.size()], turned, _glow)
+				var window := turned * Vector3(column * 0.9 - 2.3, tall / 2.0 - 1.2 - row * 1.2, -2.56)
+				_seat(at + window, Vector2(0.5, 0.42), dice, turned)
 
 
-func _floating_stones() -> void:
-	var dice := _dice(9)
-	for i in 24:
-		var at := Vector3(dice.randf_range(-160, 160), dice.randf_range(-46, 2), dice.randf_range(90, 230))
+## Behind the eye the judges sit, higher than everybody else.
+func _judges() -> void:
+	var dice := _dice(6)
+	var turned := Basis(Vector3.UP, -PI / 2.0)
+	var under := -2.0 # where the ring of spectators ends
+	for step: Array in [[24.0, 0.4, 0.0], [15.0, 2.6, 1.3], [7.0, 5.2, 2.6]]: # how wide, how high, how far back
+		var front := Vector3(-_stands + 2.4 - step[2], 0, 0)
+		_box(front + Vector3(-2.5, step[1] / 2.0 - 4.0, 0), Vector3(step[0], step[1] + 8.0, 5.0), STONE, turned)
+		_box(front + Vector3(-2.4, step[1] + 0.15, 0), Vector3(step[0] + 0.5, 0.3, 5.5), BRONZE, turned)
+		var seats := int(step[0] / 1.5)
+		for k in seats + 1:
+			var at := front + Vector3(0.05, (under + step[1]) / 2.0, (k - seats / 2.0) * 1.5)
+			_box(at, Vector3(0.22, step[1] - under, 0.3), BRONZE.darkened(0.15), turned)
+			if k < seats:
+				_seat(at + Vector3(0, 0, 0.75), Vector2(0.8, (step[1] - under) * 0.55), dice, turned)
+		under = step[1] + 0.3
+
+
+## Beyond the wall with the three stones drift the real ones.
+func _belt_of_stones() -> void:
+	var dice := _dice(21)
+	for i in 70:
+		var at := Vector3(dice.randf_range(75, 190), 0, dice.randf_range(-130, 130))
+		at.y = -7.0 - (at.x - 75.0) * 0.07 + dice.randf_range(-3.5, 3.5)
+		var wide := dice.randf_range(0.8, 4.2)
 		var turned := Basis(Vector3(1.0, 0.4, 0.2).normalized(), dice.randf() * TAU)
-		_post(at, dice.randf_range(0.6, 2.4), 0.4, dice.randf_range(1.5, 4.0), 6, Color("5a5560"), turned)
+		_post(at, wide, wide * 0.5, wide * dice.randf_range(0.7, 1.4), 6, SHADE.lightened(dice.randf_range(0.05, 0.4)), turned)
+
+
+## A sign as flat shapes without dents, x to the right and y up, 1 = its rim. The same ones as in orbit.py.
+func _drawn(which: int) -> Array[PackedVector2Array]:
+	var shapes: Array[PackedVector2Array] = []
+	match which:
+		Sign.SUN:
+			shapes.append(_round(20, 0.42))
+			for k in 12:
+				var a := TAU * k / 12.0
+				shapes.append(PackedVector2Array([Vector2.from_angle(a - 0.17) * 0.54, Vector2.from_angle(a) * 1.0, Vector2.from_angle(a + 0.17) * 0.54]))
+		Sign.STONES:
+			for at: Vector2 in [Vector2(-0.48, 0.3), Vector2(0.48, 0.3), Vector2(0, -0.53)]:
+				shapes.append(_round(6, 0.48, at, PI / 6.0))
+		Sign.MOON: # what a smaller disc leaves of a large one
+			var cut := Vector2(-0.42, -0.12)
+			for k in 14:
+				var strip := PackedVector2Array()
+				for corner: Array in [[k, 1.0], [k + 1, 1.0], [k + 1, 0.8], [k, 0.8]]:
+					var from: float = 0.888 if corner[1] == 1.0 else 1.326
+					var a := lerpf(from, TAU - from, corner[0] / 14.0) + cut.angle()
+					strip.append((Vector2.ZERO if corner[1] == 1.0 else cut) + Vector2.from_angle(a) * corner[1])
+				shapes.append(strip)
+		Sign.EYE:
+			var lid := func(k: int, r: float) -> Vector2: # its rim, or the hole in it
+				var a := TAU * k / 24.0
+				var x := cos(a)
+				return Vector2(x, signf(sin(a)) * 0.52 * cos(x * PI / 2.0)) if r == 1.0 else Vector2.from_angle(a) * r
+			for k in 24:
+				shapes.append(PackedVector2Array([lid.call(k, 1.0), lid.call(k + 1, 1.0), lid.call(k + 1, 0.36), lid.call(k, 0.36)]))
+			shapes.append(_round(12, 0.17))
+	return shapes
+
+
+func _seat(at: Vector3, size: Vector2, dice: RandomNumberGenerator, turned: Basis) -> void:
+	var color := WINDOWS[dice.randi() % WINDOWS.size()]
+	_window(at, size, color, dice.randf(), turned)
+
+
+## The strips on which light runs from the corners into the middle.
+func _light_lanes() -> void:
+	var strips := SurfaceTool.new()
+	strips.begin(Mesh.PRIMITIVE_TRIANGLES)
+	strips.set_normal(Vector3.UP)
+	for i in out.size():
+		var way := (out[i] + out[(i + 1) % out.size()]).normalized()
+		var end: float = (_rules[i].from_middle - BORDER) / way.dot(out[i])
+		var side := way.cross(Vector3.UP) * LANE_WIDE / 2.0
+		for corner: Array in [[LINES_END, -1.0], [end, -1.0], [end, 1.0], [LINES_END, -1.0], [end, 1.0], [LINES_END, 1.0]]:
+			strips.set_uv(Vector2(corner[0], corner[1]))
+			strips.add_vertex(way * corner[0] + side * corner[1] + Vector3.UP * 0.006)
+	_show(strips.commit(), _lanes, Transform3D.IDENTITY)
 
 
 ## A pale rib on the wall that bends outwards.
@@ -266,99 +274,3 @@ func _horn(turned: Basis) -> void:
 		var to := turned * Vector3(0, -7.0 + 34.0 * f, _stands + 1.0 + 9.0 * sin(f * 2.6) - 8.0 * f * f)
 		_pipe(from, to, 2.5 * (1.05 - f), BRONZE.darkened(0.3 - 0.03 * k))
 		from = to
-
-
-# ---------------------------------------------------------------- building
-
-## The same numbers every time.
-func _dice(number: int) -> RandomNumberGenerator:
-	var dice := RandomNumberGenerator.new()
-	dice.seed = number
-	return dice
-
-
-func _shader(code: Shader) -> ShaderMaterial:
-	var paint := ShaderMaterial.new()
-	paint.shader = code
-	return paint
-
-
-func _plane(height: float, size: Vector2, paint: Material) -> void:
-	var plane := PlaneMesh.new()
-	plane.size = size
-	_show(plane, paint, Transform3D(Basis.IDENTITY, Vector3.UP * height))
-
-
-func _show(mesh: Mesh, paint: Material, where: Transform3D, on: Node3D = self) -> void:
-	var node := MeshInstance3D.new()
-	node.mesh = mesh
-	node.material_override = paint
-	node.transform = where
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF # only fighters throw one
-	on.add_child(node)
-
-
-func _begin() -> void:
-	_lit = SurfaceTool.new()
-	_lit.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_glow = SurfaceTool.new()
-	_glow.begin(Mesh.PRIMITIVE_TRIANGLES)
-
-
-## Everything since _begin() as two meshes, however many boxes it was.
-func _finish(on: Node3D) -> void:
-	for tool: SurfaceTool in [_lit, _glow]:
-		var mesh := tool.commit()
-		if mesh.get_surface_count() == 0:
-			continue
-		var paint := StandardMaterial3D.new()
-		paint.vertex_color_use_as_albedo = true
-		paint.vertex_color_is_srgb = true
-		paint.roughness = 1.0
-		paint.metallic_specular = 0.0
-		if tool == _glow:
-			paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_show(mesh, paint, Transform3D.IDENTITY, on)
-
-
-## A flat face, corners clockwise as you look at it.
-func _face(tool: SurfaceTool, corners: Array[Vector3], color: Color) -> void:
-	tool.set_color(color)
-	tool.set_normal((corners[2] - corners[0]).cross(corners[1] - corners[0]).normalized())
-	for i in range(1, corners.size() - 1):
-		for corner: Vector3 in [corners[0], corners[i], corners[i + 1]]:
-			tool.add_vertex(corner)
-
-
-func _box(at: Vector3, size: Vector3, color: Color, turned := Basis.IDENTITY, tool := _lit) -> void:
-	for axis in 3:
-		for way: float in [-1.0, 1.0]:
-			var out := Vector3.ZERO
-			out[axis] = way
-			var up := Vector3(out.y, out.z, out.x)
-			var right := up.cross(out)
-			var corners: Array[Vector3] = []
-			for c: Vector3 in [up - right, up + right, right - up, -up - right]:
-				corners.append(at + turned * ((out + c) * size / 2.0))
-			_face(tool, corners, color)
-
-
-## An upright post with n sides, `foot` wide below and `head` wide above.
-func _post(at: Vector3, foot: float, head: float, tall: float, n: int, color: Color, turned := Basis.IDENTITY) -> void:
-	var top: Array[Vector3] = []
-	var bottom: Array[Vector3] = []
-	for i in n:
-		var way := Vector3(sin(TAU * i / n), 0, cos(TAU * i / n))
-		bottom.append(at + turned * (way * foot))
-		top.append(at + turned * (way * head + Vector3.UP * tall))
-	for i in n:
-		var next := (i + 1) % n
-		_face(_lit, [top[i], top[next], bottom[next], bottom[i]], color)
-	top.reverse()
-	_face(_lit, top, color.lightened(0.08))
-
-
-func _pipe(from: Vector3, to: Vector3, wide: float, color: Color) -> void:
-	var up := (to - from).normalized()
-	var right := up.cross(Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT).normalized()
-	_post(from, wide, wide, from.distance_to(to), 7, color, Basis(right, up, right.cross(up)))

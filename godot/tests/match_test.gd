@@ -6,6 +6,7 @@ extends SceneTree
 ## keep your hands off it, or clicks go missing and the view turns.
 
 const LIGHT := 1
+const ArenaBase := preload("res://scripts/arena_base.gd")
 
 var main: Node
 var menu: Control
@@ -48,6 +49,12 @@ func until(done: Callable, ticks := 6000) -> bool:
 			return true
 		await physics_frame
 	return false
+
+
+## How much the spectators cheer, 0 to 1.
+func cheering() -> float:
+	var up: Variant = main.get_node("Arena")._crowd.get_shader_parameter("cheer")
+	return up if up != null else 0.0
 
 
 func in_phase(phase: String) -> bool:
@@ -104,6 +111,11 @@ func says(text: String) -> bool:
 	return menu.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.text == text)
 
 
+## The same for how a line begins.
+func says_in(text: String) -> bool:
+	return menu.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.text.begins_with(text))
+
+
 func fits() -> bool:
 	var needs := menu.get_combined_minimum_size()
 	return needs.x <= hud.size.x and needs.y <= hud.size.y and menu.size == hud.size
@@ -114,6 +126,7 @@ func _run() -> void:
 	await wait(5)
 	await _menu_checks()
 	await _start_checks()
+	await _stage_checks()
 	await _win_and_lose()
 	await _time_up()
 	await _out_checks()
@@ -141,6 +154,11 @@ func _menu_checks() -> void:
 	await key(KEY_UP)
 	check("arrow keys go from button to button", root.gui_get_focus_owner() != button("Fight"))
 	await key(KEY_UP)
+	check("above them is the stage, Orbit at first", root.gui_get_focus_owner() == button("Stage: Orbit") and says_in("37 x 37 m. "))
+	for next: Array in [["Stage: Practice Bay", "30 x 30 m. "], ["Stage: Step Yard", "40 x 40 m. "], ["Stage: Random", "Left to chance"], ["Stage: Foundry", "30 x 30 m. "], ["Stage: Orbit", "37 x 37 m. "]]:
+		await key(KEY_ENTER)
+		check("Enter goes on to \"%s\", and a line says what it is like" % next[0], button(next[0]) != null and says_in(next[1]))
+	await key(KEY_UP)
 	for i in 8:
 		var focus := root.gui_get_focus_owner() as Button
 		if focus == null or focus.text == "3v3":
@@ -155,7 +173,7 @@ func _menu_checks() -> void:
 	for per_side in range(1, 6):
 		await click(button("%dv%d" % [per_side, per_side]).get_global_rect().get_center())
 		await wait(2)
-		check("%dv%d fits on the screen (%s)" % [per_side, per_side, menu.get_combined_minimum_size()], fits() and buttons().size() == 8 + per_side * 2)
+		check("%dv%d fits on the screen (%s)" % [per_side, per_side, menu.get_combined_minimum_size()], fits() and buttons().size() == 9 + per_side * 2)
 	await shot("2_menu_5v5")
 	check("your choice is still there", button("You: Vex") != null)
 	await click(button("3v3").get_global_rect().get_center())
@@ -197,6 +215,87 @@ func _start_checks() -> void:
 	await key(KEY_P)
 
 
+## The stage chosen in the menu is the one you get, for matches and practice, and nothing of the last one stays.
+func _stage_checks() -> void:
+	var files: Array = Array(DirAccess.get_files_at(main._assets().path_join("arenas"))).map(func(f: String) -> String: return f.get_basename())
+	files.sort()
+	check("every stage there is a file for can be chosen (%s)" % ", ".join(files), files == menu.arenas.map(func(a: Dictionary) -> String: return a.id) and files.size() >= 2)
+	var light := func() -> Array: return [main.get_node("Environment").environment.background_color, main.get_node("Environment").environment.ambient_light_color, main.get_node("Environment").environment.ambient_light_energy, main.get_node("Sun").light_color]
+	var is_in := func(id: String, half: float, walls: int, look: String) -> bool:
+		var drawn: Array = main.get_children().filter(func(n: Node) -> bool: return n is ArenaBase)
+		return main.arena == id and main._host.arena_half_extents() == Vector2(half, half) and main._host.arena_walls().size() == walls \
+			and drawn.size() == 1 and drawn[0] == main.get_node("Arena") and drawn[0].get_script().resource_path.ends_with(look) and drawn[0]._half == Vector2(half, half) and drawn[0]._walls.size() == walls
+	var orbit := func() -> bool: return is_in.call("orbit", 18.5, 8, "orbit_arena.gd")
+	var bay := func() -> bool: return is_in.call("practice_bay", 15.0, 4, "grey_arena.gd")
+	var yard := func() -> bool: return is_in.call("step_yard", 20.0, 4, "grey_arena.gd") and main.get_node("Arena").has_levels()
+	var foundry := func() -> bool: return is_in.call("foundry", 15.0, 24, "foundry_arena.gd") and main.get_node("Arena").has_levels()
+	var orbit_light: Array = light.call()
+	check("a match with Orbit chosen is in Orbit", orbit.call())
+
+	await key(KEY_M)
+	await click(button("2v2").get_global_rect().get_center())
+	await click(button("Stage: Orbit").get_global_rect().get_center())
+	await click(button("Fight").get_global_rect().get_center())
+	await wait(3)
+	var apart: float = main.fighters[2].position.z - main.fighters[0].position.z
+	check("with Practice Bay chosen it is there, drawn as it is (%.0f m apart)" % apart, bay.call() and main.in_match() and main.fighters.size() == 4 and absf(apart - 22.0) < 0.1)
+	check("in a light of its own", range(4).all(func(k: int) -> bool: return light.call()[k] != orbit_light[k] or k == 2))
+	await in_phase("fight")
+	await wait(60)
+	await shot("4b_practice_bay")
+
+	await key(KEY_M)
+	check("the menu remembers the stage", button("Stage: Practice Bay") != null)
+	await click(button("Practice").get_global_rect().get_center())
+	await wait(3)
+	check("practice is there too", bay.call() and not main.in_match())
+	check("nothing in its floor shocks, and the line below says so", "Floor hazards none" in hud.status)
+	await key(KEY_K)
+	check("so K does nothing there", not main.floor_hazards and "Floor hazards none" in hud.status)
+	for code: Key in [KEY_9, KEY_F8, KEY_F3]:
+		await key(code)
+		check("%s stays in this stage" % OS.get_keycode_string(code), bay.call())
+	await key(KEY_F8)
+	main.set_bot_mode("Stand")
+	await key(KEY_F3)
+	var places: Array = main.fighters.map(func(f: Dictionary) -> Vector3: return f.position)
+	var room := INF
+	for a in places.size():
+		for b in a:
+			room = minf(room, places[a].distance_to(places[b]))
+	check("nine bots start with room around everybody (%.1f m)" % room, places.size() == 10 and room > 2.5)
+	main.set_bot_mode("Fight back")
+	main.set_bot_count(3)
+
+	await key(KEY_M)
+	await click(button("Stage: Practice Bay").get_global_rect().get_center())
+	await click(button("Practice").get_global_rect().get_center())
+	await wait(3)
+	check("Step Yard comes with its levels", yard.call() and not main.in_match() and main.camera.floor_at.is_valid())
+	await key(KEY_M)
+	await click(button("Stage: Step Yard").get_global_rect().get_center())
+	var seen := {}
+	menu.per_side = 1
+	for k in 24: # Random: the button for another match goes on to any of them
+		menu.open_result("", "")
+		await wait(1)
+		await click(button("Again").get_global_rect().get_center())
+		seen[main.arena] = seen.get(main.arena, 0) + 1
+		if not (orbit.call() or bay.call() or yard.call() or foundry.call()):
+			seen["wrong"] = 1
+	check("Random brings every stage (%s)" % seen, seen.size() == files.size() and files.all(func(id: String) -> bool: return seen.has(id)))
+	await key(KEY_M)
+	await click(button("Stage: Random").get_global_rect().get_center())
+	await click(button("Practice").get_global_rect().get_center())
+	await wait(3)
+	check("after Random comes the Foundry, with its pit, its own light and a fire to switch on", foundry.call() and main.camera.floor_at.is_valid() and light.call()[0] != orbit_light[0] and "Floor hazards off" in hud.status)
+	await key(KEY_M)
+	await click(button("Stage: Foundry").get_global_rect().get_center())
+	await click(button("Practice").get_global_rect().get_center())
+	await wait(3)
+	check("back in Orbit everything is as it was, flat, its light too", orbit.call() and not main.camera.floor_at.is_valid() and main._views.all(func(v: Node) -> bool: return v.ground == null) and not main.in_match() and light.call() == orbit_light and "Floor hazards off" in hud.status)
+
+
 func _held(code: Key, pressed: bool) -> InputEventKey:
 	var event := InputEventKey.new()
 	event.physical_keycode = code
@@ -234,6 +333,7 @@ func _win_and_lose() -> void:
 		check("round %d is yours" % won, got and state().round == won)
 		if won == 1:
 			await wait(30)
+			check("and the spectators cheer", cheering() == 1.0)
 			await shot("5_round_won")
 			var out: Dictionary = main.fighters[1]
 			check("you keep watching yourself", main.watched == 0 and out.state == "knocked_out")
@@ -241,6 +341,7 @@ func _win_and_lose() -> void:
 			await process_frame
 			check("the next round starts with everybody full and in place", main.fighters.all(func(f: Dictionary) -> bool: return f.health == 1.0 and f.armor == 1.0 and f.state == "free") and main.fighters.map(func(f: Dictionary) -> Vector3: return f.position) == start)
 			check("and no word or combo of the last one", hud._notes.is_empty() and hud._combo.hits == 0)
+			check("and quiet spectators", cheering() == 0.0)
 			check("nobody slides or gets up into it", main._views.all(func(v: Node3D) -> bool: return v.clip == "idle" and v._blend_left == 0.0))
 			check("and the view is behind you again", main.camera._follow.distance_to(me().position) < 0.5 and absf(angle_difference(main.camera.yaw, me().facing)) < 0.01)
 	check("three rounds are the match", state().phase == "over" and state().winners == PackedInt32Array([0]))
@@ -283,6 +384,13 @@ func _time_up() -> void:
 	check("time up with equal bars is a draw, a round for both (%s, %s)" % [words[0], words[1]], words == PackedStringArray(["Draw", "Time up"]) and state().wins == PackedInt32Array([1, 1]) and hud._clock == 0)
 	await shot("7c_time_up")
 	main.arena = "orbit"
+	main.start_rounds(1, PackedStringArray(["striker", "vex"]))
+	main._host.set_dummy_mode("Stand")
+	await in_phase("fight")
+	var quiet := cheering() == 0.0
+	await in_phase("pause")
+	await wait(3)
+	check("the spectators cheer for the end of a round without a knockout too", quiet and hud._clock == 0 and cheering() == 1.0)
 
 
 func _out_checks() -> void:
@@ -295,6 +403,7 @@ func _out_checks() -> void:
 				break
 	check("knocked out in a 3v3 you stay out while the others go on (round %d)" % state().round, out.call() and main.watched == 0)
 	await wait(20)
+	check("they cheer for a knockout too", cheering() > 0.0)
 	var early: bool = main.watched == 0 and hud.out_line == "You are out"
 	await wait(80)
 	if state().phase == "fight":
