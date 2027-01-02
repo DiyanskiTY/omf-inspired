@@ -17,7 +17,8 @@ Work in this order and stop for the owner where it says so. Each step can be pla
 5. **Play it grey.** A robot without a figure is drawn as a grey stand-in, so it can be played right away. F8 in `godot/scripts/main_3d.gd` only switches between Striker and Vex: let it go through the new one too. `look.gd` takes `--robot=<id>`. **Let the owner play before drawing anything.**
 6. **Look, then ask.** Moves described in `docs/MOVES.md`, marked as a proposal, plus one picture of the figure standing. **Wait for the OK.**
 7. **Figure.** Shape and colours in `tools/sprites/<id>_look.py` (two palettes, one per team), poses for every move and state in `<id>_moves.py`, guard and reactions in `<id>_hurt.py`, then `tools/figures/export.py`: add the fighter to `WHO`, `PALETTES`, `LOOK`, `JUMPS` and `HURT`. Add the id to `ROBOTS` in `godot/tests/figure_test.gd`. Style rules: [docs/ART.md](../../../docs/ART.md).
-8. **Docs.** SPEC (table and routes), GDD (roster), STATUS, DECISIONS for what the owner decided.
+8. **Sound.** `godot/sounds/fighters/<id>.json`: what the body is made of and the size of every move that is not light, and the sound of each skill, whose cry it has (`voice`), and what of it meets the floor in a dodge or roll (`touches`); a cry is four recipes in `tools/sounds/bodies.py`, first and tenth hit for each of the two voices the player can choose (machine and throat, #120), heard only when hit and seldom (#119); a new kind of body is a recipe in `tools/sounds/blows.py` ([docs/SOUND.md](../../../docs/SOUND.md), skill `omf-sound`). `sound_test.gd` and `body_sound_test.gd` say what is missing.
+9. **Docs.** SPEC (table and routes), GDD (roster), STATUS, DECISIONS for what the owner decided.
 
 Vex went through all of this and is the example to copy. Last step for a new figure: ten of them at once with `godot/tests/speed.gd` (add the id to its lists), compared with the numbers in `docs/STATUS.md`.
 

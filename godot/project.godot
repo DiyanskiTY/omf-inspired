@@ -18,6 +18,12 @@ window/size/window_height_override=1080
 window/stretch/mode="viewport"
 window/stretch/aspect="keep"
 
+[importer_defaults]
+
+wav={
+"compress/mode": 0
+}
+
 [physics]
 
 common/physics_ticks_per_second=60

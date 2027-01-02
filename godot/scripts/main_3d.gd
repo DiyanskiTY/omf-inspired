@@ -10,6 +10,7 @@ const FigureFighter := preload("res://scripts/figure_fighter.gd")
 const GreyFighter := preload("res://scripts/grey_fighter.gd")
 const SurpriseCount := preload("res://scripts/surprise_count.gd")
 const ArenaBase := preload("res://scripts/arena_base.gd")
+const Loudness := preload("res://scripts/loudness.gd")
 const GreyArena := preload("res://scripts/grey_arena.gd")
 ## Who draws which arena; whatever is not in here yet is grey.
 const LOOKS := {"orbit": preload("res://scripts/orbit_arena.gd"), "foundry": preload("res://scripts/foundry_arena.gd")}
@@ -80,6 +81,7 @@ var _has_hazards := false
 
 @onready var camera: Camera3D = $Camera
 @onready var _effects: Node3D = $Effects
+@onready var _sounds: Node3D = $Sounds
 @onready var _panels: Node3D = $Panels
 @onready var _core: MeshInstance3D = $Core
 @onready var _fire: Node3D = $Fire
@@ -92,6 +94,7 @@ var _has_hazards := false
 
 func _ready() -> void:
 	get_window().title = "omf-inspired (3D test)"
+	Loudness.remember()
 	_hud.to_screen = camera.to_screen
 	for page: Control in [_move_list, _menu]:
 		page.visibility_changed.connect(func() -> void: _hud.visible = not (_move_list.visible or _menu.visible))
@@ -101,6 +104,7 @@ func _ready() -> void:
 		_go_to(where)
 		start_fight(per_side, picks, mode))
 	_menu.practice_chosen.connect(_start_practice)
+	_menu.music_tried.connect(_sounds.music.let_hear)
 	if not ClassDB.class_exists("SimHost"):
 		_stop("The Rust part is not built yet.\nClose Godot, run  cargo build  in the folder  godot/rust , then open the project again.")
 		return
@@ -162,7 +166,7 @@ func _start(line_up: PackedStringArray, teams: PackedInt32Array, chance: int, mo
 	_host.set_refill(false)
 	_host.set_combo_follow(LOCAL_SLOT, combo_follow)
 	_hud.dummy_mode = bot_mode
-	_hud.help = "" if in_match() else HELP
+	_show_help()
 	_draw_arena()
 	_has_hazards = not (_host.panels().is_empty() and _host.core().is_empty() and _host.fire().is_empty())
 	fighters = _host.fighters()
@@ -177,10 +181,15 @@ func _start(line_up: PackedStringArray, teams: PackedInt32Array, chance: int, mo
 		v.ground = _arena if _arena.has_levels() else null
 		if v is FigureFighter:
 			v.setup(f, color, 0 if f.team == fighters[LOCAL_SLOT].team else 1, f.slot == LOCAL_SLOT)
+			v.stepped.connect(_sounds.bodies.step.bind(f.slot))
 		else:
 			v.setup(f, color)
 		_views.append(v)
 	_begin()
+
+
+func _show_help() -> void:
+	_hud.help = "" if in_match() else HELP
 
 
 ## The arena stays as it is while it is the same one.
@@ -199,6 +208,7 @@ func _draw_arena() -> void:
 	_effects.floor_at = _arena.floor_at if _arena.has_levels() else Callable()
 	_aim_line.floor_at = _effects.floor_at
 	_zone.floor_at = _effects.floor_at
+	_sounds.enter(arena)
 
 
 ## Somebody can win, so it is not practice.
@@ -240,6 +250,7 @@ func _begin() -> void:
 		_views[i].on_tick(fighters[i])
 		_views[i].start_over(fighters[i])
 	_effects.clear()
+	_sounds.clear()
 	_on_wire.clear()
 	_show_floor()
 	_arena.calm_down()
@@ -251,6 +262,7 @@ func _begin() -> void:
 ## Camera and bars go to this fighter.
 func _show(slot: int) -> void:
 	watched = slot
+	_sounds.watched = slot
 	_out_for = 0
 	_hud.local_slot = slot
 	camera.yaw = fighters[slot].facing
@@ -319,6 +331,7 @@ func _physics_process(_delta: float) -> void:
 			_show_shock(event)
 		else:
 			_effects.add_note(event, _effects.BLOCK if fighters[event.slot].team == fighters[LOCAL_SLOT].team else _effects.ENEMY_WAVE)
+			_sounds.add_note(event, fighters)
 			if event.note == "Break out":
 				_throw_from(event)
 	_show_floor()
@@ -329,8 +342,11 @@ func _physics_process(_delta: float) -> void:
 		if _on_wire[slot].left <= 0:
 			_on_wire.erase(slot)
 	_effects.on_tick(fighters)
+	_sounds.on_tick(fighters, func(f: Dictionary) -> bool: return _views[f.slot] is FigureFighter and _views[f.slot].is_blunt(),
+		func(f: Dictionary) -> String: return _views[f.slot].clip if _views[f.slot] is FigureFighter else "", _host.projectiles())
 	surprises.tick(LOCAL_SLOT, fighters, hits, func(f: Dictionary) -> bool: return camera.from_front or camera.is_position_in_frustum(f.position + Vector3.UP))
 	_follow_match()
+	_sounds.stage.on_tick(fighters, _host.panels(), _host.core(), _host.fire(), _hud.zone, _match)
 
 
 ## What glows or hurts in it now.
@@ -349,6 +365,7 @@ func _show_hit(event: Dictionary) -> void:
 		var body: Dictionary = fighters[event.body]
 		var on: Vector3 = (body.velocity * Vector3(1, 0, 1)).normalized()
 		_effects.add_hit(event, on, true, body, fighters[event.defender])
+		_sounds.add_hit(event, true, body, fighters[event.defender])
 		_feel_hit(event, body, on)
 		return
 	var way: Vector3 = attacker.cut_way() if attacker is FigureFighter else Vector3.ZERO
@@ -359,6 +376,7 @@ func _show_hit(event: Dictionary) -> void:
 		way = (fighters[event.defender].position - fighters[event.attacker].position).normalized()
 		cut = way if blunt or apart > 0.0 else way.cross(Vector3.UP).normalized() # it flies flat and cuts from side to side
 	_effects.add_hit(event, cut, blunt, fighters[event.attacker], fighters[event.defender], apart)
+	_sounds.add_hit(event, blunt, fighters[event.attacker], fighters[event.defender])
 	_feel_hit(event, fighters[event.attacker], way)
 
 
@@ -366,6 +384,7 @@ func _show_hit(event: Dictionary) -> void:
 func _show_shock(event: Dictionary) -> void:
 	var to_wire: Vector3 = _arena.out[event.wall] if event.wall >= 0 else Vector3.ZERO
 	_effects.add_shock(event, to_wire)
+	_sounds.add_shock(event, fighters)
 	_views[event.slot].take_shock(event, fighters[event.slot], to_wire)
 	if event.wall >= 0:
 		_on_wire[event.slot] = {"wall": event.wall, "left": event.holds}
@@ -396,6 +415,7 @@ func _process(delta: float) -> void:
 	for i in _views.size():
 		_views[i].show_state(fighters[i], fraction, delta)
 	_move_camera(delta)
+	_sounds.listen(_views[watched].position, camera.global_basis)
 	_effects.show_projectiles(_host.projectiles(), fraction, fighters[LOCAL_SLOT].team)
 	_effects.show_pieces(delta, camera)
 	_aim_line.lay(_views[watched].position, camera.yaw if watched == LOCAL_SLOT else fighters[watched].facing)

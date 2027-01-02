@@ -271,3 +271,49 @@ _Avoid_: aim help (the old, smaller one), lock-on, magnetism (removed)
 **Arc**:
 How far a swing also hits to each side, in degrees.
 _Avoid_: cone
+
+### Sound
+
+**Swing**:
+What you hear of a strike before it lands, or when it misses.
+_Avoid_: whoosh, swoosh
+
+**Strike, body, punch**:
+The three layers of a blow you hear: what strikes, what is struck, how heavy it is.
+_Avoid_: impact, thump
+
+**Moment**:
+What you hear that is no blow: a perfect dodge, breaking out, a tech roll, a bounce.
+_Avoid_: event (that is what the rules report)
+
+**Cry**:
+The short sound a fighter makes when hit, at the first and every tenth hit of a combo. Never a word. There are two **voices** to choose from, machine and throat.
+_Avoid_: voice line, grunt, shout
+
+**Footfall**:
+A foot that comes down, and the sound of it.
+_Avoid_: footstep sound
+
+**Warning**:
+The short sign you hear once when something that glows is under you or a step away, before it hurts.
+_Avoid_: alarm, siren
+
+**Horn**:
+The signal of the tournament: "Fight" and the end of a match.
+_Avoid_: announcer, bell
+
+**Cheer**:
+What those who watch let out after every knockout and at the end of a round.
+_Avoid_: applause
+
+**Music**:
+The piece that goes round in the background of a stage.
+_Avoid_: theme, soundtrack, loop
+
+**Covered**:
+Played, but not noticed, because something else is louder at that moment and in that range of pitch.
+_Avoid_: masked, drowned
+
+**Take**:
+One of several recordings or files of the same sound.
+_Avoid_: variant, variation

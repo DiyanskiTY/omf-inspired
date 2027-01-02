@@ -1,0 +1,24 @@
+{
+	"body": "steel",
+	"voice": "striker",
+	"touches": {"floor_roll": [[1, "roll"]], "floor_roll_front": [[1, "roll"]]},
+	"sizes": {
+		"slash1": 0, "slash2": 0, "spinning_cut": 1, "heavy_finisher": 3,
+		"heavy_slash": 2, "rising_cut": 2, "sweep": 2, "breaker": 3,
+		"air1": 0, "air2": 0, "cross_slash": 2, "cross_slash_a": 2,
+		"rising_blade": 2, "rising_spin": 1, "razor_spin": 1, "razor_spin_air": 1,
+		"sonic_blade": 1, "sonic_blade_charged": 2, "sonic_blade_air": 1, "blade_storm": 1
+	},
+	"blows": {"rising_spin": 3, "razor_spin": 4, "razor_spin_air": 3, "blade_storm": 8},
+	"last": {"rising_spin": 2, "razor_spin": 2, "razor_spin_air": 2, "blade_storm": 3},
+	"skills": {
+		"rising_blade": {"starts": ["skill_rise", 1.0]},
+		"rising_spin": {"starts": ["skill_rise", 0.85]},
+		"razor_spin": {"starts": ["skill_whirl", 1.0]},
+		"razor_spin_air": {"starts": ["skill_whirl", 1.0]},
+		"sonic_blade": {"lets_go": ["skill_wave_small", 1.0]},
+		"sonic_blade_air": {"lets_go": ["skill_wave_small", 1.0]},
+		"sonic_blade_charged": {"lets_go": ["skill_wave_big", 1.0]},
+		"blade_storm": {"starts": ["skill_storm", 1.0]}
+	}
+}

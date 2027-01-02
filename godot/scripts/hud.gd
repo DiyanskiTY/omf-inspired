@@ -84,7 +84,8 @@ func start_over() -> void:
 
 func add_event(event: Dictionary) -> void:
 	if event.kind == "note":
-		_note(event.note, event.slot)
+		if event.note != "Perfect cancel": # that one you hear
+			_note(event.note, event.slot)
 	elif event.kind == "shock":
 		if event.wall >= 0: # the wire: that says it all
 			_notes = _notes.filter(func(n: Dictionary) -> bool: return n.slot != event.slot or n.text != "Wall bounce")

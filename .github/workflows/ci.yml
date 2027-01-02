@@ -76,5 +76,9 @@ jobs:
           run --fixed-fps 60 -s res://tests/heights_test.gd
           run --fixed-fps 60 -s res://tests/foundry_test.gd
           run --fixed-fps 60 -s res://tests/zone_test.gd
+          run --fixed-fps 60 -s res://tests/sound_test.gd
+          run --fixed-fps 60 -s res://tests/body_sound_test.gd
+          run --fixed-fps 60 -s res://tests/stage_sound_test.gd
+          run --fixed-fps 60 -s res://tests/music_test.gd
           run --fixed-fps 60 -s res://tests/figure_test.gd
           run -s res://tests/practice_test.gd

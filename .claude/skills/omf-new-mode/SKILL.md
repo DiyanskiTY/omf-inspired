@@ -23,6 +23,7 @@ Work in this order and stop for the owner where it says so. Each step can be pla
 8. **Play it plain.** `SimHost.start` is told the mode, `match_state()` hands over `mode` and score, anything else gets a call of its own like `zone()` ([docs/BRIDGE.md](../../../docs/BRIDGE.md)). In Godot: a line in `MODES` of `match_menu.gd`, `start_fight` in `main_3d.gd`, score, words and arrow in `hud.gd`. Whatever lies on the floor is built once, not each time it changes. **Let the owner play before anything is painted.**
 9. **Draw it.** [docs/ART.md](../../../docs/ART.md): dimmer than attacks, and a colour nothing else uses there (yellow and blue are panels and core, orange is heat in the Foundry). Whoever looks the other way needs an arrow to it. It follows the floor up and down like `floor_panels.gd`.
 10. **Check.** `match_test.gd` (menu by keys and mouse, one match won and one lost, score and words clear of the bars), a test of its own like `zone_test.gd` whose parts can run alone (`--only=`), pictures of a 5v5 at the goal, `speed.gd` with ten fighters. New tests go into `tools/check.ps1`, `ci.yml` and CLAUDE.md.
-11. **Docs.** SPEC (Match), DATA, BRIDGE, GDD (Modes), GLOSSARY, STATUS, and DECISIONS for what the owner decided.
+11. **Sound.** The horn for "Fight" and the end comes by itself. What else everybody has to know is one short sign in `stage_sounds.gd`, as rare as the two of the ring; points are silent ([docs/SOUND.md](../../../docs/SOUND.md), `omf-sound`).
+12. **Docs.** SPEC (Match), DATA, BRIDGE, GDD (Modes), GLOSSARY, STATUS, and DECISIONS for what the owner decided.
 
 Checking: `omf-verify`. Menu and score: `game-ui-ux`. Can you see at a glance what to do: `auditing-game-screen-readability`.

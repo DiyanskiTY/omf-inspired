@@ -1,0 +1,6 @@
+{
+	"light": {"layers": "small", "louder": -1.8, "pitch": 1.08},
+	"medium": {"layers": "small", "louder": 1.0, "pitch": 0.96},
+	"heavy": {"layers": "big", "louder": -0.5, "pitch": 1.05},
+	"crushing": {"layers": "big", "louder": 2.2, "pitch": 0.9}
+}

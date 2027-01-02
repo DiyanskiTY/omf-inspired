@@ -53,9 +53,9 @@ var events = host.take_events()      # sparks, sounds, notes
 
 **State:** free, guard, charging, attack, skill_charging, pursuit, dodge, floor_roll, block_stun, guard_broken, hit_stun, launched, knockdown, get_up, burst, knocked_out.
 
-**Hit event:** `kind` "hit", `attacker`, `defender`, `move`, `damage`, `position`, `blocked`, `heavy`, `counter`, `combo_end`, `guard_broken`, `knocked_out`, `inside` (the last blow of a move that works on the inside: it comes out of their back), `body` (slot of the thrown fighter whose body hit them, -1 = the attacker did). `damage` is what health and armor lost together.
+**Hit event:** `kind` "hit", `attacker`, `defender`, `move`, `damage`, `position`, `blocked`, `heavy`, `counter`, `armored` (super armour took it: no stun, they go on), `combo_end`, `guard_broken`, `knocked_out`, `inside` (the last blow of a move that works on the inside: it comes out of their back), `body` (slot of the thrown fighter whose body hit them, -1 = the attacker did). `damage` is what health and armor lost together.
 **Shock event:** `kind` "shock", `slot`, `damage`, `position`, `wall` (which one of `arena_walls()` had the wire, -1 = the floor: a panel, the core or the fire), `burns` (it was the fire), `holds` (ticks they hang in the wire or are stunned, 0 = not at all), `knocked_out`. The damage is already in `combo_damage`.
-**Note event:** `kind` "note", `slot`, `position`, `note`: Perfect dodge, Break out, Tech, Wall bounce, Floor bounce. Break out also has `reach`, how far it pushes in metres.
+**Note event:** `kind` "note", `slot`, `position`, `note`: Perfect dodge, Break out, Tech, Wall bounce, Floor bounce, Perfect cancel (for the sound only, the HUD shows no word). Break out also has `reach`, how far it pushes in metres.
 
 **Move in the move list:** `id`, `name`, `about` · `presses` (from the start of its string: light, heavy, power, skill1 to skill4), `skill`, `air`, `held`, `again` (the same key a second time: during overdrive, or while the glow from that key lasts), `glowing` (takes the place of the normal one while the fighter glows) · `damage` (all hits together, with the archetype, before combo scaling), `cooldown` (ticks).
 
@@ -67,5 +67,4 @@ var events = host.take_events()      # sparks, sounds, notes
 
 ## Limits today
 - Slot 0 is the only fighter steered from Godot; all others are bots.
-- A perfect cancel (PERFECT) is not passed on.
 - `set_dummy_mode`, `set_instant_cooldowns`, `set_combo_follow`, `set_bars_locked`, `set_panels`, `set_refill` and `reset` write into the rules directly. Fine on one computer, wrong for online play: they must become inputs or messages first.

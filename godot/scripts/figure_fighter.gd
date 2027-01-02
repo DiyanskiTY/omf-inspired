@@ -4,6 +4,9 @@ extends Node3D
 ## `figures/<robot>.glb` and `.json` come from tools/figures/export.py. Clips
 ## are timed in ticks of the rules, so a swing lands on the tick that hits.
 
+## A foot has come down on the floor (for its sound).
+signal stepped
+
 const FOLDER := "res://figures/"
 const FigureShader := preload("res://figures/figure.gdshader")
 const OutlineShader := preload("res://figures/outline.gdshader")
@@ -184,6 +187,7 @@ func setup(f: Dictionary, team_color: Color, look := 0, mine := false) -> void:
 	add_child(_figure)
 	_skeleton = _figure.find_children("*", "Skeleton3D", true, false)[0]
 	_feet.setup(_skeleton)
+	_feet.came_down.connect(stepped.emit)
 	_player = _figure.find_children("*", "AnimationPlayer", true, false)[0]
 	_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	var palette: String = _info.palettes.keys()[look]

@@ -338,7 +338,9 @@ func _out_and_back() -> void:
 		await process_frame
 		slid = maxf(slid, flat(main._views[0].position).distance_to(flat(me().position)))
 	check("somewhere else, standing, without sliding there (%.1f m away, %.2f m off)" % [lay.distance_to(me().position), slid], lay.distance_to(me().position) > 3.0 and slid < 0.1 and at_once)
-	check("camera and bars are yours, and you look at the ring", main.watched == 0 and hud.local_slot == 0 and main.camera._follow.distance_to(me().position) < 0.5 and absf(angle_difference(main.camera.yaw, _way(me(), zone()))) < 0.05)
+	# In the last seconds before it moves you come back looking at the next place.
+	var goal := {"at": zone().get("next_at", zone().at)}
+	check("camera and bars are yours, and you look at the ring, or at the next place once it is known", main.watched == 0 and hud.local_slot == 0 and main.camera._follow.distance_to(me().position) < 0.5 and absf(angle_difference(main.camera.yaw, _way(me(), goal))) < 0.05)
 	check("nothing says you are out any more", hud.out_line.is_empty())
 	var safe := func() -> bool: return hud._notes.any(func(n: Dictionary) -> bool: return n.slot == 0 and n.text == "Safe")
 	check("SAFE stands there, and your bars are full", safe.call() and me().safe > 0 and me().health == 1.0 and me().armor == 1.0)

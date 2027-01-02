@@ -3580,6 +3580,49 @@ fn vex_full_hold_is_a_long_palm_that_breaks_guard() {
     assert!(vex_holds_heavy(2, 4.4).is_empty(), "the elbow is short");
 }
 
+/// Whether this strike alone, straight out of the stance, hits somebody who
+/// stands this far ahead.
+fn strike_lands(r: &RobotDef, id: &str, distance: f32) -> bool {
+    let mut m = r.moves[r.move_index(id).unwrap()].clone();
+    (m.input, m.after, m.air) = (AttackInput::Light, None, false);
+    let only = RobotDef {
+        moves: vec![m],
+        ..r.clone()
+    };
+    let mut app = app();
+    let a = spawn_robot(&mut app, 0, 0, Vec3::ZERO, 0.0, Arc::new(only));
+    let d = spawn(&mut app, 1, 1, Vec3::new(0.0, 0.0, distance), PI);
+    input(&mut app, d, Vec2::ZERO, PI, Buttons::NONE);
+    tap(&mut app, a, 0.0, Buttons::LIGHT);
+    run(&mut app, 45);
+    !drain_hits(&mut app).is_empty()
+}
+
+#[test]
+fn vex_strikes_reach_far_enough_for_team_fights() {
+    // Each of them 0.2 m further than before (#110): none got this far.
+    for (id, distance) in [
+        ("v_jab", 2.45),
+        ("v_elbow", 2.55),
+        ("v_kick", 3.0),
+        ("v_heavy", 3.2),
+        ("v_heavy2", 3.7),
+        ("v_reach", 4.9),
+        ("v_body", 2.7),
+        ("v_knee", 2.7),
+        ("v_heel", 3.95),
+        ("v_air1", 2.45),
+        ("v_air2", 2.45),
+        ("v_axe", 2.9),
+        ("v_axe_a", 2.9),
+    ] {
+        assert!(strike_lands(&vex(), id, distance), "{id} at {distance} m");
+    }
+    // Her L stays the shorter one: that is Striker's side of it.
+    assert!(!strike_lands(&vex(), "v_jab", 2.7));
+    assert!(strike_lands(&robot(), "slash1", 2.7));
+}
+
 #[test]
 fn vex_overdrive_speeds_recovery_cheapens_dodges_and_unlocks_the_finisher() {
     let r = vex();

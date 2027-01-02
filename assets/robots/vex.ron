@@ -5,6 +5,8 @@
 // Every number is PROVISIONAL: TODO(tune).
 // hitbox arc: how far a strike also hits to each side, in degrees, about as
 // wide as it is drawn; it never reaches further ahead for it.
+// L and R strikes hit 0.2 m further out than they did at first, 0.1 m to each
+// side, for fights with several enemies (#110). Skills are as they were.
 //
 // String tree (L = LMB, R = RMB):
 //   L L L            jab, elbow, front kick (pushes away, no launch)
@@ -73,7 +75,7 @@ RobotDef(
             startup: 5, active: 3, recovery: 14, chain_from: 15,
             damage: 95, reaction: Stun, hitstun: 24, blockstun: 12,
             knockback: (forward: 1.2, up: 0.0), lunge: 2.0,
-            hitbox: (forward: 1.0, up: 1.4, radius: 0.45, arc: 15),
+            hitbox: (forward: 1.1, up: 1.4, radius: 0.55, arc: 15),
             skill_cancel: OnHit,
             limb: LeftArm, swing: Thrust, iaido: true,
         ),
@@ -86,7 +88,7 @@ RobotDef(
             // before the last strike. TODO(tune)
             second_stun: Some(1.0),
             knockback: (forward: 1.2, up: 0.0), lunge: 2.0,
-            hitbox: (forward: 1.0, up: 1.4, radius: 0.5, arc: 25),
+            hitbox: (forward: 1.1, up: 1.4, radius: 0.6, arc: 25),
             skill_cancel: OnHit,
             limb: RightArm, swing: Sweep, iaido: true,
         ),
@@ -96,7 +98,7 @@ RobotDef(
             startup: 9, active: 4, recovery: 20, chain_from: 16,
             damage: 150, reaction: Stun, hitstun: 30, blockstun: 14,
             knockback: (forward: 3.5, up: 0.0), lunge: 2.0,
-            hitbox: (forward: 1.3, up: 1.1, radius: 0.55, arc: 15),
+            hitbox: (forward: 1.4, up: 1.1, radius: 0.65, arc: 15),
             skill_cancel: Never,
             limb: RightLeg, swing: Thrust,
         ),
@@ -108,7 +110,7 @@ RobotDef(
             startup: 12, active: 4, recovery: 20, chain_from: 20,
             damage: 180, reaction: Stun, hitstun: 28, blockstun: 18,
             knockback: (forward: 2.0, up: 0.0), lunge: 3.0, armor: true,
-            hitbox: (forward: 1.1, up: 1.4, radius: 0.55, arc: 25),
+            hitbox: (forward: 1.2, up: 1.4, radius: 0.65, arc: 25),
             skill_cancel: Never,
             limb: RightArm, swing: Sweep,
         ),
@@ -119,7 +121,7 @@ RobotDef(
             startup: 16, active: 4, recovery: 28,
             damage: 220, reaction: Stun, hitstun: 30, blockstun: 26,
             knockback: (forward: 4.0, up: 0.0), lunge: 3.5,
-            hitbox: (forward: 1.2, up: 1.3, radius: 0.6, arc: 15),
+            hitbox: (forward: 1.3, up: 1.3, radius: 0.7, arc: 15),
             skill_cancel: Never,
             limb: RightArm, swing: Thrust,
         ),
@@ -132,7 +134,7 @@ RobotDef(
             damage: 280, reaction: Knockdown,
             knockback: (forward: 8.0, up: 3.5), lunge: 8.0, active_lunge: Some(3.0),
             guard_break: true,
-            hitbox: (forward: 1.5, up: 1.3, radius: 0.6, arc: 15),
+            hitbox: (forward: 1.6, up: 1.3, radius: 0.7, arc: 15),
             skill_cancel: Never,
             limb: RightArm, swing: Thrust,
         ),
@@ -143,7 +145,7 @@ RobotDef(
             startup: 8, active: 3, recovery: 18,
             damage: 150, reaction: Stun, hitstun: 36, blockstun: 14,
             knockback: (forward: 1.0, up: 0.0), lunge: 2.5,
-            hitbox: (forward: 1.0, up: 1.1, radius: 0.5, arc: 15),
+            hitbox: (forward: 1.1, up: 1.1, radius: 0.6, arc: 15),
             skill_cancel: OnHit,
             limb: RightArm, swing: Thrust,
         ),
@@ -154,7 +156,7 @@ RobotDef(
             startup: 9, active: 4, recovery: 16,
             damage: 170, reaction: Launch, blockstun: 14,
             knockback: (forward: 0.8, up: 8.5), lunge: 2.5,
-            hitbox: (forward: 0.9, up: 1.1, radius: 0.55, arc: 15),
+            hitbox: (forward: 1.0, up: 1.1, radius: 0.65, arc: 15),
             skill_cancel: OnHit,
             limb: RightLeg, swing: Rising,
         ),
@@ -165,7 +167,7 @@ RobotDef(
             startup: 10, active: 5, recovery: 24,
             damage: 200, reaction: Knockdown, blockstun: 16,
             knockback: (forward: 7.0, up: 3.0), lunge: 5.0,
-            hitbox: (forward: 1.3, up: 1.3, radius: 0.65, arc: 35),
+            hitbox: (forward: 1.4, up: 1.3, radius: 0.75, arc: 35),
             skill_cancel: Never,
             limb: RightLeg, swing: Spiral,
         ),
@@ -176,7 +178,7 @@ RobotDef(
             startup: 6, active: 4, recovery: 14, chain_from: 18,
             damage: 95, reaction: Stun, hitstun: 24, blockstun: 10,
             knockback: (forward: 1.0, up: 0.0), lunge: 1.0,
-            hitbox: (forward: 1.0, up: 1.1, radius: 0.55, arc: 25),
+            hitbox: (forward: 1.1, up: 1.1, radius: 0.65, arc: 25),
             limb: LeftArm, swing: Thrust,
         ),
         MoveDef(
@@ -185,7 +187,7 @@ RobotDef(
             startup: 6, active: 4, recovery: 14,
             damage: 105, reaction: Stun, hitstun: 24, blockstun: 10,
             knockback: (forward: 1.0, up: 0.0), lunge: 1.0,
-            hitbox: (forward: 1.0, up: 1.1, radius: 0.55, arc: 25),
+            hitbox: (forward: 1.1, up: 1.1, radius: 0.65, arc: 25),
             limb: RightArm, swing: Sweep,
         ),
         MoveDef(
@@ -194,7 +196,7 @@ RobotDef(
             startup: 9, active: 4, recovery: 18,
             damage: 160, reaction: Knockdown, blockstun: 14,
             knockback: (forward: 1.2, up: -3.0), lunge: 2.0,
-            hitbox: (forward: 1.1, up: 0.9, radius: 0.65, arc: 35),
+            hitbox: (forward: 1.2, up: 0.9, radius: 0.75, arc: 35),
             limb: RightLeg, swing: Slam,
         ),
         MoveDef(
@@ -203,7 +205,7 @@ RobotDef(
             startup: 9, active: 4, recovery: 18,
             damage: 160, reaction: Knockdown, blockstun: 14,
             knockback: (forward: 1.2, up: -3.0), lunge: 2.0,
-            hitbox: (forward: 1.1, up: 0.9, radius: 0.65, arc: 35),
+            hitbox: (forward: 1.2, up: 0.9, radius: 0.75, arc: 35),
             limb: RightLeg, swing: Slam,
         ),
         // ---- Skills ----

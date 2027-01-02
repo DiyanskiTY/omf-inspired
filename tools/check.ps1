@@ -31,6 +31,7 @@ rules|2|rules tests|1800|$root|cargo test --workspace
 godot|1|bridge format|60|$bridge|cargo fmt -- --check
 godot|1|bridge lint|1800|$bridge|cargo clippy --all-targets -- -D warnings
 godot|2|bridge build|1800|$bridge|cargo build
+godot|3|sound files|60|$root|py -3.13 tools\sounds\check.py <nul
 godot|3|godot import|300|$root|$($run -replace '"', '""') --import
 godot|4|godot 3D test|120|$root|$($run -replace '"', '""') --fixed-fps 60 -s res://tests/camera_test.gd
 godot|4|godot match test|120|$root|$($run -replace '"', '""') --fixed-fps 60 -s res://tests/match_test.gd
@@ -38,6 +39,10 @@ godot|4|godot hazard test|120|$root|$($run -replace '"', '""') --fixed-fps 60 -s
 godot|4|godot heights test|120|$root|$($run -replace '"', '""') --fixed-fps 60 -s res://tests/heights_test.gd
 godot|4|godot foundry test|120|$root|$($run -replace '"', '""') --fixed-fps 60 -s res://tests/foundry_test.gd
 godot|4|godot zone test|180|$root|$($run -replace '"', '""') --fixed-fps 60 -s res://tests/zone_test.gd
+godot|4|godot sound test|180|$root|$($run -replace '"', '""') --fixed-fps 60 -s res://tests/sound_test.gd
+godot|4|godot body sound test|180|$root|$($run -replace '"', '""') --fixed-fps 60 -s res://tests/body_sound_test.gd
+godot|4|godot stage sound test|180|$root|$($run -replace '"', '""') --fixed-fps 60 -s res://tests/stage_sound_test.gd
+godot|4|godot music test|180|$root|$($run -replace '"', '""') --fixed-fps 60 -s res://tests/music_test.gd
 godot|4|godot figure test|120|$root|$($run -replace '"', '""') --fixed-fps 60 -s res://tests/figure_test.gd
 godot|4|godot 2D test|120|$root|$($run -replace '"', '""') -s res://tests/practice_test.gd
 "@

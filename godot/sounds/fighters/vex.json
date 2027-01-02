@@ -1,0 +1,30 @@
+{
+	"body": "shell",
+	"voice": "vex",
+	"touches": {
+		"dodge": [[4, "step"], [8, "roll"]], "dodge_back": [[5, "stomp"]],
+		"floor_roll": [[1, "roll"], [6, "step"]], "floor_roll_front": [[8, "step"], [12, "roll"]]
+	},
+	"sizes": {
+		"v_jab": 0, "v_elbow": 1, "v_kick": 1, "v_heel": 3,
+		"v_heavy": 2, "v_heavy2": 2, "v_body": 2, "v_knee": 2, "v_reach": 3,
+		"v_air1": 0, "v_air2": 0, "v_axe": 2, "v_axe_a": 2,
+		"v_phase": 0, "v_stab": 2, "v_palm": 1, "v_inner": 1,
+		"v_blade": 2, "v_cross": 1, "v_blade_air": 2,
+		"v_overdrive": 2, "v_jam": 2, "v_od_finisher": 3
+	},
+	"blows": {"v_phase": 0, "v_inner": 2, "v_cross": 2, "v_jam": 2},
+	"last": {"v_inner": 2, "v_cross": 2, "v_jam": 3},
+	"skills": {
+		"v_phase": {"starts": ["skill_slip", 1.0]},
+		"v_stab": {"starts": ["skill_slide", 0.85]},
+		"v_blade": {"starts": ["skill_slide", 1.0]},
+		"v_blade_air": {"starts": ["skill_slide", 1.0]},
+		"v_cross": {"starts": ["skill_slide", 1.0], "last": ["hit_joint", 1.0]},
+		"v_palm": {"lets_go": ["skill_pulse", 1.0]},
+		"v_inner": {"lets_go": ["skill_pulse", 1.0], "last": ["hit_inside", 1.0]},
+		"v_overdrive": {"starts": ["skill_overdrive", 1.0], "lets_go": ["skill_pulse", 0.75]},
+		"v_jam": {"starts": ["skill_overdrive", 1.0], "lets_go": ["skill_pulse", 0.9], "last": ["hit_joint", 0.85]},
+		"v_od_finisher": {"starts": ["skill_slip", 0.75], "lets_go": ["skill_pulse", 0.65]}
+	}
+}

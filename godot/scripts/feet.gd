@@ -39,6 +39,13 @@ const REACHES := 0.4
 const CLIMBS := 30.0
 ## After a longer break than this between two pictures the feet are simply where they are drawn, seconds.
 const BREAK := 0.2
+## A foot that was up this far and is down to this again has come down, metres.
+const LIFTED := 0.02
+const DOWN := 0.012
+
+
+## A foot has come down (for its sound).
+signal came_down
 
 
 class Foot:
@@ -60,6 +67,8 @@ class Foot:
 	var stood: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO] # where they were, last time
 	var went := Vector3.ZERO # how far the drawing would carry it off its spot now
 	var turned := 0.0
+	var drawn_up := 0.0 # metres above the floor as drawn
+	var was_up := 0.0 # and the highest since it last came down
 
 
 ## Says how high the floor is drawn (arena_base.gd); none = flat, at 0.
@@ -126,6 +135,7 @@ func hold(delta: float, stands: bool, on_feet := true) -> void:
 	var held := false
 	for foot in _feet:
 		goals.append(world * _skeleton.get_bone_global_pose(foot.bones[2]).origin + foot.off + Vector3.UP * (foot.high + foot.step))
+		_come_down(foot)
 		held = held or foot.off.length() > 0.0005 or absf(foot.twist) > 0.002 or foot.high > 0.0005 or absf(foot.step) > 0.0005
 	if not held:
 		return
@@ -201,7 +211,19 @@ func _look(foot: Foot, world: Transform3D, delta: float, stands: bool) -> void:
 		foot.off = Vector3.ZERO
 		foot.twist = 0.0
 		foot.swing = -1.0
-	foot.lands = stands and minf(toe.y, heel.y) - world.origin.y < IN_THE_AIR
+	foot.drawn_up = minf(toe.y, heel.y) - world.origin.y
+	foot.lands = stands and foot.drawn_up < IN_THE_AIR
+	if not _known:
+		foot.was_up = 0.0
+
+
+func _come_down(foot: Foot) -> void:
+	var up := foot.drawn_up + foot.high
+	if up > LIFTED:
+		foot.was_up = maxf(foot.was_up, up)
+	elif up < DOWN and foot.was_up > 0.0:
+		came_down.emit()
+		foot.was_up = 0.0
 
 
 ## The step of the stairs that this foot is over, the upper one if it is over two. A foot that stands does not move

@@ -7,18 +7,26 @@ extends SceneTree
 
 const LIGHT := 1
 const ArenaBase := preload("res://scripts/arena_base.gd")
+const Loudness := preload("res://scripts/loudness.gd")
 
 var main: Node
 var menu: Control
 var hud: Control
 var shots := ""
 var failures := 0
+## Not the one of whoever plays on this PC, and another one for each run, or two at once would disturb each other.
+var settings_file := "user://settings_of_match_test_%d.cfg" % OS.get_process_id()
 
 
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shots="):
 			shots = a.trim_prefix("--shots=")
+	var saved := ConfigFile.new()
+	saved.set_value("sound", "fight", 0.5)
+	saved.set_value("sound", "voice", "throat")
+	saved.save(settings_file)
+	Loudness.file = settings_file
 	main = load("res://main_3d.tscn").instantiate()
 	menu = main.get_node("Hud/MatchMenu")
 	hud = main.get_node("Hud/Panel")
@@ -124,6 +132,7 @@ func fits() -> bool:
 func _run() -> void:
 	seed(11) # bots leave things to chance: the same match every time
 	await wait(5)
+	await _sound_page()
 	await _menu_checks()
 	await _start_checks()
 	await _stage_checks()
@@ -134,6 +143,94 @@ func _run() -> void:
 	await _practice_again()
 	print("%d failures" % failures)
 	quit(1 if failures else 0)
+
+
+func loud(bus: StringName) -> float:
+	return AudioServer.get_bus_volume_linear(AudioServer.get_bus_index(bus))
+
+
+## The page "Sound": keys and mouse move the sliders, each move is heard, and the next start of the game remembers it.
+func _sound_page() -> void:
+	check("the game starts as loud as it was left, and with the same voice", is_equal_approx(loud(&"Fight"), 0.25) and is_equal_approx(loud(&"Master"), 1.0) and Loudness.voice == "throat")
+	Loudness.choose("fight", 1.0)
+	await click(button("Sound").get_global_rect().get_center())
+	var sliders := menu.find_children("*", "HSlider", true, false)
+	check("the menu has a page Sound with a slider for everything, the fight, the crowd and the music, which alone is not all the way up",
+		says("Everything") and says("Fight") and says("Crowd") and says("Music") and sliders.map(func(s: HSlider) -> float: return s.value) == [100.0, 100.0, 100.0, 70.0] and fits())
+	check("and it says whose music it is, as the licence asks", says("Music in Orbit: Demonic Overture by Tom Feldmann (tomfeldmann.itch.io), CC BY 4.0, cut to go round.") and says("Music in Foundry: GIGA METAL by Loyalty Freak Music, cut to go round."))
+	check("the first one is chosen", root.gui_get_focus_owner() == sliders[0])
+	await shot("0_sound")
+	for i in 4:
+		await key(KEY_LEFT)
+	check("four times left: 80 %%, and quieter at once (%.2f)" % loud(&"Master"), sliders[0].value == 80.0 and says("80%") and is_equal_approx(loud(&"Master"), 0.64))
+	await key(KEY_DOWN)
+	check("down goes to the next one", root.gui_get_focus_owner() == sliders[1])
+	var players := menu.find_children("*", "AudioStreamPlayer", true, false)
+	var tries := players.filter(func(p: AudioStreamPlayer) -> bool: return p.bus == &"Fight")
+	var cries := players.filter(func(p: AudioStreamPlayer) -> bool: return p.bus == &"Bodies")
+	var cheers := players.filter(func(p: AudioStreamPlayer) -> bool: return p.bus == &"Crowd")
+	for player: AudioStreamPlayer in tries:
+		player.stop()
+	await key(KEY_LEFT)
+	check("you hear a blow, as loud as it is now", tries.size() == 3 and tries.all(func(p: AudioStreamPlayer) -> bool: return p.playing and p.bus == &"Fight") and is_equal_approx(loud(&"Fight"), 0.9025))
+	var bar: Rect2 = sliders[1].get_global_rect()
+	await click(bar.position + bar.size * Vector2(0.3, 0.5))
+	check("a click on the bar goes there (%d %%)" % sliders[1].value, sliders[1].value >= 20.0 and sliders[1].value <= 40.0 and is_equal_approx(loud(&"Fight"), pow(sliders[1].value / 100.0, 2.0)))
+	var chosen: float = sliders[1].value / 100.0
+	check("moving a slider no fighter cries out", cries.size() == 2 and not cries.any(func(p: AudioStreamPlayer) -> bool: return p.playing))
+	await key(KEY_DOWN)
+	for player: AudioStreamPlayer in tries:
+		player.stop()
+	await key(KEY_LEFT)
+	check("the third is for the crowd, and you hear it cheer instead of a blow", root.gui_get_focus_owner() == sliders[2] and is_equal_approx(loud(&"Crowd"), 0.9025) and is_equal_approx(loud(&"Fight"), chosen * chosen)
+		and cheers.size() == 1 and cheers[0].playing and not tries.any(func(p: AudioStreamPlayer) -> bool: return p.playing))
+	await key(KEY_DOWN)
+	cheers[0].stop()
+	await key(KEY_RIGHT)
+	check("the fourth is for the music, which plays already, so you hear nothing else with it", root.gui_get_focus_owner() == sliders[3] and is_equal_approx(loud(&"Music"), 0.5625) and not cheers[0].playing
+		and not tries.any(func(p: AudioStreamPlayer) -> bool: return p.playing) and main.get_node("Sounds").music.get_children().map(func(p: AudioStreamPlayer) -> bool: return p.playing) == [true])
+	await key(KEY_DOWN)
+	check("below the sliders is the voice, the one from last time", root.gui_get_focus_owner() == button("Voice: Throat"))
+	await key(KEY_ENTER)
+	check("Enter goes on to the other one, and you hear Striker with it", button("Voice: Machine") != null and Loudness.voice == "machine" and cries[0].playing
+		and not cries[1].playing and cries[0].stream.resource_path.ends_with("machine_striker_agony_1.wav"))
+	var saved := ConfigFile.new()
+	saved.load(settings_file)
+	check("it is saved at once (%s)" % saved.get_value("sound", "voice", ""), saved.get_value("sound", "voice", "") == "machine")
+	cries[0].finished.emit() # by the clock that would take its time
+	check("and Vex after him", cries[1].playing and cries[1].stream.resource_path.ends_with("machine_vex_agony_1.wav"))
+	await shot("0_voice")
+	await click(button("Voice: Machine").get_global_rect().get_center())
+	check("a click goes back to the throat, and it fits on the screen", button("Voice: Throat") != null and Loudness.voice == "throat" and cries[0].stream.resource_path.ends_with("throat_striker_agony_1.wav") and fits())
+	await key(KEY_ESCAPE)
+	check("Esc goes back to the menu, not to the game", menu.visible and paused and button("Fight") != null and root.gui_get_focus_owner() == button("Fight"))
+	for what: String in Loudness.SLIDERS:
+		Loudness._set_bus(what, 1.0)
+	Loudness.voice = "machine"
+	Loudness.remember() # as the next start does
+	check("the next start remembers all of it (%.2f, %.2f, %.2f, %s)" % [Loudness.share("everything"), Loudness.share("fight"), Loudness.share("crowd"), Loudness.voice], Loudness.voice == "throat" and is_equal_approx(Loudness.share("crowd"), 0.95) and is_equal_approx(Loudness.share("music"), 0.75) and is_equal_approx(Loudness.share("everything"), 0.8) and is_equal_approx(Loudness.share("fight"), chosen) and is_equal_approx(loud(&"Master"), 0.64))
+	await key(KEY_UP)
+	await click(button("Sound").get_global_rect().get_center())
+	check("and the page shows it", says("80%") and says("%d%%" % roundi(chosen * 100.0)) and button("Voice: Throat") != null)
+	for i in 20:
+		await key(KEY_LEFT)
+	check("all the way down is silence", says("0%") and AudioServer.is_bus_mute(0))
+	await click(button("Back").get_global_rect().get_center())
+	check("Back does the same as Esc", menu.visible and button("Fight") != null)
+	var config := ConfigFile.new()
+	config.set_value("sound", "everything", "loud")
+	config.set_value("sound", "fight", 7.0)
+	config.set_value("sound", "voice", ["opera"])
+	config.set_value("sound", "music", [])
+	config.set_value("other", "stays", 3)
+	config.save(settings_file)
+	Loudness.remember()
+	check("a file that makes no sense is as the game comes, with the first voice", Loudness.voice == "machine" and is_equal_approx(loud(&"Music"), 0.49) and is_equal_approx(loud(&"Master"), 1.0) and not AudioServer.is_bus_mute(0) and is_equal_approx(loud(&"Fight"), 1.0))
+	Loudness.choose("fight", 1.0)
+	config.load(settings_file)
+	check("and what else stands in it stays", config.get_value("other", "stays", 0) == 3 and config.get_value("sound", "fight", 0.0) == 1.0)
+	DirAccess.remove_absolute(settings_file)
+	button("Fight").grab_focus()
 
 
 func _menu_checks() -> void:
@@ -175,7 +272,7 @@ func _menu_checks() -> void:
 	for per_side in range(1, 6):
 		await click(button("%dv%d" % [per_side, per_side]).get_global_rect().get_center())
 		await wait(2)
-		check("%dv%d fits on the screen (%s)" % [per_side, per_side, menu.get_combined_minimum_size()], fits() and buttons().size() == 10 + per_side * 2)
+		check("%dv%d fits on the screen (%s)" % [per_side, per_side, menu.get_combined_minimum_size()], fits() and buttons().size() == 11 + per_side * 2)
 	await shot("2_menu_5v5")
 	check("your choice is still there", button("You: Vex") != null)
 	await click(button("3v3").get_global_rect().get_center())

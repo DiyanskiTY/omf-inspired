@@ -12,7 +12,7 @@ A skill is a text file that Claude reads when a task fits. They sit in `.claude/
 | `omf-new-fighter` | a new fighter, or Vex into 3D |
 | `omf-new-arena` | a new arena, or another shape, size, hazard or look for one (finished with the Foundry, #106) |
 | `omf-new-mode` | a new game mode, or another way to win (not used yet) |
-| `omf-sound` | sounds and music: where they start, how they are tested, when the owner listens (not used yet) |
+| `omf-sound` | sounds and music: where they start, how they are tested, when the owner listens |
 
 ## From others (30)
 | when you work on | skill | from |
@@ -51,7 +51,7 @@ The next steps in [ROADMAP.md](ROADMAP.md) use them like this: arenas = `omf-new
 | keys, gates, room graphs and a tension curve (`level-design`) | skip: an arena is one place for one fight. Useful are measuring the jump, building in grey first and landmarks |
 | CSG boxes with collision for the grey version (`level-design`) | walls and floor are rules (`crates/sim/src/ground.rs`); Godot only draws them |
 | score, survival time and a ratio between clever and dull play (`evaluating-gameplay-balance`) | made for small score games. Useful are bots with human limits, bots that ignore the goal, and pairs of runs with the same seed. What runs the fights is there already: `crates/sim/tests` |
-| a `SOUND_DESIGN.md` in the game folder (`creating-godot-procedural-audio`), the skills `audio-buses` and `asset-runtime` (`audio-feel`) | `docs/SOUND.md` once there is sound; buses are in `godot-audio` and `audio-design` |
+| a `SOUND_DESIGN.md` in the game folder (`creating-godot-procedural-audio`), the skills `audio-buses` and `asset-runtime` (`audio-feel`) | `docs/SOUND.md`; buses are in `godot-audio` and `audio-design` |
 | C#, Unity, Unreal, 2D parts | skip |
 
 ## Safety

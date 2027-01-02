@@ -43,6 +43,9 @@ godot --headless --path godot -s res://tests/figure_test.gd
 
 Then look at it, as in the `omf-verify` skill: once hitting, once with `--far`, once with `--front`. The five rules for every move are at the top of `docs/MOVES.md`.
 
+## Sound
+A new strike is light, or heavy if the rules call it that. If it should weigh more or less, add it to `godot/sounds/fighters/<robot>.json` (0 light, 1 medium, 2 heavy, 3 crushing). A skill also needs a line in `skills` there: which sound, as it starts, as it lets go or with its last blow; the ones that exist are in `tools/sounds/moments.py`. `sound_test.gd` plays every move and has a list of the skills too.
+
 ## Finish
 - `docs/SPEC.md` table (numbers), `docs/MOVES.md` (what you see), `docs/STATUS.md`; a `docs/DECISIONS.md` entry when the owner decided something.
 - `name` and `about` in its `MoveDef`: the move list on P shows them, and a test wants both.

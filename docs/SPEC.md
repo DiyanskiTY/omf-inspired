@@ -67,7 +67,7 @@ Rushdown archetype. SP 100 (regen 25/s after 0.8 s); a perfect dodge refunds 10.
 | L L L | v_kick | 9/4/20 (chain from 16) | 150 | stun 30, push 3.5; no skill cancel |
 | R | v_heavy | 12/4/20 (chain from 20) | 180 | turning elbow, super armour |
 | R R | v_heavy2 | 16/4/28 | 220 | double palm, blockstun 26 (guard pressure) |
-| hold R (30 ticks) | v_reach | 14/4/26 | 280 | long palm lunge (hits from 4.4 m away): guard break, knockdown; no armour. Let go early = v_heavy |
+| hold R (30 ticks) | v_reach | 14/4/26 | 280 | long palm lunge (hits from 4.9 m away): guard break, knockdown; no armour. Let go early = v_heavy |
 | L R | v_body | 8/3/18 | 150 | body blow, stun 36; skill cancel on hit |
 | L L R | v_knee | 9/4/16 | 170 | rising knee, floaty launch; skill cancel on hit |
 | L L L R | v_heel | 10/5/24 | 200 | spinning heel kick, knockdown away |
@@ -83,6 +83,8 @@ Rushdown archetype. SP 100 (regen 25/s after 0.8 s); a perfect dodge refunds 10.
 | F | v_overdrive | 10/6/22 | 200 | armoured strike + 8 s Overdrive (recovery x1.5 speed, dodge x1.3 speed at half cost); 45 s |
 | F while she glows | v_jam | 10/14/20, 2 hits | 80+120 | Dead Arms: left fist into one shoulder, right fist into the other, armoured; the second jams their arms: no skills for 3 s; Overdrive lasts 10 s; same cooldown |
 | F in Overdrive | v_od_finisher | 8/5/26 | 320 | knockdown, throws them about 7 m, and their body knocks down each of their team it hits (120); ends Overdrive |
+
+Reach of her strikes (#110), the step forward included: L 2.5 m, L L 2.6, L L L 3.1, L L L R 4.0, L R 2.75, L L R 2.8, R 3.25, R R 3.75; in the air L 2.5, R 3.0. Striker's L reaches 2.8 and his R 3.15. He is the one for groups, she is the one for a single enemy. TODO(tune)
 
 Routes (tested): A. L L L · B. L L R, R(skill) · C. perfect dodge, L, E, R · D. L L, Q + direction, R · E. L L R, R(skill), F · F. L R, Q, Q, L L R, R(skill) · L R, Q, Q, L L L R (#87) · G. L R, Q, E, L L L R (#88) · R(skill), E, L · L R, Q, Q, L L R, R(skill), E · H. L R, Q, R(skill), L L R (#90) · I. L R, Q, F, L L L R (#91) · L R, Q, R(skill), L L L R · E, L L R, R(skill), L L L R.
 

@@ -5,7 +5,7 @@
 |---|---|---|
 | Rust | 1.97.0, installed by `rust-toolchain.toml` | rules and bridge |
 | Godot | 4.8 stable, standard version (not .NET) | the game |
-| Python | 3.13 with `numpy` and `pillow` | only for drawing figures |
+| Python | 3.13 with `numpy`, `pillow` and `soundfile` | drawing figures, making sounds (`soundfile` reads the recordings) |
 
 Godot is looked for in `D:\Downloads\Godot_v4.8-stable_win64.exe\`. Somewhere else: set the environment variable `GODOT` to its `.exe`. In the commands below, `godot` means `Godot_v4.8-stable_win64_console.exe` from that folder, which waits and prints what happens.
 
@@ -16,7 +16,7 @@ Double-click `godot/play_3d.bat`. It builds the Rust part, prepares the models a
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\check.ps1
 ```
-Runs format, lint, all rule tests, the bridge build and the six Godot tests side by side, about two minutes when little changed. `-Only rules` or `-Only godot` for half. The output of each is in `target/check/`. Close the game first.
+Runs format, lint, all rule tests, the bridge build, the sound files and the Godot tests side by side, about two minutes when little changed. `-Only rules` or `-Only godot` for half. The output of each is in `target/check/`. Close the game first.
 
 GitHub runs the same checks on every push (`.github/workflows/ci.yml`), without the old Bevy client.
 
@@ -39,6 +39,7 @@ Prints how many pictures a second ten fighters get, the figures alone and in the
 | `assets` | all gameplay numbers ([DATA.md](DATA.md)) |
 | `godot` | the game: `main_3d.tscn` is current, `main.tscn` the 2D version |
 | `godot/rust` | the bridge between them ([BRIDGE.md](BRIDGE.md)) |
+| `godot/sounds`, `tools/sounds` | every sound, and what makes them ([SOUND.md](SOUND.md)). Don't edit the first by hand. `balance.py` in the second says what you hear of a whole fight; it takes four minutes and is not part of `check.ps1` |
 | `godot/figures` | 3D figures, made by `tools/figures`. Don't edit by hand |
 | `tools/sprites`, `tools/figures` | shapes and poses, and the way into 3D ([ART.md](ART.md)) |
 | `tools/blender` | tools for the old models, no longer used |

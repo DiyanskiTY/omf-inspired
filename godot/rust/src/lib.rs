@@ -618,6 +618,8 @@ impl SimHost {
             d.set("counter", h.counter);
             d.set("combo_end", h.combo_end);
             d.set("guard_broken", h.guard_broken);
+            // Super armour: they took it and went on.
+            d.set("armored", h.armored);
             d.set("knocked_out", h.knocked_out);
             d.set("inside", h.inside);
             // Hit by the body of this fighter, whom the attacker threw. -1 = no.
@@ -662,10 +664,23 @@ impl SimHost {
             d.set("knocked_out", s.knocked_out);
             out.push(&d);
         }
-        world
+        let perfect: Vec<sim::PerfectCancel> = world
             .resource_mut::<Messages<sim::PerfectCancel>>()
             .drain()
-            .for_each(drop);
+            .collect();
+        let mut bodies = world.query::<(&PlayerSlot, &Body)>();
+        for c in perfect {
+            let at = bodies.iter(world).find(|(slot, _)| **slot == c.slot);
+            let mut d = VarDictionary::new();
+            d.set("kind", "note");
+            d.set("slot", c.slot.0 as i64);
+            d.set(
+                "position",
+                vec3(at.map(|(_, b)| b.position).unwrap_or_default()),
+            );
+            d.set("note", "Perfect cancel");
+            out.push(&d);
+        }
         out
     }
 
